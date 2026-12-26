@@ -2,10 +2,10 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { EQ_PRESETS } from '../data/catalog';
 import type { SoundKind, SoundQuality } from '../engine/listen';
-import { ECHO_GAP, isSound, pauseSeconds, pausesOf, type PressKind, type Scan, type SoundFx } from '../model/audio';
-import { lengthOf, noAuto, placeItem, type Eq, type Item } from '../model/project';
+import { ECHO_GAP, ownSound, pauseSeconds, pausesOf, type PressKind, type Scan, type SoundFx } from '../model/audio';
+import { itemById, lengthOf, noAuto, placeItem, type Eq, type Item } from '../model/project';
 import { cutPauses, makeCrossfade, matchBySound, minus, pairOf, repeatSound, saveSound, setLoudness } from './audioTools';
-import { Button, NumField, Row, Section, Segmented, Select, SliderRow } from './ui';
+import { Button, NumField, PickRow, Row, Section, Segmented, Select, SliderRow } from './ui';
 import { keyedOf, type Editor } from './useEditor';
 
 /** `children`: what the clip has besides its sound, like its time. */
@@ -41,8 +41,8 @@ export function SoundPanel({ ed, item, children }: { ed: Editor; item: Item; chi
           onChange={(pressKind) => setFx({ pressKind, press: fx.press || 50 })} render={(k) => ({ voice: 'Voice', music: 'Music', strong: 'Strong' })[k]} />
         {amount('press', 'Compressor')}
         {amount('limit', 'Limiter')}
-        <SliderRow label="Lower for voice" min={0} max={100} value={item.duck ?? 0} onChange={(v) => ed.edit({ duck: v || undefined }, 'duck')} />
-        <p className="hint">The compressor lifts quiet words. The limiter makes all of it louder, but never too loud. The last one is for music: it gets quieter while another clip can be heard.</p>
+        <SliderRow label="Give way" min={0} max={100} value={item.duck ?? 0} onChange={(v) => ed.edit({ duck: v || undefined }, 'duck')} />
+        <p className="hint">The compressor lifts quiet words. The limiter makes all of it louder, but never too loud. "Give way" is for music: it gets quieter while another clip can be heard.</p>
       </Section>
       <Section title="Equalizer" closed onReset={() => ed.edit({ eq: undefined })}>
         {([['low', 'Bass'], ['mid', 'Middle'], ['high', 'Treble']] as const).map(([key, name]) => (
@@ -74,11 +74,13 @@ export function SoundPanel({ ed, item, children }: { ed: Editor; item: Item; chi
 /** What two or more selected clips can do with their sound. */
 export function ManySound({ ed, items }: { ed: Editor; items: Item[] }) {
   const pair = pairOf(ed);
+  const own = ownSound(items);
+  const ids = own.map((i) => i.id);
   return (
     <>
       <Section title="Sound">
-        <SliderRow label="Volume %" min={0} max={200} value={Math.round(items[0].volume * 100)} onChange={(v) => ed.editAll({ volume: v / 100 }, isSound, 'volume')} />
-        <LoudnessRow ed={ed} ids={items.map((i) => i.id)} />
+        <SliderRow label="Volume %" min={0} max={200} value={Math.round(own[0].volume * 100)} onChange={(v) => ed.editAll({ volume: v / 100 }, (i) => ids.includes(i.id), 'volume')} />
+        <LoudnessRow ed={ed} ids={ids} />
       </Section>
       {pair && (
         <Section title="Two sounds">
@@ -87,7 +89,7 @@ export function ManySound({ ed, items }: { ed: Editor; items: Item[] }) {
           {pair.every((i) => i.type === 'audio') && <Button icon="transitions" onClick={() => makeCrossfade(ed)}>Crossfade</Button>}
         </Section>
       )}
-      <Section title="Save sound" closed><SaveSound ed={ed} ids={items.map((i) => i.id)} /></Section>
+      <Section title="Save sound" closed><SaveSound ed={ed} ids={ids} /></Section>
     </>
   );
 }
@@ -115,11 +117,10 @@ function LoudnessRow({ ed, ids }: { ed: Editor; ids: string[] | null }) {
   const [target, setTargetState] = useState(lastTarget);
   const setTarget = (t: string) => { lastTarget = t; setTargetState(t); };
   return (
-    <div className="pickrow">
-      <span className="srow__label" title="Loudness in LUFS, as the video sites measure it">Loudness</span>
+    <PickRow label="Loudness" title="Loudness in LUFS, as the video sites measure it">
       <Select label="Loudness in LUFS" value={target} options={TARGETS} onChange={setTarget} />
       <Button disabled={!!ed.working || !ed.total} title="Listens to the sound and sets its volume" onClick={() => void setLoudness(ed, ids, Number(target))}>Set</Button>
-    </div>
+    </PickRow>
   );
 }
 
@@ -156,11 +157,10 @@ function Repeat({ ed, item }: { ed: Editor; item: Item }) {
   return (
     <>
       <Button icon="fitWidth" onClick={() => repeatSound(ed, item.id, 'end')}>Repeat until the end</Button>
-      <div className="pickrow">
-        <span className="srow__label">Or play it</span>
+      <PickRow label="Or play it">
         <NumField label="Times to play it" unit="times" min={2} max={100} value={times} onChange={(v) => setTimes(Math.round(v))} />
         <Button onClick={() => repeatSound(ed, item.id, times)}>Repeat</Button>
-      </div>
+      </PickRow>
     </>
   );
 }
@@ -175,7 +175,7 @@ export function MoveBy({ ed, item }: { ed: Editor; item: Item }) {
         onChange={(ms) => {
           const at = Math.max(0, place.from + ms / 1000);
           setPlace({ ...place, now: at });
-          ed.change((p) => placeItem(p, { ...item, at }), `${item.id}:move`);
+          ed.change((p) => placeItem(p, { ...itemById(p, item.id)!, at }), `${item.id}:move`);
         }} />
     </Row>
   );

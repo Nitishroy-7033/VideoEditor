@@ -267,6 +267,11 @@ export function Row({ label, children }: { label: string; children: ReactNode })
   );
 }
 
+/** A choice with the button that uses it. */
+export function PickRow({ label, title, children }: { label: string; title?: string; children: ReactNode }) {
+  return <div className="pickrow"><span className="srow__label" title={title}>{label}</span>{children}</div>;
+}
+
 export function Tabs({ tabs, value, onChange }: { tabs: readonly (readonly [icon: string, id: string, name?: string])[]; value: string; onChange(v: string): void }) {
   return (
     <div className="tabs" role="tablist">

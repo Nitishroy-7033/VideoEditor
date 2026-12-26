@@ -131,9 +131,10 @@ test('silence at the start of a clip goes away too', () => {
 
 test('a clip that is moved before the start is trimmed, so it stays in step', () => {
   const p = put(sound({ id: 'a', at: 1 }));
-  const i = A.shiftItem(p, 'a', -1.5).items[0];
+  const i = A.shiftItem(p, 'a', -1.5)!.items[0];
   near(i.at, 0); near(i.start, 0.5);
-  near(A.shiftItem(p, 'a', 0.25).items[0].at, 1.25);
+  near(A.shiftItem(p, 'a', 0.25)!.items[0].at, 1.25);
+  assert.equal(A.shiftItem(p, 'a', -9), null);
   near(A.stepTo(sound({ at: 2 }), 1, sound({ at: 5, speed: 2 }), 1), 3 - 5.5);
 });
 test('volume: louder with all its keyframes, and never over 200%', () => {
@@ -157,4 +158,29 @@ test('one clip alone, without the mixer', () => {
   assert.equal(only.items.length, 1);
   assert.equal(only.items[0].at, 0);
   assert.equal(P.trackLevel(only, only.items[0].track) * only.items[0].volume, 1);
+});
+test('crossfade: a clip that gets longer never lies over a third one', () => {
+  const p = P.addTrack(put(sound({ id: 'a', end: 4, source: 10 }), sound({ id: 'c', at: 4, name: 'c' })), 'audio');
+  const free = p.tracks.at(-1)!.id;
+  const q = { ...p, items: [...p.items, sound({ id: 'b', track: free, at: 4, start: 2, end: 6, source: 10 })] };
+  const done = A.crossfade(q, 'a', 'b');
+  assert.ok(typeof done !== 'string');
+  for (const i of done.project.items) assert.ok(P.isFree(done.project, i.track, i), `${i.id} lies over another clip`);
+});
+test('silence: a clip next to a shorter linked one is not covered', () => {
+  const video = P.newItem({ type: 'video', id: 'v', name: 'v', media: 'v', end: 4, source: 4 });
+  const other = (id: string, at: number, end: number) => P.newItem({ type: 'video', id, name: id, media: 'v', at, end, source: end });
+  let p = put(video, other('stays', 4.2, 3), other('later', 7.5, 2), sound({ id: 'a', end: 10, source: 10 }));
+  p = P.linkItems(p, ['v', 'a']);
+  const done = A.cutOut(p, 'a', [[5, 6]]);
+  near(P.itemById(done, 'later')!.at, 6.5);
+  near(P.itemById(done, 'stays')!.at, 4.2);
+  for (const i of done.items) assert.ok(P.isFree(done, i.track, i), `${i.id} lies over another clip`);
+});
+test('the sound of a video takes its effects and volume keyframes along, and the video is silent', () => {
+  const video = P.setStop(P.newItem({ type: 'video', id: 'v', name: 'v', media: 'v', end: 4, source: 4, pitch: 3, fx: { echo: 40 } }), 'volume', 1, 0.5);
+  const [p, id] = P.detachAudio(put(video), 'v')!;
+  const [own, made] = [P.itemById(p, 'v')!, P.itemById(p, id)!];
+  assert.deepEqual([made.pitch, made.fx, made.auto], [3, { echo: 40 }, video.auto]);
+  assert.deepEqual([P.valueAt(own, 'volume', 1), own.auto, own.fx], [0, undefined, undefined]);
 });

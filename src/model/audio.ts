@@ -1,6 +1,6 @@
 /** Changes and measurements of sound. Plain functions only: no screen code, no audio nodes. */
 import {
-  clamp, copyItem, endOf, intoAt, isLocked, itemById, lengthOf, placeItem, SHORTEST, sourceAt, splitItems, totalLength, trimItem, withLinks,
+  clamp, copyItem, endOf, intoAt, isFree, isLocked, itemById, lengthOf, placeItem, SHORTEST, sourceAt, splitItems, totalLength, trimItem, withLinks,
   type Item, type Project,
 } from './project.ts';
 
@@ -36,6 +36,8 @@ export function tailOf(item: Item): number {
 export const fadeShape = (k: number) => Math.sin((clamp(k, 0, 1) * Math.PI) / 2);
 
 export const isSound = (i: Item) => i.type === 'audio' || i.type === 'video';
+/** Without the silent videos whose sound is there as a clip of its own. Else the same sound would be there twice. */
+export const ownSound = (items: Item[]) => items.filter((i) => !(i.type === 'video' && i.link && !i.volume && items.some((o) => o.type === 'audio' && o.link === i.link)));
 
 /** Only this clip, from 0 on, as it sounds without the mixer. A muted one is heard again, because somebody asks for its sound. */
 export function onlyClip(p: Project, id: string): Project | null {
@@ -56,8 +58,8 @@ export function louder(item: Item, factor: number): Item {
   return { ...item, volume: to(item.volume || 1), auto: stops ? { ...item.auto, volume: stops } : item.auto };
 }
 
-/** The loudest volume a clip has anywhere. */
-export const mostVolume = (item: Item) => Math.max(...(item.auto?.volume?.map((s) => s.value) ?? [item.volume || 1]));
+/** The loudest volume a clip has anywhere. A muted one counts as `muted`. */
+export const mostVolume = (item: Item, muted = 1) => Math.max(...(item.auto?.volume?.map((s) => s.value) ?? [item.volume || muted]));
 
 /** Moves one volume keyframe. It stays between its neighbors. */
 export function moveStop(item: Item, index: number, at: number, value: number): Item {
@@ -105,9 +107,9 @@ export function crossfade(p: Project, one: string, two: string, seconds = 1): { 
   if (left > 1e-3) b = stretchTo(p, b, 'l', b.at - left);
   b = { ...b, at: b.at - moved, fadeIn: length };
   a = { ...a, fadeOut: length };
-  // First the longer clip stays where it is, then the second one looks for a free layer.
-  const others: Project = { ...p, items: p.items.filter((i) => i.id !== b.id).map((i) => (i.id === a.id ? a : i)) };
-  return { project: placeItem(others, b), seconds: length, moved };
+  // First the longer clip stays where it is, if nothing else is there. Then the second one looks for a free layer.
+  const longer = placeItem({ ...p, items: p.items.filter((i) => i.id !== b.id) }, a);
+  return { project: placeItem(longer, b), seconds: length, moved };
 }
 
 /** Copies of a sound behind each other: as many as asked for, or until everything else ends. Only the first fades in and only the last fades out. */
@@ -179,10 +181,10 @@ export function cutOut(p: Project, id: string, cuts: [number, number][]): Projec
     // A linked clip may start or end a little next to the cut. Such a small rest cannot be a clip of its own.
     const inside = (i: Item) => i.at < b - near && endOf(i) > a + near && i.at > a - SHORTEST && endOf(i) < b + SHORTEST;
     const gone = new Set([...own, ...made].filter((x) => inside(itemById(second, x)!)));
-    p = {
-      ...second,
-      items: second.items.filter((i) => !gone.has(i.id)).map((i) => (layers.has(i.track) && i.at >= b - near ? { ...i, at: i.at - (b - a) } : i)),
-    };
+    const follows = new Set(second.items.filter((i) => layers.has(i.track) && i.at >= b - near).map((i) => i.id));
+    p = { ...second, items: second.items.filter((i) => !gone.has(i.id)).map((i) => (follows.has(i.id) ? { ...i, at: i.at - (b - a) } : i)) };
+    // Next to a shorter linked clip there may be another clip that stays. What runs into it goes to a free layer.
+    for (const i of p.items) if (follows.has(i.id) && !isFree(p, i.track, i)) p = placeItem(p, i);
     if (gone.has(id)) break; // the first piece of the clip itself, so nothing is left in front of it
   }
   return p;
@@ -190,13 +192,13 @@ export function cutOut(p: Project, id: string, cuts: [number, number][]): Projec
 
 /* ---------- Two recordings of the same sound ---------- */
 
-/** Moves a clip, and what is linked to it, by this time. A part that would lie before 0 is trimmed away, so it stays in step. */
-export function shiftItem(p: Project, id: string, by: number): Project {
+/** Moves a clip, and what is linked to it, by this time. A part that would lie before 0 is trimmed away, so it stays in step. Null when nothing would be left. */
+export function shiftItem(p: Project, id: string, by: number): Project | null {
   const own = p.items.filter((i) => withLinks(p, [id]).includes(i.id) && !isLocked(p, i));
   let next: Project = { ...p, items: p.items.filter((i) => !own.includes(i)) };
   for (const i of own) {
     const moved = { ...i, at: i.at + by };
-    if (endOf(moved) <= SHORTEST) return p;
+    if (endOf(moved) <= SHORTEST) return null;
     next = placeItem(next, moved.at < 0 ? stretchTo(p, moved, 'l', 0) : moved);
   }
   return next;

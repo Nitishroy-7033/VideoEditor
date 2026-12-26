@@ -305,8 +305,8 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 
 /* The volume on the clips of the Audio screen. Its layers are higher, so the line can be held. */
 .tl.is-sound { --row: clamp(44px, 6vh, 56px); }
-.is-sound .clip__tag { left: 26px; max-width: calc(100% - 52px); }
-.is-sound .clip__link { right: 28px; }
+.clip:has(> .volline__grip) .clip__tag { left: 26px; max-width: calc(100% - 52px); }
+.clip:has(> .volline__grip) .clip__link { right: 28px; }
 .volline { position: absolute; z-index: 1; top: 0; height: 100%; pointer-events: none; }
 .volline path { fill: none; vector-effect: non-scaling-stroke; }
 .volline .volline__fade { fill: var(--shade); }

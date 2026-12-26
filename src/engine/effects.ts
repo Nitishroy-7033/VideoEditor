@@ -2,7 +2,7 @@
 import { ECHO_BACK, ECHO_GAP, REVERB_SECONDS, type PressKind } from '../model/audio';
 import type { Item } from '../model/project';
 
-export type StageKind = 'denoise' | 'pitch' | 'wind' | 'hum' | 'eq' | 'hiss' | 'dirt' | 'chorus' | 'press' | 'limit' | 'echo' | 'reverb';
+export type StageKind = 'pitch' | 'denoise' | 'wind' | 'hum' | 'eq' | 'hiss' | 'dirt' | 'chorus' | 'press' | 'limit' | 'echo' | 'reverb';
 /** One effect that is switched on. */
 export interface Stage { in: AudioNode; out: AudioNode; set(item: Item): void; close(): void }
 type File = 'denoise.js' | 'effects.js';
@@ -74,7 +74,7 @@ export const ratioOf = (semitones: number) => 2 ** (semitones / 12);
 const share = (amount?: number) => (amount ?? 0) / 100;
 
 export const STAGES: StageMaker[] = [
-  { kind: 'denoise', on: (i) => !!i.denoise, file: 'denoise.js', make: (ctx) => worklet(ctx, 'denoise', 'amount', (i) => share(i.denoise)) },
+  // First of all, because an export makes it for the whole clip before anything else.
   { kind: 'pitch', on: (i) => !!i.pitch, file: 'effects.js', make: (ctx) => {
     // Tones that would be too high for the file go away first. Else they would come back as wrong ones.
     const top = filter(ctx, 'lowpass', 20000, 0);
@@ -82,6 +82,7 @@ export const STAGES: StageMaker[] = [
     top.connect(shift.in);
     return { ...shift, in: top, set: (i) => { put(top.frequency, Math.min(20000, (0.45 * ctx.sampleRate) / Math.max(1, ratioOf(i.pitch ?? 0)))); shift.set(i); }, close: () => { top.disconnect(); shift.close(); } };
   } },
+  { kind: 'denoise', on: (i) => !!i.denoise, file: 'denoise.js', make: (ctx) => worklet(ctx, 'denoise', 'amount', (i) => share(i.denoise)) },
   { kind: 'wind', on: (i) => !!i.fx?.wind, make: (ctx) => {
     // Two together fall by 24 dB for each octave.
     const cuts = [-5.33, 2.32].map((q) => filter(ctx, 'highpass', 40, q));

@@ -11,7 +11,8 @@ const placeOf = (volume: number) => PAD + (1 - volume / LOUDEST) * (100 - 2 * PA
 const nice = (v: number) => clamp(Math.abs(v - 1) < 0.04 ? 1 : Math.round(v * 100) / 100, 0, LOUDEST);
 const GRIP = 16; // pixels from the corner, so the edge for trimming stays free
 
-interface Held { x: number; y: number; from: Item; height: number }
+/** Where the pointer was taken, the left side of the clip there, and the clip as it was. */
+interface Held { x: number; y: number; left: number; from: Item; height: number }
 
 /** `from` and `to`: the visible part of the clip, in its own pixels. */
 export function VolumeLine({ ed, item, zoom, from, to, locked }: { ed: Editor; item: Item; zoom: number; from: number; to: number; locked: boolean }) {
@@ -26,13 +27,13 @@ export function VolumeLine({ ed, item, zoom, from, to, locked }: { ed: Editor; i
   /** What is dragged keeps the pointer itself, so the timeline does not move the clip. */
   const drag = (group: string, down: (e: PointerEvent, box: DOMRect) => boolean | void, move: (h: Held, dx: number, volume: number) => Item) => (locked ? {} : {
     onPointerDown: (e: PointerEvent) => {
-      if (e.button || ed.tool === 'cut') return;
+      if (e.button || ed.tool === 'cut' || e.ctrlKey || e.metaKey || e.shiftKey) return; // with a key held the timeline selects the clip
       const box = e.currentTarget.closest('.clip')!.getBoundingClientRect();
       if (down(e, box)) return;
       e.stopPropagation();
       e.currentTarget.setPointerCapture(e.pointerId);
       if (ed.selected !== item.id || ed.selection.length > 1) ed.setSelected(item.id);
-      held.current = { x: e.clientX, y: e.clientY, from: item, height: (box.height * (100 - 2 * PAD)) / 100 };
+      held.current = { x: e.clientX, y: e.clientY, left: box.left, from: item, height: (box.height * (100 - 2 * PAD)) / 100 };
     },
     onPointerMove: (e: PointerEvent) => {
       const h = held.current;
@@ -57,17 +58,15 @@ export function VolumeLine({ ed, item, zoom, from, to, locked }: { ed: Editor; i
     if (ed.selected !== item.id) ed.setSelected(item.id);
     put(setStop(item, 'volume', time, nice(valueAt(item, 'volume', time))));
     return true;
-  }, ({ from: was, x }, _dx, by) => {
+  }, ({ from: was, x, left }, _dx, by) => {
     const all = was.auto?.volume;
     if (!all?.length) return { ...was, volume: nice(was.volume + by) };
     // Between two keyframes both of them move, and with them the line that is held.
-    const at = (x - grab.current) / zoom;
+    const at = (x - left) / zoom;
     const next = all.findIndex((s) => s.at > at);
     const own = next < 0 ? [all.length - 1] : next === 0 ? [0] : [next - 1, next];
-    return own.reduce((i, n) => moveStop(i, n, all[n].at, nice(all[n].value + by)), was);
+    return { ...was, auto: { ...was.auto, volume: all.map((s, n) => (own.includes(n) ? { ...s, value: nice(s.value + by) } : s)) } };
   });
-  const grab = useRef(0); // the left side of the clip on the screen, when the line was taken
-  const lineDown = line.onPointerDown;
 
   const point = (n: number) => drag(`point${n}`, (e) => {
     if (!twice(e)) return;
@@ -89,7 +88,7 @@ export function VolumeLine({ ed, item, zoom, from, to, locked }: { ed: Editor; i
     const x = (k: number) => (side === 'in' ? k * wide : width - k * wide) - from;
     return `M${x(0)} 0${Array.from({ length: 13 }, (_, i) => `L${x(i / 12)} ${100 - 100 * fadeShape(i / 12)}`).join('')}Z`;
   };
-  const roomy = width > 64;
+  const roomy = width > 100; // else there is no place for them next to the name
   return (
     <>
       <svg className="volline" style={{ left: from, width: to - from }} viewBox={`0 0 ${Math.max(1, to - from)} 100`} preserveAspectRatio="none" aria-hidden>
@@ -97,7 +96,7 @@ export function VolumeLine({ ed, item, zoom, from, to, locked }: { ed: Editor; i
         {item.fadeOut > 0 && <path className="volline__fade" d={shade(item.fadeOut, 'out')} />}
         <path className="volline__line" d={path} />
         {!locked && (
-          <path className="volline__hit" d={path} {...line} onPointerDown={(e) => { grab.current = e.currentTarget.closest('.clip')!.getBoundingClientRect().left; lineDown?.(e); }}>
+          <path className="volline__hit" d={path} {...line}>
             <title>Drag for the volume, double-click for a keyframe</title>
           </path>
         )}

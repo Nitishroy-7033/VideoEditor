@@ -92,7 +92,7 @@ The phone layout makes the small sizes larger by itself. Weights: 400 text, 500 
 | A menu | `<Pop>` with `<MenuItem>`, `<hr />` between groups, `pop__title` above a group |
 | Pages in a panel | `<Tabs>` |
 | A group in a panel | `<Section title onReset>`, with `closed` for things that are not needed often; label and control: `<Row>` |
-| A choice with the button that uses it | `pickrow`: label, `<Select>` or `<NumField>`, `<Button>` |
+| A choice with the button that uses it | `<PickRow>` with a `<Select>` or `<NumField>` and a `<Button>` |
 | Something visual to choose | `card-btn` in `cards` |
 | A message | `ed.say(text)` yellow notice, `ed.say(text, true)` with a green dot |
 | A message inside a panel | `note`, `note note--bad` |
