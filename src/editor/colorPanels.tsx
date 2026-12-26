@@ -190,7 +190,7 @@ function LutList({ ed, item, thumb, others }: { ed: Editor; item: Item; thumb?: 
   return (
     <>
       {lut && !hasLut(lut.id) && <p className="hint">The LUT of this clip is not on this device. Import it again and choose it.</p>}
-      {lut && <SliderRow label="Amount" min={0} max={100} value={Math.round(lut.amount * 100)} onChange={(v) => ed.edit({ grade: { ...others, lut: { ...lut, amount: v / 100 } } }, 'lut-amount')} />}
+      {lut && <SliderRow label="Amount" min={0} max={100} value={Math.round(lut.amount * 100)} onChange={(v) => ed.edit({ grade: { ...others, lut: { ...lut, amount: v / 100 } } }, 'lut-amount')} keyed={keyedOf(ed, item, 'grade.lut.amount')} />}
       <div className="filters">
         {all.map((l) => (
           <button key={l.id} type="button" aria-pressed={lut?.id === l.id} title={l.name} className={`filter ${lut?.id === l.id ? 'is-active' : ''}`} onClick={() => choose(l.id)}>
@@ -239,7 +239,7 @@ function PresetSection({ ed }: { ed: Editor }) {
 
 /* ---------- Color wheels ---------- */
 
-const PARTS = { normal: [['low', 'Shadows'], ['mid', 'Midtones'], ['high', 'Highlights'], ['all', 'Everything']], log: [['low', 'Shadows'], ['mid', 'Middle'], ['high', 'Highlights'], ['all', 'Everything']] } as const;
+const PARTS = [['low', 'Shadows'], ['mid', 'Midtones'], ['high', 'Highlights'], ['all', 'Everything']] as const;
 
 /** The clip that the panel works on. Without one: what to do. */
 function useGradedClip(ed: Editor): { clip: Item } | { none: string } {
@@ -267,7 +267,7 @@ export function ColorWheels({ ed }: { ed: Editor }) {
         <button type="button" className="link" onClick={() => ed.edit({ wheels: undefined })}>Reset</button>
       </header>
       <div className="wheels">
-        {PARTS[mode].map(([part, name]) => <WheelDisc key={part} name={name} value={wheels[part] ?? NO_WHEEL} onChange={(patch) => set(part, patch)} />)}
+        {PARTS.map(([part, name]) => <WheelDisc key={part} name={name} value={wheels[part] ?? NO_WHEEL} onChange={(patch) => set(part, patch)} />)}
       </div>
     </div>
   );
@@ -353,7 +353,7 @@ export function CurvesPanel({ ed }: { ed: Editor }) {
         <CurveBox label={`${CURVE_NAME[key]} curve`} points={points} read={hue ? hueReader(points) : curveReader(points)} tone={hue ? 'hue' : (key as 'all')}
           onMove={(i, x, y) => put(movePoint(points, i, x, y), `curve-${key}`)}
           onAdd={(x, y) => { const next = addPoint(points, x, y); if (next) put(next); }}
-          onRemove={(i) => put(removePoint(key, points, i))} />
+          onRemove={(i) => { const next = removePoint(key, points, i); if (next !== points) put(next); }} />
       </div>
     </div>
   );
@@ -365,11 +365,12 @@ export function CurvesPanel({ ed }: { ed: Editor }) {
 export function LookTools({ ed }: { ed: Editor }) {
   const { engine, color } = ed;
   const clip = ed.item && takesGrade(ed.item) ? ed.item.id : null;
-  const before = (on: boolean) => () => engine.setBare(on ? clip : null);
+  const real = () => engine.setBare(null);
   useEffect(() => () => engine.setBare(null), [engine, clip]);
   return (
     <span className="looktools" role="group" aria-label="Look at the colors">
-      <span onPointerDown={before(true)} onPointerUp={before(false)} onPointerLeave={before(false)}><IconButton icon="eye" size={15} label="Before: hold to see the clip without color changes" disabled={!clip} /></span>
+      {/* A pointer that only moves over it changes nothing: a color may be picked in the picture just now. */}
+      <span onPointerDown={() => engine.setBare(clip)} onPointerUp={real} onPointerCancel={real} onPointerLeave={(e) => { if (e.buttons) real(); }}><IconButton icon="eye" size={15} label="Before: hold to see the clip without color changes" disabled={!clip} /></span>
       <IconButton icon="compare" size={15} label="Split view: before and after" active={color.split} disabled={!ed.total} onClick={() => color.setSplit(!color.split)} />
       <IconButton icon="falseColors" size={15} label="False colors: shows how bright each part is" active={color.falseColors} disabled={!ed.total} onClick={() => color.setFalseColors(!color.falseColors)} />
       <IconButton icon="still" size={15} label="Save still" disabled={!ed.total} onClick={() => void color.saveStill()} />

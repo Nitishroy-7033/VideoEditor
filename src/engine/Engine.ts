@@ -60,6 +60,7 @@ export class Engine {
   private looking: Looking = {};
   /** The picture without the ways to look at it, for the scopes and the color picker. */
   private clean: CanvasRenderingContext2D | null = null;
+  private looked = false; // the last picture on the screen had one of these ways
   private side: CanvasRenderingContext2D | null = null;
   private volume = 1;
   private last = 0;
@@ -120,8 +121,8 @@ export class Engine {
     canvas.getContext('2d')!.drawImage(from, 0, 0, canvas.width, canvas.height);
     return canvas.toDataURL('image/webp', 0.86);
   }
-  /** The canvas with the real colors. */
-  private get shown() { return (this.looking.falseColors || this.looking.split ? this.clean : this.ctx)?.canvas ?? this.ctx?.canvas; }
+  /** The canvas with the real colors, as it was drawn last. */
+  private get shown() { return (this.looked ? this.clean : this.ctx)?.canvas; }
 
   setVolume(v: number) {
     this.volume = v;
@@ -321,14 +322,15 @@ export class Engine {
     const size = this.shape ?? sceneSize(p.ratio);
     const { falseColors, split, chosen } = this.looking;
     const only = chosen && p.items.find((i) => i.id === chosen)?.grade?.only;
-    if (only) p = { ...p, items: p.items.map((i) => (i.id === chosen ? { ...ungraded(i), grade: { only } } : i)) };
-    this.paint(ctx, p, size, only ? chosen : undefined);
-    if (falseColors || split) {
+    this.paint(ctx, p, size);
+    this.looked = !!(falseColors || split || only);
+    if (this.looked) {
       this.clean ??= document.createElement('canvas').getContext('2d')!;
       const { canvas } = this.clean;
-      [canvas.width, canvas.height] = size;
+      if (canvas.width !== size[0] || canvas.height !== size[1]) [canvas.width, canvas.height] = size;
       this.clean.drawImage(ctx.canvas, 0, 0);
-      const colors = falseColors && inFalseColors(canvas);
+      if (only) this.paint(ctx, { ...p, items: p.items.map((i) => (i.id === chosen ? { ...ungraded(i), grade: { only } } : i)) }, size, chosen);
+      const colors = falseColors && inFalseColors(ctx.canvas);
       if (colors) ctx.drawImage(colors, 0, 0, ...size);
     }
     if (split) this.drawSplit(ctx, p, split, size, falseColors);

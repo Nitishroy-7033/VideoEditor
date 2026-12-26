@@ -103,7 +103,7 @@ export default function App() {
       onDrop={(e) => { if (isFiles(e)) { e.preventDefault(); void ed.importFiles([...e.dataTransfer.files]); } }}
     >
       <SharpFilters />
-      <input ref={picker} type="file" accept="video/*,image/*,audio/*,.mkv,.srt,.vtt" multiple hidden
+      <input ref={picker} type="file" accept="video/*,image/*,audio/*,.mkv,.srt,.vtt,.cube" multiple hidden
         onChange={(e) => { void ed.importFiles([...(e.target.files ?? [])]); e.target.value = ''; }} />
       {ed.loaded && (isDesktop ? <DesktopEditor ed={ed} onOpen={open} /> : <MobileEditor ed={ed} onOpen={open} />)}
       {dropping && <div className="dropnote">Drop to import</div>}

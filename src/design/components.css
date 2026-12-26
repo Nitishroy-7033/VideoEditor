@@ -112,7 +112,7 @@
 .srow__key:hover { color: var(--text); }
 .srow__key:is(.is-other, .is-here) { color: var(--accent); }
 .srow__key.is-here svg { fill: currentColor; }
-@media (hover: none) { .srow__key { width: 24px; height: 24px; opacity: .6; } }
+@media (hover: none) { .srow { grid-template-columns: 108px minmax(0, 1fr) 46px; } .srow__key { width: 24px; height: 24px; opacity: .6; } }
 .srow .range { width: 100%; }
 .srow .grow { grid-column: 2; }
 .srow__num { width: 46px; height: var(--control-s); padding: 0 var(--space-4); text-align: center; font-family: var(--font-mono); font-size: var(--type-small); }

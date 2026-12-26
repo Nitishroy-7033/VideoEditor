@@ -1,5 +1,5 @@
 /** The colors of a clip: curves, the change of one color, the LUT, and everything together to keep it or to give it to another clip. */
-import { clamp, isLocked, NO_ADJUST, NO_WHEEL, NO_WHEELS, noAuto, posed, type Adjust, type Item, type Project, type ToneKey, type Wheels } from './project.ts';
+import { clamp, isLocked, isVisual, NO_ADJUST, NO_WHEEL, NO_WHEELS, noAuto, posed, type Adjust, type Item, type Project, type ToneKey, type Wheels } from './project.ts';
 
 /* ---------- Curves ---------- */
 
@@ -147,9 +147,11 @@ export const gradeChange = (item: Item, g: FullGrade): Partial<Item> =>
   ({ ...noAuto(item, 'adjust', 'grade', 'filterAmount'), adjust: g.adjust, wheels: g.wheels, grade: g.grade, filter: g.filter, filterAmount: g.filterAmount });
 export const NO_GRADE: FullGrade = { adjust: NO_ADJUST, wheels: undefined, grade: undefined, filter: 'none', filterAmount: 1 };
 export const takesGrade = (item?: Item) => item?.type === 'video' || item?.type === 'image';
-/** The same colors for all these clips. Locked ones stay as they are. */
-export const gradeClips = (p: Project, ids: string[], g: FullGrade): Project =>
-  ({ ...p, items: p.items.map((i) => (ids.includes(i.id) && takesGrade(i) && !isLocked(p, i) ? { ...i, ...gradeChange(i, g) } : i)) });
+/** The same colors for all these clips. Locked ones stay as they are. Texts take only the simple ones, because the others are made for pictures. */
+export const gradeClips = (p: Project, ids: string[], g: FullGrade): Project => ({
+  ...p,
+  items: p.items.map((i) => (ids.includes(i.id) && isVisual(i) && !isLocked(p, i) ? { ...i, ...gradeChange(i, takesGrade(i) ? g : { ...g, wheels: undefined, grade: undefined }) } : i)),
+});
 /** The clip as it came out of the camera. */
 export const ungraded = (item: Item): Item => ({ ...item, ...gradeChange(item, NO_GRADE) });
 

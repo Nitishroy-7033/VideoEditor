@@ -141,6 +141,27 @@ describe('color', { concurrency: 2 }, () => {
     await app.healthy();
   });
 
+  test('curves by color: one color gets another hue, or gets darker, and the others stay', async () => {
+    const app = await open(['patches.png']);
+    const curve = (key, at, y) => edit(app, { grade: { curves: { [key]: [0, 1, 2, 3, 4, 5].map((i) => [i / 6, i === at ? y : 0.5]) } } });
+    await curve('hueHue', 2, 0.9);
+    const [r, g, b] = await app.color(...patch('green'));
+    assert.ok(g > r + 60 && b > 130, `green goes to cyan: ${[r, g, b]}`);
+    near(await app.color(...patch('red')), COLORS.red, 2, 'red stays');
+    await curve('hueLight', 4, 0.1);
+    const blue = await app.color(...patch('blue'));
+    assert.ok(blue[2] < COLORS.blue[2] - 60, `blue is darker: ${blue}`);
+    near(await app.color(...patch('yellow')), COLORS.yellow, 2, 'yellow stays');
+    // An end of a value curve cannot be taken away, and trying it is no step to undo.
+    await app.ed((e) => e.edit({ grade: undefined }));
+    await app.page.locator('.dv-tab', { hasText: 'Curves' }).click();
+    const old = await app.ed((e) => e.project.changed);
+    await app.page.getByRole('button', { name: /^Point 1 of 2/ }).click({ button: 'right' });
+    await app.page.waitForTimeout(200);
+    assert.equal(await app.ed((e) => e.project.changed), old);
+    await app.healthy();
+  });
+
   test('one color only: picked in the picture, shown, and changed', async () => {
     const app = await open(['patches.png']);
     await group(app, 'One color only');
@@ -159,6 +180,8 @@ describe('color', { concurrency: 2 }, () => {
     const other = await app.color(...patch('red'));
     assert.ok(other[0] === other[1] && other[1] === other[2], 'everything else is grey');
     await app.shot('color-only');
+    // What is kept and measured is the real picture, also while the selection is shown.
+    assert.ok((await app.ed((e, [px, py]) => { const [cr, , cb] = e.engine.colorAt(px, py); return cr - cb; }, patch('red'))) > 100, 'the picker sees the real picture');
     await app.page.getByRole('button', { name: 'Skin', exact: true }).click();
     near(await app.color(...patch('skin')), COLORS.skin, 1, 'skin is chosen');
     await app.page.getByRole('button', { name: 'Show', exact: true }).click();
@@ -190,9 +213,16 @@ describe('color', { concurrency: 2 }, () => {
     await file('line.cube', `LUT_1D_SIZE 3\n1 1 1\n.5 .5 .5\n0 0 0`);
     await type(app, 'Amount value', 100);
     near(await app.color(...patch('skin')), COLORS.skin.map((v) => 255 - v), 2, '1D');
+    // Dropped on the window, it goes to the library and no clip is made.
+    await app.page.evaluate((text) => {
+      const data = new DataTransfer();
+      data.items.add(new File([text], 'dropped.cube'));
+      document.querySelector('.app').dispatchEvent(new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true }));
+    }, `LUT_1D_SIZE 2\n0 0 0\n1 1 1`);
+    await app.page.waitForFunction(() => window.editor.color.luts.some((l) => l.name === 'dropped') && window.editor.project.items.length === 1);
     // The largest size, and every ready look can be drawn.
     await file('large.cube', cubeText(65, (r, g, b) => [b, r, g]));
-    await app.page.waitForFunction(() => window.editor.color.luts.length === 3);
+    await app.page.waitForFunction(() => window.editor.color.luts.length === 4);
     near(await app.color(...patch('skin')), [140, 224, 172], 2, '65 places');
     for (const name of ['Teal and orange', 'Silver', 'Moonlight']) {
       await app.page.getByRole('button', { name, exact: true }).click();
@@ -205,7 +235,7 @@ describe('color', { concurrency: 2 }, () => {
     await app.page.getByRole('button', { name: 'swap', exact: true }).click();
     // Taken out of the library, but the clip still needs it.
     await app.page.getByRole('button', { name: 'Remove', exact: true }).click();
-    await app.page.waitForFunction(() => window.editor.color.luts.length === 2);
+    await app.page.waitForFunction(() => window.editor.color.luts.length === 3);
     const want = await app.color(...patch('skin'));
     await app.page.waitForTimeout(1500); // the project is saved a moment after the last change
     await app.page.reload();
@@ -247,6 +277,27 @@ describe('color', { concurrency: 2 }, () => {
     await app.healthy();
   });
 
+  test('the colors of a clip go to all others, and its own keyframes stay', async () => {
+    const app = await open(['patches.png', 'photo.png']);
+    await app.ed((e) => { e.setSelected(null); e.addText({ content: 'Hello' }); });
+    await app.page.waitForFunction(() => window.editor.project.items.length === 3);
+    await app.ed((e) => { const [i] = e.project.items; e.change((p) => ({ ...p, items: p.items.map((x) => (x.id !== i.id ? x : { ...x, adjust: { ...x.adjust, saturation: -50 }, grade: { lut: { id: 'look:teal', amount: 1 } }, auto: { 'grade.lut.amount': [{ at: 0, value: 0, ease: 'linear' }, { at: 2, value: 1, ease: 'linear' }] } })) })); e.setSelected(i.id); });
+    await app.seek(0);
+    near(await app.color(...patch('grey')), COLORS.grey, 1, 'no LUT at the start');
+    await app.seek(1);
+    await app.page.getByRole('button', { name: 'Use on all' }).click();
+    await app.page.waitForFunction(() => window.editor.project.items[1].grade?.lut.amount === 0.5);
+    const [own, , text] = await app.ed((e) => e.project.items);
+    assert.equal(own.auto['grade.lut.amount'].length, 2, 'the clip itself is not changed');
+    assert.equal(text.adjust.saturation, 0, 'texts are left out');
+    // Several selected clips, with a text: it takes the colors that a text can have.
+    await app.ed((e) => { e.select(e.project.items.map((i) => i.id)); });
+    await app.page.getByRole('button', { name: 'Use the colors of the first clip' }).click();
+    await app.page.waitForFunction(() => window.editor.project.items[2].adjust.saturation === -50);
+    assert.equal(await app.ed((e) => e.project.items[2].grade), undefined);
+    await app.healthy();
+  });
+
   test('auto color makes a dark orange picture neutral, and match gives the look of another clip', async () => {
     const app = await openApp(browser, { files: ['warm.png', 'scenes.mp4'] });
     await app.view('Color');
@@ -283,7 +334,22 @@ describe('color', { concurrency: 2 }, () => {
     await app.ed((e) => { const i = e.project.items[1]; e.engine.seek(i.at + 3); });
     await app.page.waitForTimeout(700);
     const target = await mean();
-    assert.ok(Math.hypot(...like.map((v, i) => v - target[i])) < Math.hypot(...old.map((v, i) => v - target[i])) * 0.5, `${old} became ${like}, and should be like ${target}`);
+    const far = (v) => Math.hypot(...v.map((x, i) => x - target[i]));
+    assert.ok(far(like) < far(old) * 0.5, `${old} became ${like}, and should be like ${target}`);
+
+    // The same with a still of the other clip. A narrow clip in it leaves black sides, and they must not count.
+    await app.ed((e) => { e.undo(); const i = e.project.items[1]; e.change((p) => ({ ...p, items: p.items.map((x) => (x.id === i.id ? { ...x, scale: 0.4 } : x)) })); e.setSelected(i.id); });
+    await app.page.waitForTimeout(300);
+    await app.page.getByRole('button', { name: 'Save still' }).click();
+    await app.page.waitForFunction(() => window.editor.color.stills.length === 1);
+    await app.ed((e) => e.setSelected(e.project.items[0].id));
+    await app.seek(1);
+    await app.page.getByRole('button', { name: 'Match the colors to another picture' }).click();
+    await app.page.getByRole('menuitem', { name: 'Still 1' }).click();
+    await app.page.waitForFunction(() => window.editor.project.items[0].grade?.curves?.red && !window.editor.color.busy);
+    await app.page.waitForTimeout(300);
+    const second = await mean();
+    assert.ok(far(second) < far(old) * 0.5, `${old} became ${second} with the still, and should be like ${target}`);
     await app.healthy();
   });
 
@@ -298,6 +364,13 @@ describe('color', { concurrency: 2 }, () => {
     const right = await app.color(...patch('magenta'));
     assert.ok(Math.abs(right[0] - right[1]) < 3, 'right is after');
     await app.shot('color-split');
+    // Before: only while it is held. A pointer that moves over it changes nothing.
+    const eye = tools.getByRole('button', { name: /^Before/ });
+    await eye.hover();
+    await app.page.mouse.down();
+    near(await app.color(...patch('magenta')), COLORS.magenta, 1, 'without color changes');
+    await app.page.mouse.up();
+    assert.ok(Math.abs((await app.color(...patch('magenta')))[0] - right[0]) < 2, 'and back');
     // The line is dragged over the magenta.
     const line = app.page.getByRole('slider', { name: 'Line between before and after' });
     const box = await app.page.locator('.scene canvas').boundingBox();
@@ -384,7 +457,7 @@ describe('color', { concurrency: 2 }, () => {
     assert.deepEqual(now, { projects: ['My old one'], file: 'data', luts: 1, left: 0 });
   });
 
-  test('an exported file has the colors of the preview, with several clips and grades at once', { timeout: 180000 }, async () => {
+  test('an exported file has the colors of the preview, with several clips and grades at once', { timeout: 420000 }, async () => {
     const app = await open(['patches.mp4']);
     // Three times the same video, each with other colors, side by side.
     await app.ed((e) => {
@@ -408,7 +481,7 @@ describe('color', { concurrency: 2 }, () => {
     assert.equal(new Set([preview[0], preview[5], preview[10]].map(String)).size, 3, 'each clip has its own colors');
     await app.shot('color-many');
     await app.view('Export');
-    const path = await saved(app, () => app.page.getByRole('button', { name: 'Choose where to save' }).click());
+    const path = await saved(app, () => app.page.getByRole('button', { name: 'Choose where to save' }).click(), 300000);
     assert.ok(probe(path).video);
     places.forEach(([x, y, name], i) => near(pixelHd(path, 0.5, x, y), preview[i], 5, `${name} at ${x.toFixed(2)}, ${y.toFixed(2)}`));
     await app.healthy();

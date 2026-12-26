@@ -176,7 +176,7 @@ export function SliderRow({ label, value, min = -100, max = 100, step = 1, onCha
   );
 }
 
-/** A lowest and a highest value on one line. */
+/** A lowest and a highest value on one line. When both are far right, the lowest lies on top, else none could be moved. */
 export function SpanRow({ label, value: [low, high], min = 0, max = 100, onChange }: {
   label: string; value: [number, number]; min?: number; max?: number; onChange(v: [number, number]): void;
 }) {
@@ -185,7 +185,7 @@ export function SpanRow({ label, value: [low, high], min = 0, max = 100, onChang
     <div className="srow">
       <span className="srow__label">{label}</span>
       <span className="span" style={{ ['--a' as string]: at(low), ['--b' as string]: at(high) }}>
-        <input type="range" className="range" min={min} max={max} value={low} aria-label={`${label} from`} onChange={(e) => onChange([Math.min(Number(e.target.value), high - 1), high])} />
+        <input type="range" className="range" min={min} max={max} value={low} aria-label={`${label} from`} style={{ zIndex: low > (min + max) / 2 ? 1 : undefined }} onChange={(e) => onChange([Math.min(Number(e.target.value), high - 1), high])} />
         <input type="range" className="range" min={min} max={max} value={high} aria-label={`${label} to`} onChange={(e) => onChange([low, Math.max(Number(e.target.value), low + 1)])} />
       </span>
       <output className="span__num">{low}–{high}</output>
