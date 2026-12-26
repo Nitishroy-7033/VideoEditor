@@ -21,7 +21,7 @@ Date: 2026-12-27. Goal: every control in the editor does real work on this compu
 | Cutout | One color removed (green screen), masks with a soft edge |
 | Clip tools | Several clips at once, freeze frame, reverse, replace, save the picture |
 | Captions | From a text or an SRT / VTT file, one look for all, saved as SRT |
-| Sound tools | Noise reduction, equalizer, music gets quieter while others are heard |
+| Sound tools | Noise, hum, wind and sharp S taken away, compressor, limiter, equalizer, pitch, reverb, echo, chorus, distortion, music gets quieter while others are heard. Loudness in LUFS, cutting out silence, crossfade, repeat, two recordings put in step, sound saved as MP3, WAV or M4A |
 | Later | Share, AI text to video, captions from speech |
 
 ## Taken from the camera studio
@@ -46,6 +46,10 @@ Different: the camera studio joins its main clips without gaps. Here all layers 
 | `src/engine/Engine.ts` | Clock, media elements, sound mixing, playback |
 | `src/engine/exporter.ts`, `files.ts` | Writes the MP4 frame by frame, reads files with `mediabunny` (WebCodecs) |
 | `src/engine/reverse.ts`, `chroma.ts`, `sound.ts`, `stretch.ts`, `public/denoise.js` | Reversed file, green screen, sound chain, speed without another pitch, noise |
+| `src/engine/effects.ts`, `public/effects.js` | Every sound effect as a stage of the chain, and those that need their own code on the audio thread |
+| `src/engine/listen.ts`, `meter.ts` | Listens without playing (pauses, match, loudness, sound files), and the meters while playing |
+| `src/model/audio.ts`, `loudness.ts`, `match.ts` | Sound edits, LUFS (BS.1770), finding the same sound in two recordings |
+| `src/editor/audioPanels.tsx`, `audioTools.ts`, `VolumeLine.tsx`, `meters.tsx` | Sound properties, the work behind their buttons, the line on the clips, the Meters panel |
 | `src/model/captions.ts` | SRT, cutting a text, caption look |
 | `src/design/`, `DESIGN.md` | Design system: values, shared controls, rules |
 | `src/editor/useEditor.ts` | Connects the model, the engine and the screen |
@@ -71,6 +75,11 @@ Different: the camera studio joins its main clips without gaps. Here all layers 
 - **Keyframes** hold the whole pose of a clip. Their time counts from the start of the clip. Split, trim and speed move them along.
 - **Reverse** writes a new file and keeps the first one in `forward`, so it can be undone at any time.
 - **Noise reduction** learns the noise in the quietest moment of the last two to four seconds, so the first seconds are cleaned less.
+
+- **Sound effects** live in `Item.fx`, 0 to 100 each. A stage has nodes only while its effect is on. Echo and reverb come after the volume and go on after the clip (`tailOf`): playback keeps the clip open that long, and an export starts each part early enough to have the whole tail.
+- **Pitch** is made for the whole clip at once in an export. Else the wave would break between two parts.
+- **Fades** have the shape of a sine, so two of them over each other keep the same loudness.
+- **Match by sound** compares the loudness first and the samples of the loudest seconds after that. Without a clear winner it moves nothing.
 
 ## Steps
 
@@ -102,7 +111,7 @@ The switch in the middle of the top bar (or `Alt + 1` to `Alt + 5`) changes the 
 | Screen | Special panels |
 |---|---|
 | Edit | Library, preview, properties, timeline |
-| Audio | Mixer: volume, left/right, mute and solo for each layer, volume of everything, live meters |
+| Audio | Mixer: volume, left/right, mute and solo for each layer, volume of everything, live meters, loudness. Meters: frequencies, left against right. Volume line and fade grips on the clips |
 | Color | Color wheels for shadows, midtones and highlights, scopes (brightness, RGB, histogram, color circle), "Before", "Use on all" |
 | Effects | Effect library, animation, cutout and masks |
 | Export | Ready-made choices, size, frames, quality, save one picture or the captions |

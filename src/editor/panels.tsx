@@ -1,11 +1,13 @@
 // Inspector panels for the selected clip. The same ones show in the desktop right panel and the phone's bottom sheet.
+import type { ReactNode } from 'react';
 import { Icon } from '../components/Icon';
-import { BLENDS, EFFECTS, EQ_PRESETS, FILTERS, FONTS, lookCss, LOOPS, MASKS, MOVES, NEW_COLORS, RAMPS, TEXT, TRANSITIONS } from '../data/catalog';
+import { BLENDS, EFFECTS, FILTERS, FONTS, lookCss, LOOPS, MASKS, MOVES, NEW_COLORS, RAMPS, TEXT, TRANSITIONS } from '../data/catalog';
 import { captionsOf, styleCaptions } from '../model/captions';
 import {
   clamp, endOf, isVisual, KEY_NEAR, keyAt, lengthOf, NO_ADJUST, noAuto, placeItem, posed, RATIOS, SHORTEST, trimItem,
-  type Adjust, type Ease, type Eq, type Item, type Mask, type Project, type TextStyle,
+  type Adjust, type Ease, type Item, type Mask, type Project, type TextStyle,
 } from '../model/project';
+import { ManySound, MoveBy, SoundPanel, WholeSoundPanel } from './audioPanels';
 import { Button, ColorField, IconButton, MenuItem, NumField, Pop, Row, Section, Segmented, Select, SliderRow, SwitchRow } from './ui';
 import { CHROMA, keyedOf, tc, useTimeIf, type Editor, type Tab, type View } from './useEditor';
 
@@ -40,7 +42,7 @@ export function Inspector({ ed, tab }: { ed: Editor; tab: Tab }) {
   const { item: plain } = ed;
   // With keyframes the numbers change while the video plays.
   const time = useTimeIf(ed.engine, !!plain?.keys?.length || !!plain?.auto);
-  if (!plain) return <ScenePanel ed={ed} />;
+  if (!plain) return ed.view === 'audio' ? <WholeSoundPanel ed={ed} /> : <ScenePanel ed={ed} />;
   if (ed.selection.length > 1) return <ManyPanel ed={ed} />;
   const item = posed(plain, time);
   const tabs = tabsFor(item);
@@ -54,7 +56,11 @@ export function Inspector({ ed, tab }: { ed: Editor; tab: Tab }) {
       {own === 'cutout' && <CutoutPanel ed={ed} item={item} />}
       {own === 'adjust' && <AdjustPanel ed={ed} item={item} />}
       {own === 'text' && item.text && <TypographyPanel ed={ed} item={item} text={item.text} />}
-      {own === 'audio' && <SoundPanel ed={ed} item={item} />}
+      {own === 'audio' && (
+        <SoundPanel ed={ed} item={item}>
+          {item.type === 'audio' && <><TimeSection ed={ed} item={item}><MoveBy ed={ed} item={item} /></TimeSection><FileSection ed={ed} item={item} /></>}
+        </SoundPanel>
+      )}
       {own === 'effect' && item.effect && <EffectPanel ed={ed} item={item} effect={item.effect} />}
     </fieldset>
   );
@@ -183,7 +189,7 @@ function ManyPanel({ ed }: { ed: Editor }) {
         <Button icon="copy" onClick={ed.duplicate}>Duplicate</Button>
         <Button icon="trash" variant="danger" onClick={() => ed.remove()}>Delete</Button>
       </div>
-      {first && (
+      {first && ed.view !== 'audio' && (
         <Section title="Picture">
           <SliderRow label="Opacity" min={0} max={100} value={Math.round(first.opacity * 100)} onChange={(v) => ed.editAll({ opacity: v / 100 }, isVisual, 'opacity')} />
           <Row label="Start">
@@ -197,11 +203,7 @@ function ManyPanel({ ed }: { ed: Editor }) {
           <Button onClick={() => { ed.editAll({ adjust: first.adjust, wheels: first.wheels, filter: first.filter, filterAmount: first.filterAmount }, isVisual); ed.say('Colors copied to all selected clips', true); }}>Use the colors of the first clip</Button>
         </Section>
       )}
-      {heard[0] && (
-        <Section title="Sound">
-          <SliderRow label="Volume %" min={0} max={200} value={Math.round(heard[0].volume * 100)} onChange={(v) => ed.editAll({ volume: v / 100 }, (i) => heard.some((h) => h.id === i.id), 'volume')} />
-        </Section>
-      )}
+      {heard[0] && <ManySound ed={ed} items={heard} />}
       <p className="hint">Drag one of them on the timeline to move all. Hold Ctrl and click to add or remove a clip.</p>
     </div>
   );
@@ -347,7 +349,7 @@ function TransitionRow({ ed, item, side, label }: { ed: Editor; item: Item; side
   );
 }
 
-function TimeSection({ ed, item }: { ed: Editor; item: Item }) {
+function TimeSection({ ed, item, children }: { ed: Editor; item: Item; children?: ReactNode }) {
   const hasSpeed = item.type === 'video' || item.type === 'audio';
   return (
     <Section title="Time" onReset={hasSpeed ? () => { ed.setRamp(null); ed.setSpeed(1); } : undefined}>
@@ -357,6 +359,7 @@ function TimeSection({ ed, item }: { ed: Editor; item: Item }) {
         <NumField label="Length" caption="Length" unit="s" step={0.1} min={SHORTEST} value={lengthOf(item)}
           onChange={(v) => ed.change((p) => trimItem(p, item.id, 'r', item.at + v), `${item.id}:length`)} />
       </div>
+      {children}
       {hasSpeed && <SliderRow label="Speed ×" min={0.25} max={4} step={0.05} value={item.speed} onChange={ed.setSpeed} />}
       {hasSpeed && <RampRow ed={ed} item={item} />}
     </Section>
@@ -517,40 +520,7 @@ function Optional({ value, label, start, onChange }: { ed: Editor; value: string
   );
 }
 
-/* ---------- Sound and effect ---------- */
-
-function SoundPanel({ ed, item }: { ed: Editor; item: Item }) {
-  const most = Math.max(0.1, Math.min(10, Math.round(lengthOf(item) * 10) / 10));
-  const eq: Eq = item.eq ?? { low: 0, mid: 0, high: 0 };
-  return (
-    <div className="panel-body">
-      <header className="panel-head"><h2 className="ellipsis" title={item.name}>{item.type === 'audio' ? item.name : 'Sound'}</h2></header>
-      <Section title="Volume" onReset={() => ed.edit({ ...noAuto(item, 'volume'), volume: 1, fadeIn: 0, fadeOut: 0 })}>
-        <SliderRow label="Volume %" min={0} max={200} value={Math.round(item.volume * 100)} onChange={(v) => ed.edit({ volume: v / 100 }, 'volume')} keyed={keyedOf(ed, item, 'volume')} />
-        <SliderRow label="Fade in s" min={0} max={most} step={0.1} value={Math.min(most, item.fadeIn)} onChange={(fadeIn) => ed.edit({ fadeIn }, 'fadeIn')} />
-        <SliderRow label="Fade out s" min={0} max={most} step={0.1} value={Math.min(most, item.fadeOut)} onChange={(fadeOut) => ed.edit({ fadeOut }, 'fadeOut')} />
-        <Button icon={item.volume ? 'mute' : 'volume'} onClick={() => ed.edit({ ...noAuto(item, 'volume'), volume: item.volume ? 0 : 1 })}>{item.volume ? 'Mute clip' : 'Unmute clip'}</Button>
-      </Section>
-      <Section title="Clean and lower" onReset={() => ed.edit({ denoise: undefined, duck: undefined })}>
-        <SliderRow label="Remove noise" min={0} max={100} value={item.denoise ?? 0} onChange={(v) => ed.edit({ denoise: v || undefined }, 'denoise')} />
-        <SliderRow label="Lower for voice" min={0} max={100} value={item.duck ?? 0} onChange={(v) => ed.edit({ duck: v || undefined }, 'duck')} />
-        <p className="hint">"Lower for voice" is for music: it gets quieter while another clip can be heard.</p>
-      </Section>
-      <Section title="Equalizer" onReset={() => ed.edit({ eq: undefined })}>
-        {([['low', 'Bass'], ['mid', 'Middle'], ['high', 'Treble']] as const).map(([key, name]) => (
-          <SliderRow key={key} label={name} min={-12} max={12} value={eq[key]} onChange={(v) => ed.edit({ eq: { ...eq, [key]: v } }, `eq-${key}`)} />
-        ))}
-        <div className="grid2">{EQ_PRESETS.map((e) => <Button key={e.name} onClick={() => ed.edit({ eq: e.eq })}>{e.name}</Button>)}</div>
-      </Section>
-      {item.type === 'audio' && <><TimeSection ed={ed} item={item} /><FileSection ed={ed} item={item} /></>}
-      {item.type === 'video' && (
-        <Section title="Layer">
-          <Button icon="music" onClick={ed.detach}>Put sound on its own layer</Button>
-        </Section>
-      )}
-    </div>
-  );
-}
+/* ---------- Effect. Sound is in audioPanels.tsx ---------- */
 
 function EffectPanel({ ed, item, effect }: { ed: Editor; item: Item; effect: { kind: string; amount: number } }) {
   return (

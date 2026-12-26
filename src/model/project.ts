@@ -1,4 +1,5 @@
 /** The project and every change that can be made to it. Plain functions only: no screen code, no storage. */
+import type { SoundFx } from './audio.ts';
 
 export type TrackKind = 'video' | 'audio' | 'text' | 'effect';
 export type ItemType = 'video' | 'image' | 'audio' | 'text' | 'effect';
@@ -116,6 +117,8 @@ export interface Item {
   eq?: Eq;
   denoise?: number; // 0 to 100
   duck?: number; // 0 to 100: how much quieter it gets while another clip can be heard
+  pitch?: number; // semitones, -12 to 12. The length stays the same
+  fx?: SoundFx;
   caption?: boolean;
   /** Clips with the same value are moved, trimmed, cut and deleted together. */
   link?: string;

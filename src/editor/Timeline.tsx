@@ -5,6 +5,7 @@ import { PEAKS_PER_SECOND, type Media } from '../model/media';
 import { addTrack, clamp, closeGapAt, closeGaps, copyTrack, endOf, HIGHEST, isLocked, isOnly, type Item, itemById, kindFor, lengthOf, LOWEST, moveItems, moveTrack, onlyTrack, placeItem, removeTrack, sourceAt, type Track, type TrackKind, trimLinked, updateTrack, withLinks } from '../model/project';
 import { token } from './look';
 import { onTime, type Editor } from './useEditor';
+import { VolumeLine } from './VolumeLine';
 import { Menu, MenuItem, Pop } from './ui';
 
 export const MIN_ZOOM = 2;
@@ -308,7 +309,7 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
 
   return (
     <div
-      ref={scroller} className={`tl tl--${variant} ${ed.tool === 'cut' ? 'is-cutting' : ''} ${settings.film ? '' : 'no-film'} ${settings.waves ? '' : 'no-waves'}`}
+      ref={scroller} className={`tl tl--${variant} ${ed.tool === 'cut' ? 'is-cutting' : ''} ${ed.view === 'audio' && variant === 'desktop' ? 'is-sound' : ''} ${settings.film ? '' : 'no-film'} ${settings.waves ? '' : 'no-waves'}`}
       style={{ ['--head' as string]: `${head}px`, ...(settings.rowHeight && { ['--row' as string]: `${settings.rowHeight}px` }) }}
       onScroll={() => { look(); showHead(); }} onPointerMove={onMove} onPointerUp={up} onPointerCancel={up}
       onDragOver={(e) => e.preventDefault()} onDrop={drop}
@@ -361,7 +362,7 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
                 <Clip key={i.id} item={i} at={!ghost || !going.includes(i.id) || track.locked ? i.at : going.length > 1 ? i.at + groupBy(ghost) : ghost.at}
                   zoom={zoom} view={view} moving={going.includes(i.id)} height={track.height ?? (settings.rowHeight || 40)} linked={!ed.selection.includes(i.id) && partners.includes(i.id)}
                   onMenu={(e) => openMenu(e, track.id, i.id)}
-                  media={ed.media.find((m) => m.id === i.media)} selected={ed.selection.includes(i.id)} alone={ed.selection.length === 1} locked={track.locked} mobile={variant === 'mobile'}
+                  media={ed.media.find((m) => m.id === i.media)} selected={ed.selection.includes(i.id)} alone={ed.selection.length === 1} locked={track.locked} mobile={variant === 'mobile'} sound={ed.view === 'audio' && variant === 'desktop' ? ed : undefined}
                   onDown={(e) => clipDown(e, i, track.locked)} onTap={() => { if (ed.tool !== 'cut') ed.setSelected(i.id); }}
                   onKey={(at) => { ed.setSelected(i.id); engine.pause(); engine.seek(i.at + at); }}
                   onEdge={(e, side) => { if (!e.button) grab(e, { mode: side, id: i.id }); }} />
@@ -465,8 +466,8 @@ function Head({ ed, track, index, variant, onResize }: { ed: Editor; track: Trac
   );
 }
 
-function Clip({ item, at, zoom, view, moving, media, selected, alone, locked, mobile, height, linked, onDown, onTap, onKey, onEdge, onMenu }: {
-  item: Item; at: number; zoom: number; view: { left: number; width: number }; moving: boolean; media?: Media; selected: boolean; alone: boolean; locked: boolean; mobile: boolean; height: number; linked: boolean;
+function Clip({ item, at, zoom, view, moving, media, selected, alone, locked, mobile, sound, height, linked, onDown, onTap, onKey, onEdge, onMenu }: {
+  item: Item; at: number; zoom: number; view: { left: number; width: number }; moving: boolean; media?: Media; selected: boolean; alone: boolean; locked: boolean; mobile: boolean; sound?: Editor; height: number; linked: boolean;
   onMenu(e: React.MouseEvent): void; onDown(e: React.PointerEvent): void; onTap(): void; onKey(at: number): void; onEdge(e: React.PointerEvent, side: 'l' | 'r'): void;
 }) {
   const left = at * zoom;
@@ -489,6 +490,7 @@ function Clip({ item, at, zoom, view, moving, media, selected, alone, locked, mo
       {item.link && <span className="clip__link" title="Linked"><Icon name="link" size={11} /></span>}
       {item.tIn && <span className="clip__fade" style={{ width: Math.min(width, item.tIn.seconds * zoom) }} />}
       {item.tOut && <span className="clip__fade clip__fade--out" style={{ width: Math.min(width, item.tOut.seconds * zoom) }} />}
+      {sound && (item.type === 'audio' || item.type === 'video') && to > from && <VolumeLine ed={sound} item={item} zoom={zoom} from={from} to={to} locked={locked} />}
       {item.keys?.map((k) => k.at > -0.001 && k.at * zoom <= width + 0.5 && (
         <button key={k.at} type="button" className="clip__key" style={{ left: k.at * zoom }} title="Keyframe" aria-label={`Keyframe at ${label(item.at + k.at, 0.1)}`}
           onPointerDown={(e) => { if (!e.button) { e.stopPropagation(); onKey(Math.min(k.at, lengthOf(item) - 0.001)); } }} onClick={(e) => e.stopPropagation()} />
