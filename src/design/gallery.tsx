@@ -5,8 +5,9 @@ import { Icon } from '../components/Icon';
 import { ACCENTS } from '../data/catalog';
 import { applyLook } from '../editor/look';
 import {
-  Button, ColorField, IconButton, MenuItem, NumField, Pop, Range, Row, Search, Section, Segmented, Select, SliderRow, SwitchRow, Tabs,
+  Button, ColorField, CurveBox, IconButton, MenuItem, NumField, Pop, Range, Row, Search, Section, Segmented, Select, SliderRow, SpanRow, SwitchRow, Tabs,
 } from '../editor/ui';
+import { addPoint, curveReader, movePoint, removePoint, type Point } from '../model/grade';
 import { CHOICES, DEFAULTS } from '../model/settings';
 import './index.css';
 import tokens from './tokens.css?raw';
@@ -16,7 +17,7 @@ import './gallery.css';
 const names = (start: RegExp) => [...new Set([...tokens.matchAll(/^\s*(--[\w-]+):/gm)].map((m) => m[1]))].filter((n) => start.test(n));
 const COLORS = [
   ['Surfaces', /^--(app|inset|panel|panel-head|raised|line|line-strong|stage)$/], ['Text', /^--(text|ink)/],
-  ['Meaning', /^--(accent|on-accent|accent-soft|primary|primary-hover|value|ok|warn|bad|bad-fill)$/], ['Clips and layers', /^--(clip|kind)-/],
+  ['Meaning', /^--(accent|on-accent|accent-soft|channel-red|channel-green|channel-blue|primary|primary-hover|value|ok|warn|bad|bad-fill)$/], ['Clips and layers', /^--(clip|kind)-/],
 ] as const;
 
 function Card({ title, children }: { title: string; children: ReactNode }) {
@@ -31,6 +32,8 @@ function Gallery() {
   const [seg, setSeg] = useState<'Fit' | 'Fill'>('Fit');
   const [tab, setTab] = useState('clip');
   const [find, setFind] = useState('');
+  const [span, setSpan] = useState<[number, number]>([20, 80]);
+  const [curve, setCurve] = useState<Point[]>([[0, 0], [0.3, 0.2], [0.7, 0.8], [1, 1]]);
   applyLook({ ...DEFAULTS, tone, accent });
   return (
     <main className="gal">
@@ -71,9 +74,13 @@ function Gallery() {
         <SliderRow label="Both sides" value={value - 70} onChange={(v) => setValue(Math.max(0, v + 70))} />
         <SliderRow label="Temperature" tone="temp" value={0} onChange={() => {}} />
         <SliderRow label="Hue" tone="hue" min={0} max={360} value={120} onChange={() => {}} />
+        <SpanRow label="From and to" value={span} onChange={setSpan} />
         <Range look="mini" label="Small" value={value} onChange={setValue} />
         <SwitchRow label="Face tracking" on={on} onChange={setOn} />
         <SwitchRow label="Hand tracking" on={!on} onChange={(v) => setOn(!v)} />
+      </Card>
+      <Card title="Curve">
+        <CurveBox label="Curve" points={curve} read={curveReader(curve)} onMove={(i, x, y) => setCurve(movePoint(curve, i, x, y))} onAdd={(x, y) => setCurve(addPoint(curve, x, y) ?? curve)} onRemove={(i) => setCurve(removePoint('all', curve, i))} />
       </Card>
       <Card title="Panel parts">
         <Tabs tabs={[['panel', 'clip', 'Clip'], ['key', 'move', 'Animate'], ['volume', 'audio', 'Sound']]} value={tab} onChange={setTab} />

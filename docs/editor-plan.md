@@ -10,7 +10,7 @@ Date: 2026-12-27. Goal: every control in the editor does real work on this compu
 | Timeline | Any number of video, text, effect and audio layers. Move, trim, split, duplicate, copy, paste, delete, snap, zoom, markers |
 | Layers | Add, delete, reorder, lock, hide, mute |
 | Scene | Ratio changes the real canvas. Each clip can fit or fill. Background is a color or a blurred copy |
-| Picture | Position, size, turn, flip, crop, blend, opacity, 9 color adjustments, filters with strength |
+| Picture | Position, size, turn, flip, crop, blend, opacity, 14 color adjustments, filters with strength |
 | Text | Content, font, size, spacing, line height, weight, align, case, color, box, border, shadow |
 | Effects | Work on everything below them for as long as their clip lasts |
 | Transitions | At the start and the end of a clip. Two clips that touch are blended |
@@ -18,6 +18,7 @@ Date: 2026-12-27. Goal: every control in the editor does real work on this compu
 | Projects | Saved automatically on this device. New, open, rename, duplicate, delete |
 | Export | MP4 (H.264, AAC): HD to 4K, 24, 30 or 60 frames a second, three qualities, cancel |
 | Animate | Keyframes for place, size, turn and opacity, slow moves, repeating moves, text letter by letter |
+| Color | Wheels, curves, one color only, LUTs (`.cube` or ready-made), presets, automatic color, match to another picture |
 | Cutout | One color removed (green screen), masks with a soft edge |
 | Clip tools | Several clips at once, freeze frame, reverse, replace, save the picture |
 | Captions | From a text or an SRT / VTT file, one look for all, saved as SRT |
@@ -40,12 +41,13 @@ Different: the camera studio joins its main clips without gaps. Here all layers 
 |---|---|
 | `src/model/project.ts` | Project data, all edits, undo history |
 | `src/model/media.ts` | Reads an imported file: length, size, film strip, waveform |
-| `src/model/db.ts` | Projects and files in IndexedDB |
+| `src/model/db.ts` | Projects and files in IndexedDB, also LUTs, saved grades and stills |
+| `src/model/grade.ts`, `lut.ts` | Curves, tone, one color only, automatic color; reads `.cube` files and makes the ready looks |
 | `src/data/catalog.ts` | Filters, effects, transitions, fonts, templates, shapes, sounds |
 | `src/engine/draw.ts` | Draws one moment of the project on a canvas |
 | `src/engine/Engine.ts` | Clock, media elements, sound mixing, playback |
 | `src/engine/exporter.ts`, `files.ts` | Writes the MP4 frame by frame, reads files with `mediabunny` (WebCodecs) |
-| `src/engine/reverse.ts`, `chroma.ts`, `sound.ts`, `stretch.ts`, `public/denoise.js` | Reversed file, green screen, sound chain, speed without another pitch, noise |
+| `src/engine/reverse.ts`, `chroma.ts`, `sound.ts`, `stretch.ts`, `public/denoise.js` | Reversed file, green screen and all colors on the graphics card, sound chain, speed without another pitch, noise |
 | `src/model/captions.ts` | SRT, cutting a text, caption look |
 | `src/design/`, `DESIGN.md` | Design system: values, shared controls, rules |
 | `src/editor/useEditor.ts` | Connects the model, the engine and the screen |
@@ -103,7 +105,7 @@ The switch in the middle of the top bar (or `Alt + 1` to `Alt + 5`) changes the 
 |---|---|
 | Edit | Library, preview, properties, timeline |
 | Audio | Mixer: volume, left/right, mute and solo for each layer, volume of everything, live meters |
-| Color | Color wheels for shadows, midtones and highlights, scopes (brightness, RGB, histogram, color circle), "Before", "Use on all" |
+| Color | Color wheels for shadows, midtones, highlights and everything (normal or log), curves, scopes (brightness, RGB, histogram, color circle), "Before", split view, false colors, stills |
 | Effects | Effect library, animation, cutout and masks |
 | Export | Ready-made choices, size, frames, quality, save one picture or the captions |
 
@@ -112,7 +114,17 @@ The switch in the middle of the top bar (or `Alt + 1` to `Alt + 5`) changes the 
 - `J`, `K`, `L` play backwards, stop and play. Pressing `J` or `L` again plays twice and four times as fast (`shuttle` in `Engine.ts`).
 - `npm run test:ui` tests the running app in Chrome (`tests/ui`). It needs Chrome and ffmpeg.
 - `trackLevel` (volume, mute, solo) and `panner` are used by playback and export, so both sound the same.
-- The wheels are drawn by the shader in `chroma.ts`, for preview and export. Pictures larger than 4096 pixels are made smaller when wheels are used.
+- The wheels are drawn by the shader in `chroma.ts`, for preview and export. Pictures larger than 4096 pixels are made smaller when the shader is used.
+
+### Colors
+
+- `recolor` in `chroma.ts` works in this order: green screen, tone, wheels, curves, vibrance, curves by color, one color only, LUT. After it come the CSS filters and the white balance in `draw.ts`. A clip that uses only those never goes through the shader (`isGraded`).
+- Tone and curves are baked into a table of 256 colors with three rows (`bakeTables`). LUTs lie on the graphics card as one flat picture. Both are kept there, so several clips with other colors can be on the screen.
+- "One color only" chooses from the colors of the file, so other changes do not change the choice.
+- `Item.grade` has the curves, the one color and the LUT. `gradeOf` and `gradeChange` take and give all colors of a clip: copy, presets, stills and "Use on all" use them.
+- "Auto color" sets the exposure and the highlights wheel, because that wheel makes each channel stronger or weaker from black to white. With log wheels it uses temperature and tint. "Match to" writes straight lines into the red, green and blue curves.
+- `Engine.look` is for ways to look only: false colors, split view, the chosen color. They are drawn in `draw`, never in `still` or an export. The scopes and the picker read the picture without them.
+- LUTs, presets and stills belong to the device, not to a project. A removed LUT stays in the storage while a project, a preset or a still uses it. `db.ts` adds missing stores with the next version and keeps all data.
 
 ## Icons and finish
 

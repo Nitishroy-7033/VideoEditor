@@ -64,6 +64,7 @@ export default function App() {
         shuttleBack: () => engine.shuttle(-1), stop: () => engine.pause(), shuttleOn: () => engine.shuttle(1),
         start: () => engine.seek(0), end: () => engine.seek(now.total), loop: () => now.setLoop(!now.loop),
         split: now.split, delete: () => now.remove(), deleteGap: () => now.remove(true),
+        copyGrade: now.color.copyGrade, pasteGrade: now.color.pasteGrade,
         copy: now.copy, paste: now.paste, duplicate: now.duplicate, undo: now.undo, redo: now.redo,
         all: () => now.select(now.project.items.map((i) => i.id)), link: now.link, marker: now.marker, keyframe: now.toggleKey,
         freeze: () => void now.freeze(), select: () => now.setTool('select'), cut: () => now.setTool('cut'),

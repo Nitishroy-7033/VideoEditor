@@ -6,6 +6,7 @@ import {
   LayoutTemplate, Link2, Link2Off, Lock, LockOpen, Magnet, Maximize2, Mic, Minimize2, Minus, MousePointer2, MoveHorizontal, Music, Palette, PanelBottom, PanelRight,
   Pause, Pencil, PictureInPicture2, Pipette, Play, Plus, RectangleHorizontal, Redo2, Replace, Rewind, RotateCw, Scissors, Search, Settings, Shapes, Share2, SkipBack,
   SkipForward, SlidersHorizontal, Snowflake, Sparkles, Square, SquareDashed, SquareSplitHorizontal, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart,
+  Columns2, Images, ImagePlus, Paintbrush, PaintRoller, Rainbow, Spline,
   Trash2, Type, Undo2, UnfoldVertical, Upload, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut, FileMusic, type LucideIcon,
 } from 'lucide-react';
 
@@ -21,6 +22,7 @@ const ICONS: Record<string, LucideIcon> = {
   flipY: FlipVertical2, dock: PanelBottom, float: PictureInPicture2, popout: ExternalLink, keyboard: Keyboard, layout: LayoutDashboard, shapes: Shapes, key: Diamond,
   freeze: Snowflake, reverse: Rewind, replace: Replace, camera: Camera, mask: SquareDashed, more: Ellipsis, link: Link2, unlink: Link2Off, height: UnfoldVertical,
   fitWidth: MoveHorizontal, play: Play, pause: Pause,
+  curve: Spline, compare: Columns2, falseColors: Rainbow, still: ImagePlus, stills: Images, copyGrade: Paintbrush, pasteGrade: PaintRoller,
 };
 const FILLED = new Set(['play', 'pause', 'skipBack', 'skipFwd']);
 

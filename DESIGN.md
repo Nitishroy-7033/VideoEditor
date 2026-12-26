@@ -48,6 +48,7 @@ Pick a color by its meaning, never by how it looks.
 | A notice | `--warn` |
 | Error, delete | `--bad` as text or icon, `--bad-fill` as a surface |
 | Clips and layers | `--clip-video`, `--clip-audio`, `--clip-text`, `--clip-effect`, icons `--kind-...` |
+| One channel: lines and values of red, green, blue | `--channel-red`, `--channel-green`, `--channel-blue` |
 | On top of a picture | `--shade`, `--shade-strong`, `--tint-1` to `--tint-3`, `--ink-light` |
 
 - People can change `--accent` and the background in the settings. So never write gold or a grey directly, and never use `--accent` for "on", "amount" or a main button.
@@ -86,6 +87,8 @@ The phone layout makes the small sizes larger by itself. Weights: 400 text, 500 
 | One of 2 to 4 | `<Segmented>` |
 | One of many | `<Select>` |
 | An amount | `<SliderRow>` with a number box, `<Range>` alone. With `keyed={keyedOf(ed, item, 'path')}` it can have keyframes |
+| A lowest and a highest value | `<SpanRow>` |
+| A curve with points | `<CurveBox>` |
 | An exact number | `<NumField>` |
 | A color | `<ColorField>` |
 | Finding | `<Search>` |

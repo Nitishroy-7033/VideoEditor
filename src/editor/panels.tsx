@@ -1,11 +1,12 @@
 // Inspector panels for the selected clip. The same ones show in the desktop right panel and the phone's bottom sheet.
 import { Icon } from '../components/Icon';
-import { BLENDS, EFFECTS, EQ_PRESETS, FILTERS, FONTS, lookCss, LOOPS, MASKS, MOVES, NEW_COLORS, RAMPS, TEXT, TRANSITIONS } from '../data/catalog';
+import { BLENDS, EFFECTS, EQ_PRESETS, FONTS, LOOPS, MASKS, MOVES, NEW_COLORS, RAMPS, TEXT, TRANSITIONS } from '../data/catalog';
 import { captionsOf, styleCaptions } from '../model/captions';
 import {
-  clamp, endOf, isVisual, KEY_NEAR, keyAt, lengthOf, NO_ADJUST, noAuto, placeItem, posed, RATIOS, SHORTEST, trimItem,
-  type Adjust, type Ease, type Eq, type Item, type Mask, type Project, type TextStyle,
+  clamp, endOf, isVisual, KEY_NEAR, keyAt, lengthOf, noAuto, placeItem, posed, RATIOS, SHORTEST, trimItem,
+  type Ease, type Eq, type Item, type Mask, type Project, type TextStyle,
 } from '../model/project';
+import { AdjustPanel } from './colorPanels';
 import { Button, ColorField, IconButton, MenuItem, NumField, Pop, Row, Section, Segmented, Select, SliderRow, SwitchRow } from './ui';
 import { CHROMA, keyedOf, tc, useTimeIf, type Editor, type Tab, type View } from './useEditor';
 
@@ -194,7 +195,7 @@ function ManyPanel({ ed }: { ed: Editor }) {
             <Select label="Transition at the end of all" value={first.tOut?.kind ?? ''} options={TRANSITION_OPTIONS}
               onChange={(kind) => ed.editAll({ tOut: kind ? { kind, seconds: 0.6 } : null }, isVisual)} />
           </Row>
-          <Button onClick={() => { ed.editAll({ adjust: first.adjust, wheels: first.wheels, filter: first.filter, filterAmount: first.filterAmount }, isVisual); ed.say('Colors copied to all selected clips', true); }}>Use the colors of the first clip</Button>
+          <Button onClick={() => ed.color.useOnSelected(first)}>Use the colors of the first clip</Button>
         </Section>
       )}
       {heard[0] && (
@@ -380,67 +381,6 @@ function RampRow({ ed, item }: { ed: Editor; item: Item }) {
           onChange={(speed) => ed.setRamp(points.map((q, k) => (k === i ? { ...q, speed } : q)))} />
       ))}
     </>
-  );
-}
-
-/* ---------- Adjust ---------- */
-
-function AdjustPanel({ ed, item }: { ed: Editor; item: Item }) {
-  const a = item.adjust;
-  const slider = (key: keyof Adjust, label: string, rest: { min?: number; max?: number; tone?: 'temp' | 'tint' | 'hue' } = {}) => (
-    <SliderRow label={label} value={a[key]} onChange={(v) => ed.edit({ adjust: { ...a, [key]: v } }, `adjust-${key}`)} keyed={keyedOf(ed, item, `adjust.${key}`)} {...rest} />
-  );
-  const reset = (...keys: (keyof Adjust)[]) => () => ed.edit({ ...noAuto(item, ...keys.map((k) => `adjust.${k}`)), adjust: { ...a, ...Object.fromEntries(keys.map((k) => [k, NO_ADJUST[k]])) } });
-  const thumb = ed.media.find((m) => m.id === item.media)?.frames[0];
-  const text = item.type === 'text';
-  return (
-    <div className="panel-body">
-      <header className="panel-head">
-        <h2>Adjust Colors</h2>
-        <button type="button" className="link" onClick={() => ed.edit({ ...noAuto(item, 'adjust', 'wheels'), adjust: NO_ADJUST, wheels: undefined, filter: 'none', filterAmount: 1, opacity: 1 })}>Reset all</button>
-      </header>
-      {!text && (
-        <Section title="White Balance" onReset={reset('temperature', 'tint')}>
-          <div className="srow">
-            <span className="srow__label">Color</span>
-            <span className="hint">{ed.picking === 'neutral' ? 'Click something grey or white in the picture' : ''}</span>
-            <IconButton icon="dropper" label="Pick a neutral color in the picture" size={15} active={ed.picking === 'neutral'} onClick={() => ed.setPicking(ed.picking === 'neutral' ? false : 'neutral')} />
-          </div>
-          {slider('temperature', 'Temperature', { tone: 'temp' })}
-          {slider('tint', 'Tint', { tone: 'tint' })}
-        </Section>
-      )}
-      <Section title="Tone" onReset={reset('brightness', 'contrast', 'saturation', 'exposure')}>
-        {slider('brightness', 'Brightness')}
-        {slider('contrast', 'Contrast')}
-        {slider('saturation', 'Saturation')}
-        {slider('exposure', 'Exposure')}
-      </Section>
-      <Section title="Creative" onReset={() => ed.edit({ ...noAuto(item, 'adjust.hue', 'adjust.sharpness', 'adjust.blur'), opacity: 1, adjust: { ...a, hue: 0, sharpness: 0, blur: 0 } })}>
-        {slider('hue', 'Hue', { min: 0, max: 360, tone: 'hue' })}
-        {slider('sharpness', 'Sharpness', { min: 0 })}
-        {slider('blur', 'Blur', { min: 0 })}
-        <SliderRow label="Opacity" min={0} max={100} value={Math.round(item.opacity * 100)} onChange={(v) => ed.edit({ opacity: v / 100 }, 'opacity')} />
-      </Section>
-      <Section title="Filters" onReset={() => ed.edit({ filter: 'none', filterAmount: 1 })}>
-        {item.filter !== 'none' && (
-          <SliderRow label="Strength" min={0} max={100} value={Math.round(item.filterAmount * 100)} onChange={(v) => ed.edit({ filterAmount: v / 100 }, 'filterAmount')} />
-        )}
-        <div className="filters">
-          {FILTERS.map((f) => (
-            <button key={f.id} type="button" aria-pressed={item.filter === f.id} className={`filter ${item.filter === f.id ? 'is-active' : ''}`} onClick={() => ed.edit({ filter: f.id })}>
-              <span className="filter__img" style={{ filter: lookCss(f.id) || undefined, backgroundImage: thumb ? `url(${thumb})` : undefined }} />
-              <span>{f.name}</span>
-            </button>
-          ))}
-        </div>
-        {!text && item.filter !== 'none' && (
-          <Button onClick={() => { ed.change((p) => ({ ...p, items: p.items.map((i) => (i.type === 'video' || i.type === 'image' ? { ...i, filter: item.filter, filterAmount: item.filterAmount } : i)) })); ed.say('Filter used on all clips', true); }}>
-            Use on all clips
-          </Button>
-        )}
-      </Section>
-    </div>
   );
 }
 

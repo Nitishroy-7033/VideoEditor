@@ -2,7 +2,7 @@
 import { lookCss } from '../data/catalog';
 import type { MediaMeta } from '../model/media';
 import { endOf, isVisual, itemBefore, lengthOf, posed, type Item, type Loop, type Mask, type Project, type TextStyle } from '../model/project';
-import { isPlain, recolor } from './chroma';
+import { isGraded, recolor } from './chroma';
 
 type Ctx = CanvasRenderingContext2D;
 export type Source = CanvasImageSource | null;
@@ -290,7 +290,7 @@ function applyMask(layer: Ctx, m: Mask, w: number, h: number) {
 
 /* ---------- One picture ---------- */
 
-function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: Source, m: Motion, W: number, H: number, into = Infinity) {
+function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: Source, m: Motion, W: number, H: number, into = Infinity, show = false) {
   if (!item.text && !source) return;
   if (m.alpha <= 0 || m.scale <= 0) return;
   const u = unit(W, H);
@@ -321,8 +321,8 @@ function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: So
   const [bw, bh] = baseSize(item, sw, sh, W, H);
   const w = bw * scale;
   const h = bh * scale;
-  if (item.chroma || !isPlain(item.wheels)) {
-    const keyed = recolor(source as TexImageSource, sw, sh, item.chroma, item.wheels);
+  if (item.chroma || isGraded(item)) {
+    const keyed = recolor(source as TexImageSource, sw, sh, item.chroma, item.wheels, { adjust: item.adjust, grade: item.grade, show });
     if (keyed) { source = keyed; sw = keyed.width; sh = keyed.height; }
   }
   const { l, t, r, b } = item.crop;
@@ -597,7 +597,15 @@ export function itemsAt(p: Project, time: number): Drawn[] {
   return out;
 }
 
-export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: string) => MediaMeta | undefined, sourceOf: (item: Item) => Source) {
+/** Only the picture of a clip with all its colors, over the whole canvas. To measure it. */
+export function drawAlone(ctx: Ctx, item: Item, source: Source) {
+  ctx.reset();
+  const all: Item = { ...item, x: 0.5, y: 0.5, scale: 1, turn: 0, fit: 'fill', crop: { l: 0, t: 0, r: 0, b: 0 }, blend: 'source-over', opacity: 1, mask: undefined, chroma: undefined };
+  drawItem(ctx, all, undefined, source, STILL, ctx.canvas.width, ctx.canvas.height);
+}
+
+/** `show`: of this clip only the colors that "one color only" has chosen keep their color. */
+export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: string) => MediaMeta | undefined, sourceOf: (item: Item) => Source, show?: string) {
   const W = ctx.canvas.width;
   const H = ctx.canvas.height;
   ctx.reset();
@@ -618,6 +626,6 @@ export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: str
 
   for (const { item, time: at } of list) {
     if (item.effect) applyEffect(ctx, item.effect.kind, posed(item, time).effect!.amount, time - item.at, W, H);
-    else drawItem(ctx, posed(item, at), mediaOf(item.media), item.text ? null : sourceOf(item), at === time ? motionAt(item, time) : STILL, W, H, at - item.at);
+    else drawItem(ctx, posed(item, at), mediaOf(item.media), item.text ? null : sourceOf(item), at === time ? motionAt(item, time) : STILL, W, H, at - item.at, item.id === show);
   }
 }

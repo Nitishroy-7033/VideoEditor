@@ -176,6 +176,63 @@ export function SliderRow({ label, value, min = -100, max = 100, step = 1, onCha
   );
 }
 
+/** A lowest and a highest value on one line. */
+export function SpanRow({ label, value: [low, high], min = 0, max = 100, onChange }: {
+  label: string; value: [number, number]; min?: number; max?: number; onChange(v: [number, number]): void;
+}) {
+  const at = (v: number) => `${((v - min) / (max - min)) * 100}%`;
+  return (
+    <div className="srow">
+      <span className="srow__label">{label}</span>
+      <span className="span" style={{ ['--a' as string]: at(low), ['--b' as string]: at(high) }}>
+        <input type="range" className="range" min={min} max={max} value={low} aria-label={`${label} from`} onChange={(e) => onChange([Math.min(Number(e.target.value), high - 1), high])} />
+        <input type="range" className="range" min={min} max={max} value={high} aria-label={`${label} to`} onChange={(e) => onChange([low, Math.max(Number(e.target.value), low + 1)])} />
+      </span>
+      <output className="span__num">{low}–{high}</output>
+    </div>
+  );
+}
+
+/**
+ * A curve that is bent with points. Drag a point, double-click adds one. A double-click or a right-click on a point takes it away.
+ * Everything goes from 0 to 1. `read` gives the height of the curve, so the drawing is exactly what is used.
+ */
+export function CurveBox({ label, points, read, tone = 'all', onMove, onAdd, onRemove }: {
+  label: string; points: readonly (readonly [number, number])[]; read(x: number): number; tone?: 'all' | 'red' | 'green' | 'blue' | 'hue';
+  onMove(index: number, x: number, y: number): void; onAdd(x: number, y: number): void; onRemove(index: number): void;
+}) {
+  const area = useRef<HTMLDivElement>(null);
+  const spot = (e: { clientX: number; clientY: number }) => {
+    const r = area.current!.getBoundingClientRect();
+    return [(e.clientX - r.left) / r.width, 1 - (e.clientY - r.top) / r.height] as const;
+  };
+  const line = Array.from({ length: 129 }, (_, i) => `${i ? 'L' : 'M'}${((i / 128) * 100).toFixed(2)} ${((1 - read(i / 128)) * 100).toFixed(2)}`).join('');
+  return (
+    <div className={`curve curve--${tone}`} role="group" aria-label={label} onContextMenu={(e) => e.preventDefault()} onDoubleClick={(e) => onAdd(...spot(e))}>
+      <div className="curve__area" ref={area}>
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
+          <path className="curve__none" d={tone === 'hue' ? 'M0 50H100' : 'M0 100L100 0'} />
+          <path className="curve__line" d={line} />
+        </svg>
+        {points.map(([x, y], i) => (
+          <button key={i} type="button" className="curve__dot" style={{ left: `${x * 100}%`, top: `${(1 - y) * 100}%` }}
+            aria-label={`Point ${i + 1} of ${points.length}: ${Math.round(x * 100)}, ${Math.round(y * 100)}. Arrow keys move it, Delete takes it away`}
+            onPointerDown={(e) => { if (!e.button) e.currentTarget.setPointerCapture(e.pointerId); }}
+            onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) onMove(i, ...spot(e)); }}
+            onDoubleClick={(e) => { e.stopPropagation(); onRemove(i); }} onContextMenu={(e) => { e.preventDefault(); onRemove(i); }}
+            onKeyDown={(e) => {
+              const by = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] } as Record<string, number[]>)[e.key];
+              if (!by && e.key !== 'Delete' && e.key !== 'Backspace') return;
+              e.preventDefault();
+              e.stopPropagation(); // else the playhead moves or the clip is deleted
+              if (by) onMove(i, x + by[0] * 0.01, y + by[1] * 0.01); else onRemove(i);
+            }} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function Switch({ label, on, onChange }: { label: string; on: boolean; onChange(on: boolean): void }) {
   return <button type="button" role="switch" className="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} />;
 }
@@ -194,8 +251,9 @@ export function Search({ value, label = 'Search', onChange }: { value: string; l
   );
 }
 
-export function Segmented<T extends string>({ options, value, onChange, render, label }: {
-  options: readonly T[]; value: T; onChange: (v: T) => void; render?: (v: T) => ReactNode; label: string;
+/** `used`: this one has something in it, also when another one is chosen. */
+export function Segmented<T extends string>({ options, value, onChange, render, used, label }: {
+  options: readonly T[]; value: T; onChange: (v: T) => void; render?: (v: T) => ReactNode; used?: (v: T) => boolean; label: string;
 }) {
   return (
     <div className="seg" role="radiogroup" aria-label={label}>
@@ -204,7 +262,7 @@ export function Segmented<T extends string>({ options, value, onChange, render, 
         return (
           <button
             key={o} type="button" role="radio" aria-checked={o === value} aria-label={`${label}: ${typeof shown === 'string' ? shown : o}`}
-            className={`seg__opt ${o === value ? 'is-active' : ''}`} onClick={() => onChange(o)}
+            className={`seg__opt ${o === value ? 'is-active' : ''} ${used?.(o) ? 'is-used' : ''}`} onClick={() => onChange(o)}
           >
             {shown}
           </button>

@@ -1,6 +1,8 @@
 // Plays a project: one clock, one media element for each clip that is near the playhead, sound mixed with Web Audio.
 import type { Media } from '../model/media';
-import { endOf, type Item, NO_ADJUST, type Project, sceneSize, sourceAt, speedAt, totalLength } from '../model/project';
+import { endOf, type Item, type Project, sceneSize, sourceAt, speedAt, totalLength } from '../model/project';
+import { ungraded } from '../model/grade';
+import { inFalseColors } from './chroma';
 import { drawScene, itemsAt } from './draw';
 import { Chain, loudness, panner } from './sound';
 
@@ -16,6 +18,16 @@ interface Node {
 
 /** All clips of one layer come together here. */
 interface Bus { side: StereoPannerNode; meter: AnalyserNode }
+
+/** Ways to look at the colors. They are only in the preview, never in an export or a saved picture. */
+export interface Looking {
+  /** How bright each part is, in strong colors. */
+  falseColors?: boolean;
+  /** Left of this place (0 to 1) is the picture without color changes, or this other picture. */
+  split?: { at: number; picture?: HTMLImageElement };
+  /** Of this clip only the colors chosen in "One color only". */
+  chosen?: string;
+}
 
 const AHEAD = 2; // seconds before its start that a clip is made ready
 const WAIT_MOST = 2500; // ms the clock waits for a video that is not ready
@@ -45,6 +57,10 @@ export class Engine {
   /** This clip is shown with its real colors, to pick one of them. */
   private bare: string | null = null;
   private bareChroma = false;
+  private looking: Looking = {};
+  /** The picture without the ways to look at it, for the scopes and the color picker. */
+  private clean: CanvasRenderingContext2D | null = null;
+  private side: CanvasRenderingContext2D | null = null;
   private volume = 1;
   private last = 0;
   private waited = 0;
@@ -85,6 +101,27 @@ export class Engine {
     this.bareChroma = chroma;
     this.request();
   }
+
+  look(looking: Looking) {
+    this.looking = looking;
+    this.request();
+  }
+
+  /** Draws again, because something changed that is not in the project. */
+  redraw() { this.request(); }
+
+  /** The shown picture as a small file. */
+  picture(width: number): string | null {
+    const from = this.shown;
+    if (!from?.width) return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.min(width, from.width);
+    canvas.height = Math.max(1, Math.round((canvas.width * from.height) / from.width));
+    canvas.getContext('2d')!.drawImage(from, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/webp', 0.86);
+  }
+  /** The canvas with the real colors. */
+  private get shown() { return (this.looking.falseColors || this.looking.split ? this.clean : this.ctx)?.canvas ?? this.ctx?.canvas; }
 
   setVolume(v: number) {
     this.volume = v;
@@ -138,9 +175,10 @@ export class Engine {
 
   /** The color of the scene at this place, 0 to 1 in both directions. */
   colorAt(x: number, y: number): [number, number, number] | null {
-    if (!this.ctx) return null;
-    const { width, height } = this.ctx.canvas;
-    const [r, g, b] = this.ctx.getImageData(Math.floor(x * (width - 1)), Math.floor(y * (height - 1)), 1, 1).data;
+    const from = this.shown?.getContext('2d');
+    if (!from) return null;
+    const { width, height } = from.canvas;
+    const [r, g, b] = from.getImageData(Math.floor(x * (width - 1)), Math.floor(y * (height - 1)), 1, 1).data;
     return [r, g, b];
   }
 
@@ -185,11 +223,12 @@ export class Engine {
   private small: CanvasRenderingContext2D | null = null;
   /** The shown picture, small, to measure its colors. */
   sample(w: number, h: number): Uint8ClampedArray | null {
-    if (!this.ctx) return null;
+    const from = this.shown;
+    if (!from) return null;
     this.small ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
     const { canvas } = this.small;
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-    this.small.drawImage(this.ctx.canvas, 0, 0, w, h);
+    this.small.drawImage(from, 0, 0, w, h);
     return this.small.getImageData(0, 0, w, h).data;
   }
 
@@ -278,8 +317,38 @@ export class Engine {
   }
 
   private draw(p: Project) {
-    this.paint(this.ctx!, p, this.shape ?? sceneSize(p.ratio));
+    const ctx = this.ctx!;
+    const size = this.shape ?? sceneSize(p.ratio);
+    const { falseColors, split, chosen } = this.looking;
+    const only = chosen && p.items.find((i) => i.id === chosen)?.grade?.only;
+    if (only) p = { ...p, items: p.items.map((i) => (i.id === chosen ? { ...ungraded(i), grade: { only } } : i)) };
+    this.paint(ctx, p, size, only ? chosen : undefined);
+    if (falseColors || split) {
+      this.clean ??= document.createElement('canvas').getContext('2d')!;
+      const { canvas } = this.clean;
+      [canvas.width, canvas.height] = size;
+      this.clean.drawImage(ctx.canvas, 0, 0);
+      const colors = falseColors && inFalseColors(canvas);
+      if (colors) ctx.drawImage(colors, 0, 0, ...size);
+    }
+    if (split) this.drawSplit(ctx, p, split, size, falseColors);
     this.drawn++;
+  }
+
+  private drawSplit(ctx: CanvasRenderingContext2D, p: Project, { at, picture }: NonNullable<Looking['split']>, [w, h]: [number, number], falseColors?: boolean) {
+    this.side ??= document.createElement('canvas').getContext('2d')!;
+    const { side } = this;
+    if (picture) {
+      // The whole other picture, in the same place, also when it has another shape.
+      [side.canvas.width, side.canvas.height] = [w, h];
+      const s = Math.min(w / picture.naturalWidth, h / picture.naturalHeight);
+      const [pw, ph] = [picture.naturalWidth * s, picture.naturalHeight * s];
+      side.fillRect(0, 0, w, h);
+      side.drawImage(picture, (w - pw) / 2, (h - ph) / 2, pw, ph);
+    } else this.paint(side, { ...p, items: p.items.map(ungraded) }, [w, h]);
+    const x = Math.round(at * w);
+    if (x < 1) return;
+    ctx.drawImage((falseColors && inFalseColors(side.canvas)) || side.canvas, 0, 0, x, h, 0, 0, x, h);
   }
 
   /** The picture at this moment as a file, larger than the preview. */
@@ -290,17 +359,17 @@ export class Engine {
     return new Promise((done) => ctx.canvas.toBlob(done, 'image/png'));
   }
 
-  private paint(ctx: CanvasRenderingContext2D, p: Project, [w, h]: [number, number]) {
+  private paint(ctx: CanvasRenderingContext2D, p: Project, [w, h]: [number, number], show?: string) {
     if (this.bare) {
       const id = this.bare;
-      p = { ...p, items: p.items.map((i) => (i.id === id ? { ...i, chroma: this.bareChroma ? undefined : i.chroma, adjust: NO_ADJUST, wheels: undefined, filter: 'none' } : i)) };
+      p = { ...p, items: p.items.map((i) => (i.id === id ? { ...ungraded(i), chroma: this.bareChroma ? undefined : i.chroma } : i)) };
     }
     if (ctx.canvas.width !== w || ctx.canvas.height !== h) { ctx.canvas.width = w; ctx.canvas.height = h; }
     drawScene(ctx, p, this.shownTime(p), this.mediaOf, (item) => {
       if (item.type === 'image') return this.image(item);
       const node = this.nodes.get(item.id);
       return node && !node.failed && node.el.readyState >= 2 ? node.el : null;
-    });
+    }, show);
   }
 
   private mediaOf = (id?: string) => (id ? this.media.get(id) : undefined);

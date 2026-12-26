@@ -9,7 +9,9 @@ import * as P from '../model/project';
 import type { Item, Project } from '../model/project';
 import { cleanSettings, DEFAULTS, type Settings } from '../model/settings';
 import { getPlatform } from '../platform';
+import { onlyLike } from '../model/grade';
 import type { Keyed } from './ui';
+import { useColor } from './useColor';
 
 const LAST = 'video-editor:last';
 const SETTINGS = 'video-editor:settings';
@@ -58,7 +60,7 @@ export function useEditor() {
   const [settings, setSettingsState] = useState(readSettings);
   const [zoom, setZoom] = useState(60); // pixels for one second
   const [tool, setTool] = useState<'select' | 'cut'>('select');
-  const [picking, setPicking] = useState<false | 'neutral' | 'chroma'>(false); // choosing a color in the picture
+  const [picking, setPicking] = useState<false | 'neutral' | 'chroma' | 'only'>(false); // choosing a color in the picture
   const [recording, setRecording] = useState(false);
   const [projects, setProjects] = useState<db.Saved[]>([]);
   const clipboard = useRef<Item[]>([]);
@@ -129,6 +131,8 @@ export function useEditor() {
   const editAll = useCallback((patch: Partial<Item>, fits: (i: Item) => boolean, group?: string) => {
     change((p) => selection.reduce((q, id) => { const i = P.itemById(q, id); return i && fits(i) ? P.editItem(q, id, patch, engine.time) : q; }, p), group ? `all:${group}` : null);
   }, [change, engine, selection]);
+
+  const color = useColor({ engine, history, media, selected, selection, view, change, say });
 
   /* ---------- Projects ---------- */
 
@@ -257,6 +261,7 @@ export function useEditor() {
     const ids: string[] = [];
     for (const file of files) {
       if (/\.(srt|vtt)$/i.test(file.name)) { putCaptions(parseSrt(await file.text())); continue; }
+      if (/\.cube$/i.test(file.name)) { await color.importLut(file); continue; }
       setBusy((n) => n + 1);
       try {
         const m = await readMedia(file, onDetails);
@@ -273,7 +278,7 @@ export function useEditor() {
       }
     }
     return ids;
-  }, [addMedia, onDetails, putCaptions, say, touched]);
+  }, [addMedia, color.importLut, onDetails, putCaptions, say, touched]);
 
   const removeMedia = useCallback((id: string) => {
     const used = history.current.now.items.filter((i) => i.media === id).length;
@@ -609,17 +614,19 @@ export function useEditor() {
     }
   }, [save, say]);
 
-  useEffect(() => engine.setBare(picking === 'chroma' ? selected : null, true), [engine, picking, selected]);
+  useEffect(() => engine.setBare(picking === 'chroma' || picking === 'only' ? selected : null, picking !== 'only'), [engine, picking, selected]);
 
   /**
    * Green screen: the chosen color becomes see-through.
+   * One color only: colors like this one are chosen.
    * White balance: the chosen place becomes neutral grey, by adding the opposite of its color.
    */
   const pickColor = useCallback((x: number, y: number) => {
     setPicking(false);
-    const color = engine.colorAt(x, y);
-    if (!color || !item) return;
-    const [r, g, b] = color;
+    const found = engine.colorAt(x, y);
+    if (!found || !item) return;
+    const [r, g, b] = found;
+    if (picking === 'only') return edit({ grade: { ...item.grade, only: onlyLike(r, g, b, item.grade?.only) } });
     if (picking === 'chroma') {
       const hex = `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`.toUpperCase();
       return edit({ chroma: { ...(item.chroma ?? CHROMA), color: hex } });
@@ -649,7 +656,7 @@ export function useEditor() {
     settings, setSettings, zoom, setZoom, tool, setTool, loop, setLoop, picking, setPicking, pickColor,
     projects, openProject, newProject, duplicateProject, deleteProject,
     importFiles, addMedia, removeMedia, addShape, addSound, addText, addEffect, addTransition, applyTemplate,
-    split, splitOne, link, linked, remove, duplicate, copy, paste, detach, setSpeed, setRamp, toggleStop, marker, record, recording,
+    color, split, splitOne, link, linked, remove, duplicate, copy, paste, detach, setSpeed, setRamp, toggleStop, marker, record, recording,
   };
 }
 

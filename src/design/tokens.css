@@ -54,6 +54,9 @@
   --scale-tint: linear-gradient(90deg, #3fdc8f, #e8e8e8 50%, #e64fe0);
   --scale-hue: linear-gradient(90deg, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);
   --scale-wheel: conic-gradient(from 90deg, #ff4d4d, #ff4dff, #4d4dff, #4dffff, #4dff4d, #ffff4d, #ff4d4d);
+  --channel-red: #ff5f5f;   /* lines and values that belong to one channel */
+  --channel-green: #4cd47a;
+  --channel-blue: #5b9dff;
   --scale-level: linear-gradient(to top, #34c759 0 62%, #ffb800 80%, #ff5470 96%);
 
   /* ---------- Type ---------- */

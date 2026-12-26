@@ -1,10 +1,9 @@
-// The special panels of the Audio, Color and Export screens.
+// The special panels of the Audio, Color and Export screens. The wheels and curves are in colorPanels.tsx.
 import { useEffect, useRef, useState } from 'react';
-import { wheelColor } from '../engine/chroma';
-import { NO_WHEEL, NO_WHEELS, updateTrack, type Track, type Wheel, type Wheels } from '../model/project';
+import { updateTrack, type Track } from '../model/project';
 import { ExportForm } from './ExportDialog';
 import { token } from './look';
-import { Button, IconButton, Range, Select } from './ui';
+import { Button, Range, Select } from './ui';
 import type { Editor } from './useEditor';
 
 /* ---------- Mixer ---------- */
@@ -75,83 +74,6 @@ function Level({ name, track, value, onChange }: { name: string; track?: string;
       </div>
       <output>{decibel(value)} dB</output>
     </>
-  );
-}
-
-/* ---------- Color wheels ---------- */
-
-const PARTS = [['low', 'Shadows'], ['mid', 'Midtones'], ['high', 'Highlights']] as const;
-
-export function ColorWheels({ ed }: { ed: Editor }) {
-  const { item, engine } = ed;
-  const fits = item && (item.type === 'video' || item.type === 'image') ? item : null;
-  const locked = fits && ed.project.tracks.find((t) => t.id === fits.track)?.locked;
-  useEffect(() => () => engine.setBare(null), [engine, fits?.id]);
-  if (!fits || locked) {
-    return <div className="screen"><header className="screen__head"><h2>Color wheels</h2></header><p className="screen__none">{locked ? 'This layer is locked. Unlock it on the timeline.' : 'Select a video or picture on the timeline to change its colors.'}</p></div>;
-  }
-  const wheels = fits.wheels ?? NO_WHEELS;
-  const set = (part: keyof Wheels, patch: Partial<Wheel>) => ed.edit({ wheels: { ...wheels, [part]: { ...wheels[part], ...patch } } }, `wheel-${part}`);
-  const before = (on: boolean) => () => engine.setBare(on ? fits.id : null);
-  return (
-    <div className="screen">
-      <header className="screen__head">
-        <h2 title={fits.name}>{fits.name}</h2>
-        <Button icon="copy" title="Give all videos and pictures these colors" onClick={() => {
-          const { wheels: w, adjust, filter, filterAmount } = fits;
-          ed.change((p) => ({ ...p, items: p.items.map((i) => (i.type === 'video' || i.type === 'image' ? { ...i, wheels: w, adjust, filter, filterAmount } : i)) }));
-          ed.say('Colors used on all clips', true);
-        }}>Use on all</Button>
-        <span onPointerDown={before(true)} onPointerUp={before(false)} onPointerLeave={before(false)}><Button icon="eye" title="Hold to see the clip without color changes">Before</Button></span>
-        <button type="button" className="link" onClick={() => ed.edit({ wheels: undefined })}>Reset</button>
-      </header>
-      <div className="wheels">
-        {PARTS.map(([part, name]) => <WheelDisc key={part} name={name} value={wheels[part]} onChange={(patch) => set(part, patch)} />)}
-      </div>
-    </div>
-  );
-}
-
-function WheelDisc({ name, value, onChange }: { name: string; value: Wheel; onChange(patch: Partial<Wheel>): void }) {
-  const disc = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ x: number; y: number; from: Wheel } | null>(null);
-  const put = (x: number, y: number) => {
-    const far = Math.max(1, Math.hypot(x, y));
-    onChange({ x: Math.round((x / far) * 1000) / 1000, y: Math.round((y / far) * 1000) / 1000 });
-  };
-  const [r, g, b] = wheelColor(value).map((v) => Math.round(128 + v * 127));
-  const changed = value.x || value.y || value.light;
-  const percent = Math.round(value.light * 100);
-  return (
-    <div className="wheel" role="group" aria-label={name}>
-      <div className="wheel__head"><b>{name}</b>{changed ? <IconButton icon="undo" label={`Reset ${name}`} size={11} onClick={() => onChange(NO_WHEEL)} /> : null}</div>
-      <div className="wheel__room">
-        <div ref={disc} className="wheel__disc" tabIndex={0} role="application" aria-label={`Color of the ${name.toLowerCase()}, arrow keys move it`} title="Drag to add a color, double-click for none"
-          onPointerDown={(e) => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, from: value }; }}
-          onPointerMove={(e) => {
-            const d = drag.current;
-            if (!d) return;
-            // Slower than the pointer, because small steps matter here.
-            const half = disc.current!.offsetWidth / 2 / 0.7;
-            put(d.from.x + (e.clientX - d.x) / half, d.from.y + (e.clientY - d.y) / half);
-          }}
-          onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}
-          onDoubleClick={() => onChange({ x: 0, y: 0 })}
-          onKeyDown={(e) => {
-            const by = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, number[]>)[e.key];
-            if (!by) return;
-            e.preventDefault();
-            e.stopPropagation(); // else the playhead moves
-            put(value.x + by[0] * 0.02, value.y + by[1] * 0.02);
-          }}>
-          <span className="wheel__dot" style={{ left: `${50 + value.x * 46}%`, top: `${50 + value.y * 46}%`, ['--dot' as string]: `rgb(${r}, ${g}, ${b})` }} />
-        </div>
-      </div>
-      <label className="wheel__light">Light
-        <Range label={`Light of the ${name.toLowerCase()}`} min={-100} value={percent} onChange={(v) => onChange({ light: v / 100 })} onReset={() => onChange({ light: 0 })} />
-        <output>{percent}</output>
-      </label>
-    </div>
   );
 }
 
