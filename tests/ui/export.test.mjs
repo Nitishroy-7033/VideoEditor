@@ -127,6 +127,12 @@ test('a range is set with I and O, dragged on the ruler, and its file starts at 
   await app.page.getByRole('button', { name: 'Clear', exact: true }).click();
   assert.deepEqual(await app.ed((e) => [e.project.range ?? null, e.exportWhat]), [null, 'all']);
   assert.equal(await app.page.locator('.tl__range').count(), 0);
+  // With "Everything" the ruler does not show a part, also when the project has one.
+  await app.page.keyboard.press('i');
+  await app.page.locator('.tl__range').waitFor();
+  await app.page.getByRole('radio', { name: 'What to export: Everything' }).click();
+  await app.page.locator('.tl__range').waitFor({ state: 'detached' });
+  assert.ok(await app.ed((e) => e.project.range));
   await app.healthy();
 });
 
@@ -230,6 +236,10 @@ test('a job that does not work says why, and the next one is made', async () => 
   assert.deepEqual(q.jobs.map((j) => [j.name, j.state, j.error]), [['bad.mp4', 'failed', 'The disk is full or was removed']]);
   assert.equal(q.finished[0].name, 'good.mp4');
   await app.shot('export-queue-failed');
+  // A place that cannot be used is told too.
+  await app.page.evaluate(async () => { window.desktop = { saveOpen: async () => { throw new Error('EPERM'); }, onLarge: () => () => {}, windowDo() {}, zoom() {} }; });
+  await app.page.getByRole('button', { name: 'Try again' }).click();
+  await app.page.getByText('Not made: Nothing can be saved in this folder').waitFor();
   await app.page.getByRole('button', { name: 'Remove', exact: true }).click();
   assert.equal((await jobs(app)).jobs.length, 0);
 });
@@ -255,8 +265,8 @@ test('a loudness goal is reached', async () => {
   const app = await film();
   await app.view('Export');
   const loud = (file) => Number(/I:\s+(-?[\d.]+) LUFS\s+Threshold/.exec(ff('-i', file, '-af', 'ebur128', '-f', 'null', '-').stderr.split('Summary:')[1])[1]);
-  for (const lufs of [-14, -23]) {
-    await choose(app, { lufs });
+  for (const [lufs, mono] of [[-14, false], [-23, false], [-16, true]]) {
+    await choose(app, { lufs, mono });
     const file = await now(app);
     near(loud(file), lufs, 0.6, 'loudness');
     near(probe(file).seconds, 2, 0.1);
@@ -331,6 +341,22 @@ test('phone: the window fits, and the export goes on without it', async () => {
   await box.waitFor();
   await app.shot('export-phone-queue');
   await until(app, (q) => q.finished.length === 1);
+  await app.healthy();
+});
+
+test('a small window and a long name: nothing is cut off', async () => {
+  const app = await openApp(browser, { size: { width: 1024, height: 700 }, files: ['scenes.mp4'] });
+  await app.ed((e) => e.change((p) => ({ ...p, name: 'A film with a very long name that does not fit in one line of the queue' })));
+  await app.view('Export');
+  await choose(app);
+  const fits = () => app.page.evaluate(() => [...document.querySelectorAll('.exportpanel, .dialog, .dialog .jobs')].map((e) => e.scrollWidth - e.clientWidth));
+  for (let n = 1; n < 6; n++) { await app.page.getByRole('button', { name: 'Add to queue' }).click(); await until(app, (q, k) => q.jobs.length === k, n); }
+  await app.shot('export-small');
+  assert.deepEqual(await fits(), [0, 0]);
+  await app.page.keyboard.press('Control+e');
+  await app.page.getByRole('dialog', { name: 'Export video' }).waitFor();
+  await app.shot('export-small-dialog');
+  assert.deepEqual(await fits(), [0, 0, 0, 0]);
   await app.healthy();
 });
 

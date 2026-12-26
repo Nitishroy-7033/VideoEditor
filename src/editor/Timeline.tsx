@@ -305,7 +305,7 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
   }
 
   const partners = withLinks(project, ed.selection);
-  const range = ed.view === 'export' && variant === 'desktop' ? rangeOf(project) : null;
+  const range = ed.view === 'export' && ed.exportWhat === 'range' && variant === 'desktop' ? rangeOf(project) : null;
   const step = STEPS.find((s) => s * zoom >= 70) ?? 3600;
   const first = Math.floor(view.left / zoom / step);
   const marks = Array.from({ length: Math.ceil((view.width + 200) / zoom / step) + 1 }, (_, i) => (first + i) * step).filter((m) => m <= span);

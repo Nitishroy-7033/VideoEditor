@@ -24,7 +24,7 @@ export interface Job {
 export interface Finished { id: string; name: string; place: string; size: number; seconds: number; took: number; at: number; warnings: number; log: string }
 
 const HISTORY = 'video-editor:exports';
-const MOST = 20;
+const MOST = 50;
 
 const readHistory = (): Finished[] => {
   try {
@@ -32,6 +32,8 @@ const readHistory = (): Finished[] => {
     return Array.isArray(list) ? list.filter((f) => f && typeof f.id === 'string' && typeof f.name === 'string') : [];
   } catch { return []; }
 };
+
+export const textOf = (e: unknown) => (e instanceof Error && e.message ? e.message : 'Something went wrong');
 
 class ExportQueue {
   jobs: Job[] = [];
@@ -125,7 +127,11 @@ class ExportQueue {
   async retry(id: string) {
     const job = this.jobs.find((j) => j.id === id && (j.state === 'failed' || j.state === 'stopped'));
     if (!job) return;
-    const file = await getPlatform().save(job.name, KINDS[job.output.kind].type);
+    let file: SaveFile | null;
+    try { file = await getPlatform().save(job.name, KINDS[job.output.kind].type); } catch (e) {
+      Object.assign(job, { state: 'failed', error: textOf(e) });
+      return this.tell();
+    }
     if (!file) return;
     Object.assign(job, { state: 'waiting', done: 0, left: null, speed: 0, error: undefined, log: [], file });
     this.start();
@@ -198,7 +204,7 @@ class ExportQueue {
       job.left = null;
       if (signal.aborted) { job.state = 'stopped'; job.log.push('Stopped'); } else {
         job.state = 'failed';
-        job.error = e instanceof Error && e.message ? e.message : 'Something went wrong';
+        job.error = textOf(e);
         job.log.push(`Error: ${job.error}`);
       }
       this.tell();

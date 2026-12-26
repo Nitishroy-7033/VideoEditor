@@ -16,11 +16,10 @@ export function ExportDialog({ ed }: { ed: Editor }) {
   }, []);
 
   const jobs = queue.jobs.filter((j) => watched.includes(j.id));
-  const failed = jobs.find((j) => j.state === 'failed');
   const job = jobs.find((j) => j.state !== 'failed' && j.state !== 'stopped');
   const ready = queue.finished.filter((f) => watched.includes(f.id));
   const close = () => ed.setExporting(false); // the export goes on without this window
-  const at = job ? 'work' : ready.length && !failed && ready.length + jobs.length === watched.length ? 'done' : 'form';
+  const at = job ? 'work' : ready.length && ready.length === watched.length ? 'done' : 'form';
   return (
     <dialog ref={box} className="dialog" aria-label="Export video" onCancel={(e) => { e.preventDefault(); close(); }}
       onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }}>
@@ -31,7 +30,6 @@ export function ExportDialog({ ed }: { ed: Editor }) {
         </header>
         {at === 'form' && (
           <>
-            {failed && <p className="note note--bad" role="alert">The export did not work: {failed.error}.</p>}
             {queue.jobs.length > 0 && <QueueList />}
             <StartQueue />
             <ExportForm ed={ed} onNow={setWatched} />
@@ -39,7 +37,7 @@ export function ExportDialog({ ed }: { ed: Editor }) {
         )}
         {job && (
           <>
-            {watched.length > 1 && <p className="dialog__facts">File {ready.length + 1} of {watched.length}</p>}
+            {watched.length > 1 && <p className="dialog__facts">File {watched.indexOf(job.id) + 1} of {watched.length}</p>}
             <Bar job={job} />
             <p className="dialog__facts" role="status">{job.state === 'waiting' ? 'Waits for the export before it' : progressText(job)}</p>
             <div className="grid2">

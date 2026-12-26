@@ -152,7 +152,7 @@
 .card-btn > .ico { color: var(--text-2); }
 .card-btn:hover:not(:disabled) { background: var(--raised); }
 .card-btn:disabled { opacity: .45; cursor: default; }
-.ratios { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-6); }
+.ratios { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-6); }
 .ratio { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: var(--space-6); height: 58px; padding: var(--space-8) var(--space-4); border: 1px solid transparent; border-radius: var(--radius); background: var(--panel-head); color: var(--text-2); font-size: var(--type-small); }
 .ratio i { border: 1.5px solid currentColor; border-radius: var(--radius-xs); }
 .ratio:hover { background: var(--raised); color: var(--text); }

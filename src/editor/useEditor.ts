@@ -142,6 +142,7 @@ export function useEditor() {
     media.current = files;
     history.current = P.startHistory(now);
     setSelected(null);
+    setWhat('all');
     engine.setProject(now, files);
     engine.seek(0);
     localStorage.setItem(LAST, now.id);

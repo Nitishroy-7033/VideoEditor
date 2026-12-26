@@ -353,7 +353,7 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .scopes canvas { display: block; width: 100%; height: 100%; border-radius: var(--radius); background: var(--stage); }
 .exportpanel { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-12); padding: 0 var(--space-12) var(--space-16); overflow-y: auto; }
 .exportpanel > * { flex-shrink: 0; }
-.exportform { display: flex; flex-direction: column; gap: var(--space-12); }
+.exportform { min-width: 0; display: flex; flex-direction: column; gap: var(--space-12); }
 .exportform .frow { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
 .exportform .frow__label { padding: 0; }
 .exportform .grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -361,11 +361,14 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .exportform__fit { display: grid; gap: var(--space-8); }
 .exportform__fit .btn { justify-self: start; }
 .exportform__range { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-4); }
-.exportform__end { display: grid; gap: var(--space-8); }
+/* The two buttons are always there, however long the form is. */
+.exportform__end { position: sticky; bottom: 0; z-index: 1; display: grid; gap: var(--space-8); padding: var(--space-8) 0; background: var(--panel); }
+.exportpanel .exportform__end { bottom: calc(-1 * var(--space-16)); }
 
 /* ---------- Queue of exports ---------- */
-.jobs { display: grid; gap: var(--space-6); margin: 0; padding: 0; list-style: none; }
-.job { display: grid; gap: var(--space-6); padding: var(--space-6) var(--space-6) var(--space-8) var(--space-10); border-radius: var(--radius); background: var(--panel-head); }
+.jobs { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); margin: 0; padding: 0; list-style: none; }
+.dialog .jobs { max-height: 176px; overflow-y: auto; }
+.job { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); padding: var(--space-6) var(--space-6) var(--space-8) var(--space-10); border-radius: var(--radius); background: var(--panel-head); }
 .job__head { display: flex; align-items: center; min-height: var(--control-s); }
 .job__head b { flex: 1; min-width: 0; font-weight: 500; }
 .job__head .ibtn { width: var(--control-s); height: var(--control-s); }

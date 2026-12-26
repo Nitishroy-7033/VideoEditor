@@ -1,6 +1,6 @@
 // Connects the queue of exports with the screen.
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { queue, type Job } from '../engine/queue';
+import { queue, textOf, type Job } from '../engine/queue';
 import { outputOf, partsOf, storedOutput, type Output } from '../model/output';
 import type { Editor } from './useEditor';
 
@@ -25,7 +25,7 @@ export async function addExport(ed: Editor, now: boolean): Promise<string[]> {
     const parts = partsOf(ed.project, ed.exportWhat, ed.selection);
     return await queue.add(parts, ed.media, outputOf(ed.settings), now, ed.settings.exportName === 'date' ? ` ${today()}` : '');
   } catch (e) {
-    ed.say(`Not added: ${e instanceof Error && e.message ? e.message : 'Something went wrong'}`);
+    ed.say(`Not added: ${textOf(e)}`);
     return [];
   }
 }

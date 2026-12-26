@@ -29,6 +29,7 @@ test('a kind of file only gets a codec and a sound that it can hold', () => {
   assert.equal(O.fitted({ ...O.NORMAL, short: 555 }).short % 2, 0);
   assert.equal(O.fitted({ ...O.NORMAL, soundBits: 320 }).soundBits, 192, 'the most that AAC takes');
   assert.equal(O.fitted({ ...O.NORMAL, kind: 'webm', soundBits: 320 }).soundBits, 320);
+  assert.equal(O.fitted({ ...O.NORMAL, soundBits: 64 }).soundBits, 96, 'the least that AAC takes');
   for (const kind of Object.values(O.KINDS)) assert.ok(kind.codecs.length && kind.sounds.length);
 });
 
@@ -101,6 +102,13 @@ test('a clip as its own file keeps its sound and is never hidden', () => {
   assert.deepEqual(new Set(part.project.items.map((i) => i.id)), new Set([first.id, sound.id]));
   assert.equal(part.project.tracks.find((t) => t.id === first.track)!.hidden, false);
   assert.equal(p.tracks.find((t) => t.id === first.track)!.hidden, true);
+});
+
+test('a clip as its own file does not blend with the clip before it', () => {
+  const p = add(add(P.newProject(), {}), { name: 'w.mp4', at: 4 });
+  const items = p.items.map((i) => ({ ...i, tIn: { kind: 'fade', seconds: 1 } }));
+  assert.equal(O.clipPart({ ...p, items }, items[1]).project.items[0].tIn, null);
+  assert.ok(O.clipPart({ ...p, items }, items[0]).project.items[0].tIn, 'it starts like this in the project too');
 });
 
 test('words', () => {

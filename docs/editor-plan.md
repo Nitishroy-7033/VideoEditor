@@ -70,6 +70,7 @@ Different: the camera studio joins its main clips without gaps. Here all layers 
 6. `Project.range` is the part between the in and the out point (`I` and `O`). `partsOf` in `output.ts` makes the list of files: everything, the range, or each chosen clip.
 7. If a codec or an encoder does not work for a size, the next best one is used and the log of the job says so.
 8. With a loudness goal the sound is made twice: first to measure it, then to write it through the limiter.
+9. The queue lives only while the app is open. Closing the window asks first when an export is not finished.
 
 ## Rules for the newer tools
 

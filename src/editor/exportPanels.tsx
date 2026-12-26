@@ -7,7 +7,7 @@ import {
   bitsText, canClear, CODEC_NAME, fileSize, fitted, KINDS, LUFS, ownClips, partsOf, PRESETS, presetOf, rangeOf, setRange, shortFor, sizeText, SHORTS, SOUND_BITS, SOUND_NAME, spanText, videoBits, wantedRatio,
   type Codec, type Encoder, type Kind, type Output, type SoundCodec, type What,
 } from '../model/output';
-import { ratioValue, sceneSize } from '../model/project';
+import { endOf, ratioValue, sceneSize } from '../model/project';
 import { addExport, useOutput, useQueue } from './exports';
 import { Button, IconButton, NumField, Row, Section, Segmented, Select, SwitchRow } from './ui';
 import { tc, type Editor } from './useEditor';
@@ -58,7 +58,7 @@ export function ExportForm({ ed, onNow }: { ed: Editor; onNow?(ids: string[]): v
   const parts = partsOf(project, ed.exportWhat, ed.selection);
   const seconds = parts.reduce((n, p) => n + p.to - p.from, 0);
   const longest = Math.max(0, ...parts.map((p) => p.to - p.from));
-  const lost = new Set(parts.flatMap((p) => p.project.items).filter((i) => i.media && !media.find((m) => m.id === i.media)?.url).map((i) => i.name)).size;
+  const lost = new Set(parts.flatMap((p) => p.project.items.filter((i) => i.at < p.to && endOf(i) > p.from)).filter((i) => i.media && !media.find((m) => m.id === i.media)?.url).map((i) => i.name)).size;
   const cannot = !!able && !codecs.length;
   const ownSize = own.size || !SIZES.some((v) => Number(v) === o.short);
   const ownRate = own.rate || !RATE_OPTIONS.some(([v]) => Number(v) === o.fps);
@@ -128,7 +128,7 @@ export function ExportForm({ ed, onNow }: { ed: Editor; onNow?(ids: string[]): v
 }
 
 const WHATS = ['all', 'range', 'clips'] as const satisfies readonly What[];
-const WHAT_NAME: Record<What, string> = { all: 'Everything', range: 'Range', clips: 'Chosen clips' };
+const WHAT_NAME: Record<What, string> = { all: 'Everything', range: 'Range', clips: 'Clips' };
 
 function WhatRow({ ed }: { ed: Editor }) {
   const { project, exportWhat: what } = ed;
@@ -167,7 +167,7 @@ function Advanced({ o, set, able, ratio }: { o: Output; set(patch: Partial<Outpu
       <div className="grid2">
         <Row label="Key frame every"><NumField label="Key frame every" unit="s" min={0.5} max={10} step={0.5} value={o.keySeconds} onChange={(keySeconds) => set({ keySeconds })} /></Row>
         {encoders.length > 1 && <Row label="Made by"><Select label="Made by" value={encoders.includes(o.encoder) ? o.encoder : 'auto'} options={encoders.map((e) => [e, ENCODERS[e]] as const)} onChange={(v) => set({ encoder: v as Encoder })} /></Row>}
-        <Row label="Sound"><Select label="Sound codec" value={o.sound} options={sounds.map((s) => [s, SOUND_NAME[s]] as const)} onChange={(v) => set({ sound: v as SoundCodec })} /></Row>
+        <Row label="Sound"><Select label="Sound codec" value={sounds.includes(o.sound) ? o.sound : sounds[0]} options={sounds.map((s) => [s, SOUND_NAME[s]] as const)} onChange={(v) => set({ sound: v as SoundCodec })} /></Row>
         {o.sound !== 'pcm-s16' && <Row label="Bits for the sound"><Select label="Bits for the sound" value={String(o.soundBits)} options={SOUND_BITS[o.sound].map((b) => [String(b), `${b} kbit/s`] as const)} onChange={(v) => set({ soundBits: Number(v) })} /></Row>}
       </div>
       <Segmented label="Channels" options={['stereo', 'mono'] as const} value={o.mono ? 'mono' : 'stereo'} onChange={(v) => set({ mono: v === 'mono' })} render={(v) => (v === 'mono' ? 'Mono' : 'Stereo')} />
@@ -241,7 +241,7 @@ function JobRow({ job, first }: { job: Job; first: boolean }) {
       </>
     )}>
       {busy && <Bar job={job} />}
-      <p className={`hint ${state === 'failed' ? 'is-bad' : ''}`} role={busy ? 'status' : undefined}>
+      <p className={`hint ${state === 'failed' ? 'is-bad' : ''}`} role={busy ? 'status' : state === 'failed' ? 'alert' : undefined}>
         {busy ? progressText(job) : state === 'waiting' ? `Waiting · ${tc(job.part.to - job.part.from, false)}` : state === 'stopped' ? 'Cancelled' : `Not made: ${job.error}`}
       </p>
     </Entry>

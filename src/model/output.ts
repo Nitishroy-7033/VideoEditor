@@ -1,5 +1,5 @@
 /** How a video is written: which part of the project, kind of file, codec, size, sound. Plain data and functions, for the screen, the export and the tests. */
-import { clamp, endOf, isVisual, sceneSize, SHORTEST, totalLength, ratioValue, withLinks, type Item, type Project } from './project.ts';
+import { clamp, endOf, isVisual, itemBefore, sceneSize, SHORTEST, totalLength, ratioValue, withLinks, type Item, type Project } from './project.ts';
 
 export type Kind = 'mp4' | 'mov' | 'mkv' | 'webm';
 export type Codec = 'avc' | 'hevc' | 'vp9' | 'av1';
@@ -98,8 +98,8 @@ export function fitted(o: Output): Output {
   const { codecs, sounds } = KINDS[o.kind];
   const codec = codecs.includes(o.codec) ? o.codec : codecs[0];
   const sound = sounds.includes(o.sound) ? o.sound : sounds[0];
-  const bits = SOUND_BITS[sound];
-  return { ...o, codec, sound, soundBits: bits.length ? Math.min(o.soundBits, bits.at(-1)!) : o.soundBits, short: Math.round(o.short / 2) * 2, rate: sound === 'opus' ? 48000 : o.rate, clear: o.clear && canClear(o.kind, codec) };
+  const soundBits = SOUND_BITS[sound].reduce((best, b) => (Math.abs(b - o.soundBits) < Math.abs(best - o.soundBits) ? b : best), SOUND_BITS[sound][0] ?? o.soundBits);
+  return { ...o, codec, sound, soundBits, short: Math.round(o.short / 2) * 2, rate: sound === 'opus' ? 48000 : o.rate, clear: o.clear && canClear(o.kind, codec) };
 }
 /** Only this pair keeps see-through parts and can be opened by others. */
 export const canClear = (kind: Kind, codec: Codec) => kind === 'webm' && codec === 'vp9';
@@ -166,11 +166,13 @@ export const ownClips = (p: Project, ids: string[]): Item[] => p.items.filter((i
 /** Only this clip and the sound that is linked to it, as it looks in the scene. */
 export function clipPart(p: Project, item: Item): Part {
   const sound = withLinks(p, [item.id]);
-  const items = p.items.filter((i) => i.id === item.id || (i.type === 'audio' && sound.includes(i.id)));
+  // The clip before it is not there, so there is nothing to blend with.
+  const alone = itemBefore(p, item) ? { ...item, tIn: null } : item;
+  const items = p.items.filter((i) => i.id === item.id || (i.type === 'audio' && sound.includes(i.id))).map((i) => (i.id === item.id ? alone : i));
   const own = new Set(items.map((i) => i.track));
   // Another layer that is heard alone, or a hidden one, must not make this file empty.
   const tracks = p.tracks.map((t) => (own.has(t.id) ? { ...t, hidden: false } : t.solo ? { ...t, solo: undefined } : t));
-  const name = (item.text?.content.trim().split('\n')[0] || item.name.replace(/\.\w{2,4}$/, '')).slice(0, 40);
+  const name = (item.text?.content.trim().split('\n')[0] || item.name.replace(/\.\w{2,4}$/, '')).slice(0, 40).trim();
   return { name: `${p.name} - ${name}`, project: { ...p, tracks, items, range: undefined }, from: item.at, to: endOf(item) };
 }
 

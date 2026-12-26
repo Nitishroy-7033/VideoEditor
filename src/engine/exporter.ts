@@ -26,7 +26,7 @@ const formatOf = (kind: Kind) =>
   (kind === 'mp4' ? new Mp4OutputFormat({ fastStart: false }) : kind === 'mov' ? new MovOutputFormat({ fastStart: false }) : kind === 'mkv' ? new MkvOutputFormat() : new WebMOutputFormat());
 
 /** The settings of the video encoder that come closest to what was chosen. Null when nothing works for this size. */
-async function pickVideo(o: Output, ratio: string): Promise<VideoEncodingConfig | null> {
+async function pickVideo(o: Output, ratio: string): Promise<(VideoEncodingConfig & { constant: boolean }) | null> {
   const [width, height] = sceneSize(ratio, o.short);
   // See-through parts need this one codec, so then there is no other to try.
   for (const codec of new Set<Codec>([o.codec, ...(o.clear ? [] : KINDS[o.kind].codecs)])) {
@@ -35,7 +35,7 @@ async function pickVideo(o: Output, ratio: string): Promise<VideoEncodingConfig 
       for (const constant of new Set([o.constant, false])) {
         const how = { quality: new Quality({ bitrate, bitrateMode: constant ? 'constant' : 'variable' }), hardwareAcceleration: HARDWARE[encoder] } as const;
         // The see-through parts are written as a second picture, so the encoder itself need not know them.
-        if (await canEncodeVideo(codec, { width, height, frameRate: o.fps, ...how })) return { codec, ...how, alpha: o.clear ? 'keep' : 'discard', keyFrameInterval: o.keySeconds };
+        if (await canEncodeVideo(codec, { width, height, frameRate: o.fps, ...how })) return { codec, constant, ...how, alpha: o.clear ? 'keep' : 'discard', keyFrameInterval: o.keySeconds };
       }
     }
   }
@@ -74,6 +74,12 @@ let rested: (() => void)[] = [];
 channel.port1.onmessage = () => { const all = rested; rested = []; for (const done of all) done(); };
 const rest = () => new Promise<void>((done) => { rested.push(done); channel.port2.postMessage(0); });
 
+/** Left and right, or both in one. */
+function channelsOf(piece: AudioBuffer, mono: boolean): Float32Array[] {
+  const [left, right] = [piece.getChannelData(0), piece.getChannelData(1)];
+  return mono ? [left.map((v, i) => (v + right[i]) / 2)] : [left, right];
+}
+
 export async function exportVideo(part: Part, media: Media[], wish: Output, file: SaveFile, run: Run) {
   const o = fitted(wish);
   const { project: p, from, to } = part;
@@ -91,10 +97,12 @@ export async function exportVideo(part: Part, media: Media[], wish: Output, file
   const ctx = canvas.getContext('2d')!;
   const kind = KINDS[o.kind];
 
-  const how = await pickVideo(o, p.ratio);
-  if (!how) throw new Error('This device cannot make a video of this size. Try a smaller one');
+  const found = await pickVideo(o, p.ratio);
+  if (!found) throw new Error('This device cannot make a video of this size. Try a smaller one');
+  const { constant, ...how } = found;
   if (how.codec !== o.codec) log(`${CODEC_NAME[o.codec]} cannot be made here in this size, so ${CODEC_NAME[how.codec as Codec]} was used`, true);
   else if (how.hardwareAcceleration !== HARDWARE[o.encoder]) log('The chosen encoder cannot make this video, so another one was used', true);
+  if (constant !== o.constant) log('Always the same number of bits is not possible here, so it changes as needed', true);
 
   const pictures = new Pictures(p, mediaOf);
   const mixer = new Mixer(p, mediaOf);
@@ -104,8 +112,8 @@ export async function exportVideo(part: Part, media: Media[], wish: Output, file
   });
   const next = async () => { await run.wait?.(); run.signal.throwIfAborted(); };
   try {
-    log(`${kind.name}, ${w} x ${h}, ${o.fps} frames a second, ${bitsText(videoBits(p.ratio, { ...o, codec: how.codec as Codec }))} ${o.constant ? 'constant' : 'variable'}, key frame every ${o.keySeconds} s${o.clear ? ', no background' : ''}`);
-    const video = new CanvasSource(canvas, { ...how, onEncoderConfig: (c) => log(`Video codec: ${CODEC_NAME[how.codec as Codec]} (${c.codec}), made by ${c.hardwareAcceleration === 'prefer-hardware' ? 'the graphics card' : c.hardwareAcceleration === 'prefer-software' ? 'the processor' : 'what the computer prefers'}`) });
+    log(`${kind.name}, ${w} x ${h}, ${o.fps} frames a second, ${bitsText(videoBits(p.ratio, { ...o, codec: how.codec as Codec }))} ${constant ? 'constant' : 'variable'}, key frame every ${o.keySeconds} s${o.clear ? ', no background' : ''}`);
+    const video = new CanvasSource(canvas, { ...how, onEncoderConfig: (c) => log(`Video codec: ${CODEC_NAME[how.codec as Codec]} (${c.codec}), encoder: ${c.hardwareAcceleration === 'prefer-hardware' ? 'graphics card' : c.hardwareAcceleration === 'prefer-software' ? 'processor' : 'automatic'}`) });
     output.addVideoTrack(video, { frameRate: o.fps });
     let sound: AudioBufferSource | null = null;
     let level: Limiter | null = null;
@@ -123,16 +131,15 @@ export async function exportVideo(part: Part, media: Media[], wish: Output, file
       if (own !== o.sound) log(`${SOUND_NAME[o.sound]} cannot be made here, so ${SOUND_NAME[own]} was used`, true);
       const rate = own === 'opus' ? RATE : o.rate;
       sound = new AudioBufferSource({
-        codec: own, ...(own !== 'pcm-s16' && { quality: quality! }), transform: { ...(o.mono && { numberOfChannels: 1 }), ...(rate !== RATE && { sampleRate: rate }) },
+        codec: own, ...(own !== 'pcm-s16' && { quality: quality! }), ...(rate !== RATE && { transform: { sampleRate: rate } }),
         onEncoderConfig: (c) => log(`Sound codec: ${SOUND_NAME[used]} (${c.codec}), ${c.sampleRate} Hz, ${c.numberOfChannels === 1 ? 'mono' : 'stereo'}`),
       });
       output.addAudioTrack(sound);
       if (o.lufs) {
-        const meter = new LoudnessMeter(RATE, 2);
+        const meter = new LoudnessMeter(RATE, o.mono ? 1 : 2);
         for (let at = from; at < to; at += PIECE) {
           await next();
-          const piece = await mixer.piece(at, Math.min(to, at + PIECE));
-          meter.push([piece.getChannelData(0), piece.getChannelData(1)]);
+          meter.push(channelsOf(await mixer.piece(at, Math.min(to, at + PIECE)), o.mono));
           run.onProgress(MEASURING * Math.min(1, (at + PIECE - from) / total), 0);
         }
         before = MEASURING;
@@ -158,8 +165,8 @@ export async function exportVideo(part: Part, media: Media[], wish: Output, file
       const time = Math.min(from + i / o.fps + 1e-4, to - 1e-3);
       if (sound && heard < to && time >= heard - 1) {
         const until = Math.min(to, heard + PIECE);
-        const piece = await mixer.piece(heard, until);
-        if (level) await hear(level.push([piece.getChannelData(0), piece.getChannelData(1)])); else await sound.add(piece);
+        const data = channelsOf(await mixer.piece(heard, until), o.mono);
+        await hear(level ? level.push(data) : data);
         heard = until;
         if (level && heard >= to) await hear(level.flush());
       }

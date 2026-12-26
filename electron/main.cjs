@@ -38,6 +38,12 @@ function createWindow() {
   });
   win.on('maximize', tell);
   win.on('unmaximize', tell);
+  // Exports go on while other things are done, so they are easily forgotten.
+  win.on('close', (e) => {
+    if (![...saves.values()].some((s) => s.handle)) return;
+    const answer = dialog.showMessageBoxSync(win, { type: 'question', message: 'The exports are not finished', detail: 'They stop when you close the app.', buttons: ['Go on', 'Close anyway'], defaultId: 0, cancelId: 0, noLink: true });
+    if (answer === 0) e.preventDefault();
+  });
   win.on('closed', () => BrowserWindow.getAllWindows().forEach((w) => w.close()));
   const devUrl = process.env.VITE_DEV_SERVER_URL;
   if (devUrl) win.loadURL(devUrl);
@@ -66,11 +72,11 @@ const folderFor = (name) => app.getPath(VIDEOS.has(path.extname(name)) ? 'videos
 /** Is another export, that may still wait, writing to this place? */
 const isTaken = (file) => [...saves.values()].some((s) => s.handle && s.path.toLowerCase() === file.toLowerCase());
 
-/** The same place, or with a number when it is not free. */
+/** The same place, or with a number when it is not free. A file with such a number is never replaced. */
 function freePath(file, busy) {
   const { dir, name, ext } = path.parse(file);
   let free = file;
-  for (let n = 2; busy(free); n++) free = path.join(dir, `${name} (${n})${ext}`);
+  for (let n = 2; busy(free) || (free !== file && fs.existsSync(free)); n++) free = path.join(dir, `${name} (${n})${ext}`);
   return free;
 }
 
