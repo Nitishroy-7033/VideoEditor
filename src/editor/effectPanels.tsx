@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { EFFECTS, MASKS } from '../data/catalog';
 import { loadPeople } from '../engine/vision';
-import { endOf, noAuto, placeItem, type Item, type Mask } from '../model/project';
+import { endOf, noAuto, placeItem, ratioValue, type Item, type Mask } from '../model/project';
 import { TimeSection } from './panels';
 import { Button, ColorField, IconButton, Section, Segmented, Select, SliderRow, SwitchRow } from './ui';
 import { CHROMA, keyedOf, type Editor } from './useEditor';
@@ -98,8 +98,7 @@ function MaskSection({ ed, item, title }: { ed: Editor; item: Item; title: strin
   const choose = (shape: string) => {
     if (mask) return setMask({ shape, points: undefined });
     // Round shapes start really round, not as wide as the picture.
-    const [w, h] = ed.project.ratio.split(':').map(Number);
-    const r = media && media.height ? (media.width * (1 - item.crop.l - item.crop.r)) / (media.height * (1 - item.crop.t - item.crop.b)) : item.effect ? w / h : 1;
+    const r = media && media.height ? (media.width * (1 - item.crop.l - item.crop.r)) / (media.height * (1 - item.crop.t - item.crop.b)) : item.effect ? ratioValue(ed.project.ratio) : 1;
     const long = item.effect ? 0.5 : 0.8;
     const size = shape === 'rect' || shape === 'round' || shape === 'half' ? { w: long, h: long } : r > 1 ? { w: long / r, h: long } : { w: long, h: long * r };
     setMask({ shape, ...size });

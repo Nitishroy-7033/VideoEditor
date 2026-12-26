@@ -1,4 +1,5 @@
 /** The project and every change that can be made to it. Plain functions only: no screen code, no storage. */
+import { steadyStill, steadyTurned } from './steady.ts';
 
 export type TrackKind = 'video' | 'audio' | 'text' | 'effect';
 export type ItemType = 'video' | 'image' | 'audio' | 'text' | 'effect';
@@ -83,6 +84,21 @@ export interface Mask {
 /** From one point to the next the speed changes evenly. `at` is a place in the file in seconds, so a trim or a cut does not change it. */
 export interface RampPoint { at: number; speed: number }
 export interface Eq { low: number; mid: number; high: number } // decibel, -12 to 12
+/** What makes a shaky picture steady: for each looked at picture of the file how far it has to move, in parts of its size, and turn. See steady.ts. */
+export interface Steady {
+  strength: number; // 0 to 100
+  off?: boolean;
+  from: number; // the part of the file that was looked at, in seconds
+  to: number;
+  /** How much larger the picture has to be, so the moved edges stay outside. */
+  zoom: number;
+  /** Pictures of the file from one of the list to the next. More than 1 for files with many pictures a second. */
+  split: number;
+  at: number[]; // seconds in the file, so a cut or another speed does not change them
+  x: number[];
+  y: number[];
+  turn: number[]; // degrees
+}
 
 export interface Item {
   id: string;
@@ -106,6 +122,9 @@ export interface Item {
   y: number;
   scale: number;
   turn: number; // degrees, clockwise
+  /** The point of the picture that is at x, y. Size and turn work around it. Without them: its middle. */
+  ax?: number; // 0 to 1
+  ay?: number;
   fit: 'fit' | 'fill';
   flipX: boolean;
   flipY: boolean;
@@ -141,6 +160,9 @@ export interface Item {
   link?: string;
   /** The file before "Reverse", so it can be taken back. */
   forward?: { media: string; start: number; end: number; source: number };
+  steady?: Steady;
+  /** The clips before "Merge into one clip", so it can be taken apart. `at` counts from the start of the merged file. */
+  merged?: Item[];
 }
 
 export interface Project {
@@ -592,7 +614,8 @@ export function freezeItem(p: Project, id: string, time: number, media: string, 
   if (!item || item.type !== 'video' || isLocked(p, item) || time < item.at - 1e-6 || time > endOf(item) + 1e-6) return null;
   const still: Item = {
     ...posed(item, time), id: newId(), type: 'image', name: `Freeze of ${item.name}`, media, at: time, start: 0, end: seconds, source: MAX_STILL,
-    speed: 1, ramp: undefined, tIn: null, tOut: null, keys: undefined, auto: undefined, forward: undefined,
+    speed: 1, ramp: undefined, tIn: null, tOut: null, keys: undefined, auto: undefined, forward: undefined, merged: undefined,
+    steady: steadyStill(item.steady, sourceAt(item, time - item.at)),
   };
   const cut = splitItem(p, id, time);
   // Too close to an end for a cut: the still picture goes to that end.
@@ -611,7 +634,7 @@ export function replaceMedia(p: Project, id: string, file: { id: string; name: s
   const source = still ? MAX_STILL : file.duration;
   return updateItem(p, id, {
     type: file.kind, name: file.name, media: file.id, source, speed, ramp: undefined, start: 0, end: Math.min(source, seconds * speed),
-    crop: { l: 0, t: 0, r: 0, b: 0 }, forward: undefined,
+    crop: { l: 0, t: 0, r: 0, b: 0 }, forward: undefined, merged: undefined, steady: undefined,
   });
 }
 
@@ -623,7 +646,7 @@ export function reverseItem(p: Project, id: string, media: string): Project {
   const item = itemById(p, id);
   if (!item?.media) return p;
   const seconds = item.end - item.start;
-  return updateItem(p, id, { media, start: 0, end: seconds, source: seconds, ramp: turned(item.ramp, item.end), forward: { media: item.media, start: item.start, end: item.end, source: item.source } });
+  return updateItem(p, id, { media, start: 0, end: seconds, source: seconds, ramp: turned(item.ramp, item.end), steady: steadyTurned(item.steady, item.end), forward: { media: item.media, start: item.start, end: item.end, source: item.source } });
 }
 
 export function forwardItem(p: Project, id: string): Project {
@@ -631,7 +654,7 @@ export function forwardItem(p: Project, id: string): Project {
   const f = item?.forward;
   if (!item || !f) return p;
   // The clip may have been cut since then.
-  return updateItem(p, id, { media: f.media, source: f.source, start: Math.max(0, f.end - item.end), end: f.end - item.start, ramp: turned(item.ramp, f.end), forward: undefined });
+  return updateItem(p, id, { media: f.media, source: f.source, start: Math.max(0, f.end - item.end), end: f.end - item.start, ramp: turned(item.ramp, f.end), steady: steadyTurned(item.steady, f.end), forward: undefined });
 }
 
 /** Puts a copy of an item at this time, by default right behind it. */

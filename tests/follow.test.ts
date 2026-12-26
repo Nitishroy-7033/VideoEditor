@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { drawnMask, fewer, followKeys, followMask, pathKeys, steady, type Spot } from '../src/model/follow.ts';
-import { newItem, posed } from '../src/model/project.ts';
+import { newItem, posed, type Steady } from '../src/model/project.ts';
+import { steadyPoint } from '../src/model/steady.ts';
 
 const line = (n: number): Spot[] => Array.from({ length: n }, (_, i) => ({ time: i / 30, x: 0.2 + i / 100, y: 0.5, size: 1 + i / 30 }));
 
@@ -46,4 +47,13 @@ test('a drawn line becomes a box and points inside it, and a drawn way becomes k
   const item = newItem({ type: 'image', name: 'I', at: 5, end: 4 });
   const keys = pathKeys(item, [[0, 0], [0.3, 0], [0.3, 0.1]]);
   assert.deepEqual(keys.map((k) => Math.round(k.at * 100) / 100), [0, 3, 4]);
+});
+
+test('a place in a shaky file is found in the steady picture, and back', () => {
+  const s: Steady = { strength: 100, from: 0, to: 2, zoom: 1.2, split: 1, at: [0, 1], x: [0.05, 0], y: [-0.02, 0], turn: [4, 0] };
+  const there = steadyPoint(s, 0, 0.3, 0.7, 16 / 9);
+  assert.ok(Math.abs(there[1] - 0.7) > 0.005);
+  const back = steadyPoint(s, 0, ...there, 16 / 9, true);
+  assert.ok(Math.abs(back[0] - 0.3) < 1e-9 && Math.abs(back[1] - 0.7) < 1e-9);
+  assert.deepEqual(steadyPoint(undefined, 0, 0.3, 0.7, 1), [0.3, 0.7]);
 });

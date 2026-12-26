@@ -22,8 +22,9 @@ after(() => browser.close());
 
 const near = (a, b, by) => Math.abs(a - b) <= by;
 const alike = (a, b, by = 30) => [0, 1, 2].every((i) => near(a[i], b[i], by));
-/** Moves the mouse over the picture along places from 0 to 1. */
+/** Draws in the picture along places from 0 to 1. */
 async function drag(app, points) {
+  await app.page.locator('.scene__draw').waitFor();
   const r = await app.page.locator('.scene').boundingBox();
   const at = ([x, y]) => [r.x + x * r.width, r.y + y * r.height];
   await app.page.mouse.move(...at(points[0]));
@@ -116,6 +117,7 @@ describe('effects', { concurrency: 3 }, () => {
     assert.ok(alike(await app.color(0.2, 0.5), [0, 177, 64]), 'inside stays');
     assert.ok(alike(await app.color(0.8, 0.5), [0, 0, 255]), 'outside is gone');
     await button(app, 'Draw a shape in the picture').click();
+    await app.page.locator('.scene__draw').waitFor();
     const r = await app.page.locator('.scene').boundingBox();
     for (const [x, y] of [[0.6, 0.2], [0.95, 0.2], [0.95, 0.9], [0.6, 0.9], [0.6, 0.2]]) await app.page.mouse.click(r.x + x * r.width, r.y + y * r.height);
     await app.page.waitForFunction(() => window.editor.item.mask.points.length === 4);

@@ -6,6 +6,7 @@ import {
   clamp, endOf, isVisual, CURVE, KEY_NEAR, keyAt, lengthOf, NO_ADJUST, noAuto, placeItem, posed, RATIOS, SHORTEST, trimItem,
   type Adjust, type Ease, type Eq, type Item, type Mask, type Project, type TextStyle,
 } from '../model/project';
+import { AnchorSection, CornerRow, LayoutSection, MergeSection, OwnRatio, ScenesSection, SteadySection } from './editPanels';
 import { CutoutPanel, EffectPanel, FollowSection } from './effectPanels';
 import { Button, ColorField, CurveBox, IconButton, MenuItem, NumField, Pop, Row, Section, Segmented, Select, SliderRow, SwitchRow } from './ui';
 import { CHROMA, keyedOf, tc, useTimeIf, type Editor, type Tab, type View } from './useEditor';
@@ -76,6 +77,7 @@ export function RatioPicker({ ed }: { ed: Editor }) {
           </button>
         );
       })}
+      <OwnRatio ed={ed} key={ed.project.ratio} />
     </div>
   );
 }
@@ -83,7 +85,7 @@ export function RatioPicker({ ed }: { ed: Editor }) {
 export function ScenePanel({ ed }: { ed: Editor }) {
   const { background } = ed.project;
   const set = (patch: Partial<Project['background']>, group?: string) => ed.change((p) => ({ ...p, background: { ...p.background, ...patch } }), group);
-  const fitAll = (fit: Item['fit']) => ed.change((p) => ({ ...p, items: p.items.map((i) => (i.type === 'video' || i.type === 'image' ? { ...i, fit, x: 0.5, y: 0.5, scale: 1, keys: undefined } : i)) }));
+  const fitAll = (fit: Item['fit']) => ed.change((p) => ({ ...p, items: p.items.map((i) => (i.type === 'video' || i.type === 'image' ? { ...i, fit, x: 0.5, y: 0.5, ax: undefined, ay: undefined, scale: 1, keys: undefined } : i)) }));
   return (
     <div className="panel-body">
       <header className="panel-head"><h2>Scene</h2></header>
@@ -116,7 +118,7 @@ function ClipPanel({ ed, item }: { ed: Editor; item: Item }) {
       <header className="panel-head"><h2 className="ellipsis" title={item.name}>{item.name}</h2></header>
       <TimeSection ed={ed} item={item} />
       {picture && <FileSection ed={ed} item={item} />}
-      <Section title="Place" onReset={() => ed.edit({ x: 0.5, y: 0.5, scale: 1, turn: 0, flipX: false, flipY: false, fit: 'fit' })}>
+      <Section title="Place" onReset={() => ed.edit({ x: 0.5, y: 0.5, ax: undefined, ay: undefined, scale: 1, turn: 0, flipX: false, flipY: false, fit: 'fit' })}>
         <div className="grid2">
           <NumField label="Position X" unit="x %" value={item.x * 100} onChange={(v) => ed.edit({ x: v / 100 }, 'x')} min={-50} max={150} />
           <NumField label="Position Y" unit="y %" value={item.y * 100} onChange={(v) => ed.edit({ y: v / 100 }, 'y')} min={-50} max={150} />
@@ -131,6 +133,8 @@ function ClipPanel({ ed, item }: { ed: Editor; item: Item }) {
           <Button icon="flipX" className={item.flipX ? 'is-on' : ''} onClick={() => ed.edit({ flipX: !item.flipX })}>Flip</Button>
           <Button icon="flipY" className={item.flipY ? 'is-on' : ''} onClick={() => ed.edit({ flipY: !item.flipY })}>Upside down</Button>
         </div>
+        {picture && <CornerRow ed={ed} item={item} />}
+        <AnchorSection ed={ed} item={ed.item!} />
       </Section>
       {picture && (
         <Section title="Crop" onReset={() => ed.edit({ crop: { l: 0, t: 0, r: 0, b: 0 } })}>
@@ -148,6 +152,8 @@ function ClipPanel({ ed, item }: { ed: Editor; item: Item }) {
         <TransitionRow ed={ed} item={item} side="tIn" label="Start" />
         <TransitionRow ed={ed} item={item} side="tOut" label="End" />
       </Section>
+      {item.type === 'video' && <SteadySection key={`steady ${!!item.steady}`} ed={ed} item={item} />}
+      {item.type === 'video' && <ScenesSection ed={ed} />}
     </div>
   );
 }
@@ -159,6 +165,7 @@ function FileSection({ ed, item }: { ed: Editor; item: Item }) {
   return (
     <Section title="File">
       <div className="grid2">
+        {item.merged && <Button icon="unmerge" title="Brings back the single clips" onClick={ed.takeApart}>Take apart</Button>}
         {item.type === 'video' && <Button icon="freeze" title="Puts a still picture at the playhead" onClick={() => void ed.freeze()}>Freeze</Button>}
         {item.type !== 'image' && <Button icon="reverse" className={item.forward ? 'is-on' : ''} disabled={!!ed.working} onClick={() => void ed.reverse()}>{item.forward ? 'Play forward' : 'Reverse'}</Button>}
         <Pop label="Replace the file" className="btn btn--soft" button={<><Icon name="replace" size={16} /> Replace</>}>
@@ -184,6 +191,8 @@ function ManyPanel({ ed }: { ed: Editor }) {
         <Button icon="copy" onClick={ed.duplicate}>Duplicate</Button>
         <Button icon="trash" variant="danger" onClick={() => ed.remove()}>Delete</Button>
       </div>
+      <LayoutSection ed={ed} items={items} />
+      <MergeSection ed={ed} />
       {first && (
         <Section title="Picture">
           <SliderRow label="Opacity" min={0} max={100} value={Math.round(first.opacity * 100)} onChange={(v) => ed.editAll({ opacity: v / 100 }, isVisual, 'opacity')} />

@@ -208,6 +208,7 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .scene__way path { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
 .scene__stop { position: absolute; width: 10px; height: 10px; padding: 0; border: 2px solid var(--shade-strong); border-radius: 50%; background: var(--accent); transform: translate(-50%, -50%); }
 .scene__stop::after { content: ''; position: absolute; inset: -8px; }
+.scene__anchor { position: absolute; width: 14px; height: 14px; translate: -50% -50%; border: 2px solid var(--accent); border-radius: 50%; box-shadow: 0 0 0 1px var(--shade); pointer-events: none; }
 .handles { position: absolute; border: 1.5px solid var(--ink-light); box-shadow: 0 0 0 1px var(--shade); pointer-events: none; }
 .handles span { position: absolute; width: 12px; height: 12px; border-radius: var(--radius-xs); background: var(--ink-light); box-shadow: var(--shadow-thumb); pointer-events: auto; touch-action: none; }
 .handles span::after { content: ''; position: absolute; inset: -9px; }

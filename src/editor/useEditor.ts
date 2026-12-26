@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { CAPTION_LOOKS, LOOPS, makeSound, SHAPES, SOUNDS, STICKERS, TEXT, type Template, NEW_COLORS } from '../data/catalog';
 import { boxOf, inPicture, itemsAt, onScene } from '../engine/draw';
 import { Engine } from '../engine/Engine';
+import { filesOf } from '../model/arrange';
 import { addCaptions, captionsOf, cuesOf, cutText, parseSrt, spread, toSrt, type Cue } from '../model/captions';
 import * as db from '../model/db';
 import { drawnMask, followKeys, followMask, pathKeys, steady } from '../model/follow';
@@ -10,7 +11,9 @@ import { readMedia, type Media, type MediaMeta } from '../model/media';
 import * as P from '../model/project';
 import type { Item, Project } from '../model/project';
 import { cleanSettings, DEFAULTS, type Settings } from '../model/settings';
+import { steadyPoint } from '../model/steady';
 import { getPlatform } from '../platform';
+import { useEditTools } from './editTools';
 import type { Keyed } from './ui';
 
 const LAST = 'video-editor:last';
@@ -156,7 +159,7 @@ export function useEditor() {
     if (timer.current) await save();
     const found = await db.loadProject(id);
     if (!found) return false;
-    const used = new Set(found.project.items.flatMap((i) => [i.media, i.forward?.media]));
+    const used = new Set(found.project.items.flatMap(filesOf));
     const files = await Promise.all(found.media.filter((m) => !m.removed || used.has(m.id)).map(async (m) => {
       const file = await db.loadFile(m.id).catch(() => undefined);
       return { ...m, url: file ? URL.createObjectURL(file) : '' };
@@ -538,6 +541,8 @@ export function useEditor() {
     if (png) await saveAs(`${history.current.now.name} ${tc(engine.time, false).replace(':', '-')}.png`, png);
   }, [engine, saveAs]);
 
+  const editTools = useEditTools({ engine, history, media, selected, settings, working, setWorking, chosenItems, change, select, importFiles, lockedNote, say });
+
   /* ---------- Captions and keyframes ---------- */
 
   /** Cuts a text into captions, from the playhead to the end of the project. */
@@ -704,7 +709,8 @@ export function useEditor() {
     if (box) {
       const place = boxOf(shown, file, W, H)!;
       const [x, y] = inPicture(shown, file, W, H, middle![0], middle![1]);
-      area = { x: l + x * cw, y: t + y * ch, w: (Math.abs(box[1][0] - box[0][0]) * W * cw) / place.w, h: (Math.abs(box[1][1] - box[0][1]) * H * ch) / place.h };
+      const [ax, ay] = steadyPoint(video.steady, P.sourceAt(video, time - video.at), l + x * cw, t + y * ch, file.width / file.height, true);
+      area = { x: ax, y: ay, w: (Math.abs(box[1][0] - box[0][0]) * W * cw) / place.w, h: (Math.abs(box[1][1] - box[0][1]) * H * ch) / place.h };
     }
     const [from, to] = [Math.max(target.at, video.at), Math.min(P.endOf(target), P.endOf(video))];
     const job = new AbortController();
@@ -719,7 +725,8 @@ export function useEditor() {
       if (found.length < 3) return say('It could not be followed. Mark something with clear edges');
       const spots = steady(found.map((f) => {
         const at = video.at + P.intoAt(video, f.source);
-        const [x, y] = [(f.x - l) / cw, (f.y - t) / ch];
+        const [fx, fy] = steadyPoint(video.steady, f.source, f.x, f.y, file.width / file.height); // it is looked for in the shaky file
+        const [x, y] = [(fx - l) / cw, (fy - t) / ch];
         const then = P.posed(video, at);
         const [sx, sy] = own ? [x, y] : onScene(then, file, W, H, x, y);
         return { time: at, x: sx, y: sy, size: own ? f.w : f.w * then.scale };
@@ -772,7 +779,7 @@ export function useEditor() {
     settings, setSettings, zoom, setZoom, tool, setTool, loop, setLoop, picking, setPicking, pickColor, drawing, setDrawing, drawn, follow,
     projects, openProject, newProject, duplicateProject, deleteProject,
     importFiles, addMedia, removeMedia, addShape, addSticker, addSound, addText, addEffect, addTransition, applyTemplate,
-    split, splitOne, link, linked, remove, duplicate, copy, paste, detach, setSpeed, setRamp, toggleStop, marker, record, recording,
+    split, splitOne, link, linked, remove, duplicate, copy, paste, detach, setSpeed, setRamp, toggleStop, marker, record, recording, ...editTools,
   };
 }
 

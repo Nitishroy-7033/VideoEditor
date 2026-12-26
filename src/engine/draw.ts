@@ -1,8 +1,10 @@
 // Draws one moment of a project on a canvas. It knows nothing about playback, so an export can use it too.
 import { lookCss } from '../data/catalog';
 import type { MediaMeta } from '../model/media';
+import { toMiddle } from '../model/arrange';
 import { wordAt } from '../model/captions';
-import { endOf, isVisual, itemBefore, lengthOf, posed, type Item, type Loop, type Mask, type Project, type TextStyle } from '../model/project';
+import { endOf, isVisual, itemBefore, lengthOf, posed, sourceAt, type Item, type Loop, type Mask, type Project, type TextStyle } from '../model/project';
+import { steadyAt } from '../model/steady';
 import { isPlain, recolor } from './chroma';
 import { personMask } from './vision';
 import { warp } from './warp';
@@ -15,7 +17,7 @@ function scratch() {
   const canvas = document.createElement('canvas');
   return canvas.getContext('2d')!;
 }
-const kept: Partial<Record<'layer' | 'copy' | 'cut' | 'before' | 'one' | 'sum', Ctx>> = {};
+const kept: Partial<Record<'layer' | 'copy' | 'steady' | 'cut' | 'before' | 'one' | 'sum', Ctx>> = {};
 let measureCtx: Ctx | null = null;
 
 /** An empty canvas of this size, used again for every frame. */
@@ -184,7 +186,10 @@ export function boxOf(item: Item, media: MediaMeta | undefined, W: number, H: nu
   let h = H;
   if (item.text) ({ w, h } = layoutText(item.text, unit(W, H)));
   else if (media) [w, h] = baseSize(item, media.width, media.height, W, H);
-  return { x: item.x * W, y: item.y * H, w: w * item.scale, h: h * item.scale, turn: item.turn };
+  w *= item.scale;
+  h *= item.scale;
+  const [dx, dy] = toMiddle(item, w, h, item.turn);
+  return { x: item.x * W + dx, y: item.y * H + dy, w, h, turn: item.turn };
 }
 /** A point of the scene as a place in the picture of a clip. Both are 0 to 1. A clip without a picture, like an effect, has the scene. */
 export function inPicture(item: Item, media: MediaMeta | undefined, W: number, H: number, x: number, y: number): [number, number] {
@@ -378,6 +383,32 @@ function applyMask(layer: Ctx, m: Mask, w: number, h: number) {
 
 /* ---------- One picture ---------- */
 
+/** The own size of a picture, which may differ a little from what the library knows. */
+function sizeOf(source: Source, media?: MediaMeta): [number, number] {
+  const el = source as HTMLVideoElement & HTMLImageElement;
+  const frame = source instanceof HTMLCanvasElement || source instanceof OffscreenCanvas ? source : null; // from an export
+  return [el.videoWidth || el.naturalWidth || frame?.width || media?.width || 1, el.videoHeight || el.naturalHeight || frame?.height || media?.height || 1];
+}
+
+/** The picture of a shaky video, moved against the shaking. It keeps its size, so everything after this works as always. */
+function steadied(item: Item, source: Source, into: number): Source {
+  if (!item.steady || !source) return source;
+  const [sw, sh] = sizeOf(source);
+  let time = sourceAt(item, into);
+  // While it plays, the element shows a picture a little before or behind the clock. The correction has to be the one of that picture.
+  const own = source instanceof HTMLVideoElement && !source.paused && 'VideoFrame' in window ? new VideoFrame(source) : null;
+  if (own) time = own.timestamp / 1e6;
+  const fix = steadyAt(item.steady, Math.min(time, item.end));
+  if (!fix) { own?.close(); return source; }
+  const ctx = blank('steady', sw, sh);
+  ctx.translate((0.5 + fix.x) * sw, (0.5 + fix.y) * sh);
+  ctx.rotate((fix.turn * Math.PI) / 180);
+  ctx.scale(fix.zoom, fix.zoom);
+  ctx.drawImage(own ?? source, -sw / 2, -sh / 2, sw, sh);
+  own?.close();
+  return ctx.canvas;
+}
+
 function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: Source, m: Motion, W: number, H: number, into = Infinity, person: HTMLCanvasElement | null = null) {
   if (!item.text && !source) return;
   if (m.alpha <= 0 || m.scale <= 0) return;
@@ -393,7 +424,11 @@ function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: So
   let css = colorCss(item, u);
   if (m.blur) css = `${css === 'none' ? '' : css} blur(${m.blur * u}px)`;
 
+  /** From the anchor point, around which it is turned and sized, to its middle. */
+  const middle = (w: number, h: number) => ctx.translate(...toMiddle(item, w, h, 0));
+
   if (item.text) {
+    if (item.ax !== undefined) { const l = layoutText(item.text, u); middle(l.w * scale, l.h * scale); }
     ctx.scale(item.flipX ? -scale : scale, item.flipY ? -scale : scale);
     ctx.filter = css;
     drawText(ctx, item.text, u, into, item.text.spoken ? wordAt(item, into) : -1);
@@ -401,11 +436,7 @@ function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: So
     return;
   }
 
-  // An element that is shown may differ a little from what the library knows; the element is right.
-  const el = source as HTMLVideoElement & HTMLImageElement;
-  const frame = source instanceof HTMLCanvasElement || source instanceof OffscreenCanvas ? source : null; // from an export
-  let sw = el.videoWidth || el.naturalWidth || frame?.width || media?.width || 1;
-  let sh = el.videoHeight || el.naturalHeight || frame?.height || media?.height || 1;
+  let [sw, sh] = sizeOf(source, media);
   const [bw, bh] = baseSize(item, sw, sh, W, H);
   const w = bw * scale;
   const h = bh * scale;
@@ -415,6 +446,7 @@ function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: So
   }
   const { l, t, r, b } = item.crop;
   const part = [l * sw, t * sh, Math.max(0.05, 1 - l - r) * sw, Math.max(0.05, 1 - t - b) * sh] as const;
+  middle(w, h);
   ctx.scale(item.flipX ? -1 : 1, item.flipY ? -1 : 1);
 
   const { temperature, tint } = item.adjust;
@@ -490,7 +522,7 @@ function applyEffect(ctx: Ctx, kind: string, amount: number, t: number, W: numbe
   ctx.save();
   switch (kind) {
     case 'blur': redraw(`blur(${a * 40 * u}px)`); break;
-    case 'fisheye': case 'lens': { const bent = warp(ctx.canvas, kind, a); if (bent) ctx.drawImage(bent, 0, 0); break; }
+    case 'fisheye': case 'lens': { const bent = warp(ctx.canvas, kind, a); if (bent) { ctx.globalCompositeOperation = 'copy'; ctx.drawImage(bent, 0, 0); } break; }
     case 'flare': {
       ctx.globalCompositeOperation = 'screen';
       const spot = (at: number, r: number, color: string, alpha: number, flat = 1, ring = 0) => {
@@ -747,8 +779,8 @@ export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: str
     const lowest = list.find((d) => (d.item.type === 'video' || d.item.type === 'image') && d.time === time);
     const source = lowest && sourceOf(lowest.item);
     if (lowest && source) {
-      const back: Item = { ...lowest.item, keys: undefined, auto: undefined, mask: undefined, chroma: undefined, person: undefined, fit: 'fill', x: 0.5, y: 0.5, scale: 1.15, turn: 0, opacity: 1, blend: 'source-over', adjust: { ...lowest.item.adjust, blur: 100, sharpness: 0 } };
-      drawItem(ctx, back, mediaOf(back.media), source, STILL, W, H);
+      const back: Item = { ...lowest.item, keys: undefined, auto: undefined, mask: undefined, chroma: undefined, person: undefined, fit: 'fill', x: 0.5, y: 0.5, ax: undefined, ay: undefined, scale: 1.15, turn: 0, opacity: 1, blend: 'source-over', adjust: { ...lowest.item.adjust, blur: 100, sharpness: 0 } };
+      drawItem(ctx, back, mediaOf(back.media), steadied(lowest.item, source, time - lowest.item.at), STILL, W, H);
       ctx.fillStyle = 'rgba(0,0,0,.25)';
       ctx.fillRect(0, 0, W, H);
     }
@@ -769,7 +801,7 @@ export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: str
     }
     else {
       const m = next ? leaving(next.tIn!.kind, (time - next.at) / next.tIn!.seconds) : motionAt(item, time);
-      const [own, media, source] = [posed(item, at), mediaOf(item.media), item.text ? null : sourceOf(item)];
+      const [own, media, source] = [posed(item, at), mediaOf(item.media), item.text ? null : steadied(item, sourceOf(item), at - item.at)];
       const person = own.person && source ? personMask(source as HTMLCanvasElement, own.person.soft / 100) : null;
       const way = item.smear && !next ? smeared(item, time) : null;
       if (way) {

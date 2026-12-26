@@ -224,6 +224,8 @@ function TimelinePanel() {
           <MenuItem icon="freeze" disabled={ed.item?.type !== 'video'} onClick={() => void ed.freeze()}>Freeze frame (F)</MenuItem>
           <MenuItem icon="reverse" disabled={!!ed.working || (ed.item?.type !== 'video' && ed.item?.type !== 'audio')} onClick={() => void ed.reverse()}>{ed.item?.forward ? 'Play forward' : 'Reverse'}</MenuItem>
           <MenuItem icon="detach" disabled={ed.item?.type !== 'video'} onClick={ed.detach}>Put sound on its own layer</MenuItem>
+          {ed.item?.merged && ed.selection.length < 2 ? <MenuItem icon="unmerge" onClick={ed.takeApart}>Take apart</MenuItem>
+            : <MenuItem icon="merge" disabled={!!ed.working || ed.selection.length < 2} onClick={() => void ed.merge()}>Merge into one clip</MenuItem>}
           <hr />
           <MenuItem icon="copy" disabled={!ed.item} onClick={ed.copy}>Copy (Ctrl + C)</MenuItem>
           <MenuItem icon="plus" onClick={ed.paste}>Paste (Ctrl + V)</MenuItem>

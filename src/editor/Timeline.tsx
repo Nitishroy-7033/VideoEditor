@@ -404,6 +404,8 @@ function ClipMenu({ ed, time }: { ed: Editor; time: number }) {
       <MenuItem icon="copy" onClick={ed.copy}>Copy (Ctrl + C)</MenuItem>
       <MenuItem icon="copy" onClick={ed.duplicate}>Duplicate (Ctrl + D)</MenuItem>
       <MenuItem icon={ed.linked ? 'unlink' : 'link'} disabled={one && !ed.linked} onClick={ed.link}>{ed.linked ? 'Unlink' : 'Link'} (Ctrl + L)</MenuItem>
+      {!one && <MenuItem icon="merge" disabled={!!ed.working} onClick={() => void ed.merge()}>Merge into one clip</MenuItem>}
+      {one && item.merged && <MenuItem icon="unmerge" onClick={ed.takeApart}>Take apart</MenuItem>}
       <hr />
       {one && item.type === 'video' && <MenuItem icon="freeze" onClick={() => void ed.freeze()}>Freeze at the playhead (F)</MenuItem>}
       {one && sound && <MenuItem icon="reverse" disabled={!!ed.working} onClick={() => void ed.reverse()}>{item.forward ? 'Play forward' : 'Reverse'}</MenuItem>}

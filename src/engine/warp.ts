@@ -8,10 +8,12 @@ void main() {
   float r = length(d) / far;
   if (kind < .5) { // fisheye: the middle comes closer, the corners stay
     float k = 1. - .62 * amount * (1. - r * r);
-    gl_FragColor = texture2D(image, .5 + (v - .5) * k);
+    vec4 c = texture2D(image, .5 + (v - .5) * k);
+    gl_FragColor = vec4(c.rgb * c.a, c.a);
   } else { // a cheap lens: colors part towards the edges
     vec2 s = (v - .5) * r * amount * .06;
-    gl_FragColor = vec4(texture2D(image, v - s).r, texture2D(image, v).g, texture2D(image, v + s).b, 1.);
+    vec4 a = texture2D(image, v - s), b = texture2D(image, v), c = texture2D(image, v + s);
+    gl_FragColor = vec4(a.r * a.a, b.g * b.a, c.b * c.a, max(b.a, max(a.a, c.a)));
   }
 }`;
 
