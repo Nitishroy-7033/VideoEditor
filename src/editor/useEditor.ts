@@ -1,8 +1,8 @@
 // Connects the project, the engine and the screen. Desktop and phone layouts share this one state.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { makeSound, SHAPES, SOUNDS, TEXT, TEXTS, type Template, NEW_COLORS } from '../data/catalog';
+import { CAPTION_LOOKS, LOOPS, makeSound, SHAPES, SOUNDS, STICKERS, TEXT, type Template, NEW_COLORS } from '../data/catalog';
 import { Engine } from '../engine/Engine';
-import { addCaptions, captionsOf, cutText, parseSrt, spread, toSrt, type Cue } from '../model/captions';
+import { addCaptions, captionsOf, cuesOf, cutText, parseSrt, spread, toSrt, type Cue } from '../model/captions';
 import * as db from '../model/db';
 import { readMedia, type Media, type MediaMeta } from '../model/media';
 import * as P from '../model/project';
@@ -51,7 +51,7 @@ export function useEditor() {
   const [view, setViewState] = useState<View>(() => VIEWS.find(([v]) => v === localStorage.getItem(VIEW))?.[0] ?? 'edit');
   const setView = useCallback((v: View) => { localStorage.setItem(VIEW, v); setViewState(v); }, []);
   const [adjusting, setAdjusting] = useState(false); // the settings page is open
-  const [working, setWorking] = useState<{ text: string; done: number } | null>(null); // a slow job, 0 to 1
+  const [working, setWorking] = useState<{ text: string; done: number; stop?(): void } | null>(null); // a slow job, 0 to 1
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
   const [saved, setSaved] = useState<{ at: number; failed?: boolean } | null>(null);
   const [busy, setBusy] = useState(0);
@@ -220,7 +220,7 @@ export function useEditor() {
   }, [touched]);
 
   /** Puts a file of the library on the timeline. Without a place: videos behind the last one, sounds at the playhead. */
-  const addMedia = useCallback((id: string, at?: number, track?: string) => {
+  const addMedia = useCallback((id: string, at?: number, track?: string, more: Partial<Item> = {}) => {
     const m = media.current.find((x) => x.id === id);
     if (!m) return;
     const still = m.kind === 'image';
@@ -233,7 +233,7 @@ export function useEditor() {
       const next = P.newItem({
         type: m.kind, name: m.name, media: m.id, track: own,
         at: at ?? (m.kind === 'audio' ? engine.time : behind),
-        end: still ? settings.stillLength : m.duration, source: still ? P.MAX_STILL : m.duration,
+        end: still ? settings.stillLength : m.duration, source: still ? P.MAX_STILL : m.duration, ...more,
       });
       added = next.id;
       const sized = empty && settings.fitRatio && m.kind === 'video' ? { ...p, ratio: P.ratioFor(m.width, m.height) } : p;
@@ -242,15 +242,23 @@ export function useEditor() {
     setSelected(added);
   }, [change, engine, settings.fitRatio, settings.stillLength]);
 
+  const [captionLook, setCaptionLook] = useState(CAPTION_LOOKS[0].name);
   const putCaptions = useCallback((cues: Cue[]) => {
     if (!cues.length) return say('No captions were found in this text');
     change((p) => {
       const like = captionsOf(p)[0]; // new ones look like those that are there
-      const basic = TEXTS.find((t) => t.name === 'Caption')!;
+      const basic = CAPTION_LOOKS.find((l) => l.name === captionLook)!;
       return addCaptions(p, cues, like?.text ?? { ...TEXT, ...basic.style }, like?.y ?? basic.y);
     });
     say(`${cues.length} caption${cues.length > 1 ? 's' : ''} added`, true);
-  }, [change, say]);
+  }, [captionLook, change, say]);
+
+  /** All captions get this look, and new ones too. */
+  const lookCaptions = useCallback((name: string) => {
+    const { y, style } = CAPTION_LOOKS.find((l) => l.name === name)!;
+    setCaptionLook(name);
+    if (captionsOf(history.current.now).length) change((p) => ({ ...p, items: p.items.map((i) => (i.caption && i.text ? { ...i, y, text: { ...TEXT, ...style, content: i.text.content } } : i)) }));
+  }, [change]);
 
   const importFiles = useCallback(async (files: Iterable<File>, place?: { at?: number; track?: string } | null) => {
     const owner = history.current.now.id;
@@ -289,6 +297,14 @@ export function useEditor() {
     await importFiles([new File([draw(color)], `${name}.svg`, { type: 'image/svg+xml' })], { at: engine.time, track: topTrack(history.current.now) });
   }, [engine, importFiles]);
 
+  const addSticker = useCallback(async (index: number) => {
+    const { name, file, loop } = STICKERS[index];
+    const known = media.current.find((m) => m.name === `${name}.svg` && !m.removed);
+    const [id] = known ? [known.id] : await importFiles([new File([file], `${name}.svg`, { type: 'image/svg+xml' })]);
+    if (!id) return;
+    addMedia(id, engine.time, topTrack(history.current.now), { scale: 0.3, x: 0.75, y: 0.3, loop: { kind: loop, amount: 40, seconds: LOOPS.find((l) => l.id === loop)!.seconds } });
+  }, [addMedia, engine, importFiles]);
+
   const addSound = useCallback(async (index: number) => {
     const name = `${SOUNDS[index].name}.wav`;
     const known = media.current.find((m) => m.name === name && !m.removed);
@@ -302,9 +318,9 @@ export function useEditor() {
     setSelected(next.id);
   }, [change]);
 
-  const addText = useCallback((style: Partial<P.TextStyle> = {}, y = 0.5) => {
+  const addText = useCallback((style: Partial<P.TextStyle> = {}, y = 0.5, more: Partial<Item> = {}) => {
     const text = { ...TEXT, font: settings.font, color: settings.textColor, ...style };
-    put(P.newItem({ type: 'text', name: 'Text', at: engine.time, end: settings.textLength, y, text }));
+    put(P.newItem({ type: 'text', name: 'Text', at: engine.time, end: settings.textLength, y, text, ...more }));
   }, [engine, put, settings]);
 
   const addEffect = useCallback((kind: string, name: string) => {
@@ -528,6 +544,26 @@ export function useEditor() {
     putCaptions(spread(pieces, from, total - from > 1 ? total : from + reading));
   }, [engine, putCaptions]);
 
+  /** Writes down what is said in the project and makes captions of it. */
+  const hearCaptions = useCallback(async (model: 'fast' | 'good', language: string, most: number) => {
+    if (working) return say('Wait until the other work is ready');
+    const p = history.current.now;
+    const job = new AbortController();
+    const show = (text: string, done: number) => setWorking({ text, done, stop: () => job.abort() });
+    engine.pause();
+    show('Loading the speech model', 0);
+    try {
+      const { hear } = await import('../engine/speech');
+      const heard = await hear(p, (id) => media.current.find((m) => m.id === id && m.url), model, language || undefined, job.signal, show);
+      if (history.current.now.id !== p.id || job.signal.aborted) return;
+      if (heard.length) putCaptions(cuesOf(heard, most)); else say('No speech was found');
+    } catch (e) {
+      if (!job.signal.aborted) say(`No captions: ${/fetch|network/i.test(message(e)) ? 'the speech model could not be loaded. The first time needs internet' : message(e)}`);
+    } finally {
+      setWorking(null);
+    }
+  }, [engine, putCaptions, say, working]);
+
   const saveCaptions = useCallback(() => {
     const cues = captionsOf(history.current.now).map((i) => ({ at: i.at, end: P.endOf(i), text: i.text!.content }));
     void saveAs(`${history.current.now.name}.srt`, new Blob([toSrt(cues)], { type: 'text/plain' }));
@@ -642,13 +678,13 @@ export function useEditor() {
   return {
     engine, project, media: media.current, library, loaded, total: P.totalLength(project),
     selected, setSelected, selection, select, toggleSelected, item, change, edit, editAll,
-    view, setView, exporting, setExporting, adjusting, setAdjusting, saveAs, cleanStorage, working, freeze, reverse, replace, snapshot, captionText, saveCaptions, toggleKey,
+    view, setView, exporting, setExporting, adjusting, setAdjusting, saveAs, cleanStorage, working, freeze, reverse, replace, snapshot, captionText, hearCaptions, captionLook, lookCaptions, saveCaptions, toggleKey,
     settle, undo, redo,
     canUndo: history.current.past.length > 0, canRedo: history.current.future.length > 0,
     toast, setToast, say, saved, save, busy,
     settings, setSettings, zoom, setZoom, tool, setTool, loop, setLoop, picking, setPicking, pickColor,
     projects, openProject, newProject, duplicateProject, deleteProject,
-    importFiles, addMedia, removeMedia, addShape, addSound, addText, addEffect, addTransition, applyTemplate,
+    importFiles, addMedia, removeMedia, addShape, addSticker, addSound, addText, addEffect, addTransition, applyTemplate,
     split, splitOne, link, linked, remove, duplicate, copy, paste, detach, setSpeed, setRamp, toggleStop, marker, record, recording,
   };
 }

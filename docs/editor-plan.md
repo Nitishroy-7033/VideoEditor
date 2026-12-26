@@ -20,9 +20,9 @@ Date: 2026-12-27. Goal: every control in the editor does real work on this compu
 | Animate | Keyframes for place, size, turn and opacity, slow moves, repeating moves, text letter by letter |
 | Cutout | One color removed (green screen), masks with a soft edge |
 | Clip tools | Several clips at once, freeze frame, reverse, replace, save the picture |
-| Captions | From a text or an SRT / VTT file, one look for all, saved as SRT |
+| Captions | Written from the sound on this device (Whisper, `src/engine/speech.ts`), from a text or an SRT / VTT file. Ready looks, some show the said word. Saved as SRT |
 | Sound tools | Noise reduction, equalizer, music gets quieter while others are heard |
-| Later | Share, AI text to video, captions from speech |
+| Later | Share, AI text to video |
 
 ## Taken from the camera studio
 

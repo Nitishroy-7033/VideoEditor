@@ -451,13 +451,15 @@ const CASE_LABEL = { none: '-', uppercase: 'AG', lowercase: 'ag', capitalize: 'A
 const ALIGN_ICON = { left: 'alignLeft', center: 'alignCenter', right: 'alignRight' };
 const WEIGHTS = [['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['800', 'Extra bold']] as const;
 
+const SPOKEN = [['', 'Like the others'], ['color', 'Own color'], ['box', 'Colored box'], ['grow', 'Bigger'], ['one', 'Only this word']] as const;
+
 function TypographyPanel({ ed, item, text: t }: { ed: Editor; item: Item; text: TextStyle }) {
   const set = (patch: Partial<TextStyle>, group?: string) => ed.edit({ text: { ...t, ...patch } }, group);
   return (
     <div className="panel-body">
       <header className="panel-head">
         <h2>Typography</h2>
-        <button type="button" className="link" onClick={() => set({ ...TEXT, content: t.content })}>Reset</button>
+        <button type="button" className="link" onClick={() => ed.edit({ text: { ...TEXT, content: t.content } })}>Reset</button>
       </header>
       <textarea className="textarea" rows={3} aria-label="Text" value={t.content} onChange={(e) => set({ content: e.target.value }, 'content')} />
       {item.caption && captionsOf(ed.project).length > 1 && (
@@ -502,6 +504,17 @@ function TypographyPanel({ ed, item, text: t }: { ed: Editor; item: Item; text: 
           </div>
         </Row>
       </div>
+      <Section title="Lines and words" closed onReset={t.bar || t.rest || t.spoken ? () => set({ bar: undefined, rest: undefined, spoken: undefined }) : undefined}>
+        <Row label="Side line"><Optional ed={ed} value={t.bar ?? null} label="Side line" start={NEW_COLORS.shape} onChange={(bar, group) => set({ bar }, group)} /></Row>
+        <Row label="Next lines">
+          <Optional ed={ed} value={t.rest?.color ?? null} label="Color of the next lines" start={t.color} onChange={(color, group) => set({ rest: color ? { size: t.rest?.size ?? 60, color } : undefined }, group)} />
+          {t.rest && <NumField label="Size of the next lines" unit="%" min={20} max={200} value={t.rest.size} onChange={(size) => set({ rest: { ...t.rest!, size } }, 'rest-size')} />}
+        </Row>
+        <Row label="Said word">
+          <Select label="Said word" value={t.spoken?.kind ?? ''} options={SPOKEN} onChange={(kind) => set({ spoken: kind ? { kind: kind as NonNullable<TextStyle['spoken']>['kind'], color: t.spoken?.color ?? NEW_COLORS.shape } : undefined })} />
+          {t.spoken && t.spoken.kind !== 'one' && <ColorField label="Color of the said word" value={t.spoken.color} onChange={(color) => set({ spoken: { ...t.spoken!, color } }, 'spoken')} />}
+        </Row>
+      </Section>
     </div>
   );
 }

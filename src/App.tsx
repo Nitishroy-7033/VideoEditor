@@ -107,7 +107,7 @@ export default function App() {
       {ed.loaded && (isDesktop ? <DesktopEditor ed={ed} onOpen={open} /> : <MobileEditor ed={ed} onOpen={open} />)}
       {dropping && <div className="dropnote">Drop to import</div>}
       {ed.exporting && <ExportDialog ed={ed} />}
-      {ed.working && <div className="worknote" role="status"><span>{ed.working.text}</span><progress value={ed.working.done} max={1} /></div>}
+      {ed.working && <div className="worknote" role="status"><span>{ed.working.text}</span><progress value={ed.working.done} max={1} />{ed.working.stop && <button type="button" className="link" onClick={ed.working.stop}>Stop</button>}</div>}
       {ed.toast && !ed.adjusting && (
         <div className={`toast ${ed.toast.ok ? 'toast--ok' : 'toast--err'}`} role="status">
           <span>{ed.toast.text}</span>

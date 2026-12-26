@@ -144,7 +144,12 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .thumb em { position: absolute; right: 4px; bottom: 4px; padding: var(--space-2) var(--space-4); border-radius: var(--radius-s); background: var(--shade-strong); color: var(--ink-light); font: var(--type-caption)/1.2 var(--font-mono); }
 .thumb__add { position: absolute; inset: 0; display: grid; place-items: center; border-radius: inherit; background: var(--shade); color: var(--ink-light); opacity: 0; transition: opacity var(--fast); }
 .thumb:hover .thumb__add, .thumb:focus-visible .thumb__add { opacity: 1; }
-.textcard span { padding: var(--space-2) var(--space-8); border-radius: var(--radius-s); font-size: var(--type-head); }
+.textcard span { paint-order: stroke; padding: var(--space-2) var(--space-8); border-radius: var(--radius-s); font-size: var(--type-head); }
+.looks { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-8); }
+.textcard span span { padding: 0; font-size: inherit; }
+.emojis { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: var(--space-4); padding: 0 var(--space-12) var(--space-12); }
+.emojis button { aspect-ratio: 1; border: 0; border-radius: var(--radius); background: none; font-size: var(--type-large); }
+.emojis button:hover { background: var(--raised); }
 .shape img { width: 40px; height: 32px; object-fit: contain; }
 .prow { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-6); border-radius: var(--radius); }
 .prow:hover { background: var(--panel-head); }

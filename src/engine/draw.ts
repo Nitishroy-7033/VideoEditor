@@ -1,6 +1,7 @@
 // Draws one moment of a project on a canvas. It knows nothing about playback, so an export can use it too.
 import { lookCss } from '../data/catalog';
 import type { MediaMeta } from '../model/media';
+import { wordAt } from '../model/captions';
 import { endOf, isVisual, itemBefore, lengthOf, posed, type Item, type Loop, type Mask, type Project, type TextStyle } from '../model/project';
 import { isPlain, recolor } from './chroma';
 
@@ -50,11 +51,22 @@ function layoutText(t: TextStyle, scale: number) {
   const size = t.size * scale;
   ctx.font = font(t, size);
   ctx.letterSpacing = `${t.spacing * scale}px`;
-  const lines = textLines(t);
-  const widths = lines.map((l) => ctx.measureText(l).width);
+  let lines = textLines(t);
+  if (t.spoken?.kind === 'one') { // room for the widest word, so the box does not jump
+    const words = lines.flatMap((l) => l.split(/\s+/).filter(Boolean));
+    lines = [words.reduce((a, b) => (ctx.measureText(b).width > ctx.measureText(a).width ? b : a), '')];
+  }
   const pad = size * 0.3;
-  const line = size * t.height;
-  return { lines, size, pad, line, w: Math.max(size * 0.5, ...widths) + pad * 2, h: line * lines.length + pad };
+  const bar = t.bar ? size * 0.12 : 0;
+  let y = pad / 2;
+  const rows = lines.map((_, i) => {
+    const own = i && t.rest ? (size * t.rest.size) / 100 : size;
+    const row = { size: own, y: y + (own * t.height) / 2 };
+    y += own * t.height;
+    return row;
+  });
+  const widths = lines.map((l, i) => { ctx.font = font(t, rows[i].size); return ctx.measureText(l).width; });
+  return { lines, rows, size, pad, bar, w: Math.max(size * 0.5, ...widths) + pad * 2 + bar, h: y + pad / 2 };
 }
 
 const rgba = (hex: string, alpha: number) => {
@@ -78,26 +90,33 @@ function revealed(lines: string[], t: TextStyle, into: number): string[] {
   });
 }
 
-function drawText(ctx: Ctx, t: TextStyle, scale: number, into = Infinity) {
+/** `word` is the number of the word that is said now. */
+function drawText(ctx: Ctx, t: TextStyle, scale: number, into = Infinity, word = -1) {
   const l = layoutText(t, scale);
   if (t.back) {
     ctx.fillStyle = t.back;
     ctx.beginPath();
-    ctx.roundRect(-l.w / 2, -l.h / 2, l.w, l.h, l.size * 0.18);
+    ctx.roundRect(-l.w / 2, -l.h / 2, l.w, l.h, t.bar ? 0 : l.size * 0.18);
     ctx.fill();
   }
-  ctx.font = font(t, l.size);
+  if (t.bar) {
+    ctx.fillStyle = t.bar;
+    ctx.fillRect(-l.w / 2, -l.h / 2, l.bar, l.h);
+  }
   ctx.letterSpacing = `${t.spacing * scale}px`;
   // Always from the left, so letters that appear one by one do not push the others away.
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
   const startOf = (line: string) => {
-    if (t.align === 'left') return -l.w / 2 + l.pad;
+    if (t.align === 'left') return -l.w / 2 + l.bar + l.pad;
     const w = ctx.measureText(line).width;
-    return t.align === 'right' ? l.w / 2 - l.pad - w : -w / 2;
+    return t.align === 'right' ? l.w / 2 - l.pad - w : (l.bar - w) / 2;
   };
-  const shown = revealed(l.lines, t, into);
+  const { spoken } = t;
+  const all = textLines(t);
+  const shown = spoken?.kind === 'one' ? [all.join(' ').split(/\s+/).filter(Boolean)[word] ?? ''] : revealed(l.lines, t, into);
+  let count = 0; // words before this line
   const shadow = () => {
     ctx.shadowColor = rgba(t.shadow, t.shadowAlpha / 100);
     ctx.shadowBlur = l.size * 0.12;
@@ -105,9 +124,23 @@ function drawText(ctx: Ctx, t: TextStyle, scale: number, into = Infinity) {
   };
   l.lines.forEach((whole, i) => {
     const text = shown[i];
+    const first = count;
+    count += whole.split(/\s+/).filter(Boolean).length;
     if (!text) return;
-    const x = startOf(whole);
-    const y = -l.h / 2 + l.pad / 2 + l.line * (i + 0.5);
+    ctx.font = font(t, l.rows[i].size);
+    const x = startOf(spoken?.kind === 'one' ? text : whole);
+    const y = l.rows[i].y - l.h / 2;
+    // Where the word is that is said now.
+    const said = spoken && spoken.kind !== 'one' ? [...text.matchAll(/\S+/g)][word - first] : undefined;
+    const from = said ? x + ctx.measureText(text.slice(0, said.index)).width : 0;
+    const wide = said ? ctx.measureText(said[0]).width : 0;
+    if (said && spoken!.kind === 'box') {
+      const { size } = l.rows[i];
+      ctx.fillStyle = spoken!.color;
+      ctx.beginPath();
+      ctx.roundRect(from - size * 0.14, y - size * 0.56, wide + size * 0.28, size * 1.12, size * 0.16);
+      ctx.fill();
+    }
     if (t.shadowAlpha > 0) shadow();
     if (t.border && t.borderWidth > 0) {
       ctx.strokeStyle = t.border;
@@ -115,8 +148,21 @@ function drawText(ctx: Ctx, t: TextStyle, scale: number, into = Infinity) {
       ctx.strokeText(text, x, y);
       ctx.shadowColor = 'transparent';
     }
-    ctx.fillStyle = rgba(t.color, t.colorAlpha / 100);
-    ctx.fillText(text, x, y);
+    const plain = rgba(i && t.rest ? t.rest.color : t.color, t.colorAlpha / 100);
+    ctx.fillStyle = plain;
+    if (!said || spoken!.kind === 'box') ctx.fillText(text, x, y);
+    else { // the others first, then this word in its own color
+      const end = said.index + said[0].length;
+      ctx.fillText(text.slice(0, said.index), x, y);
+      ctx.fillText(text.slice(end), x + ctx.measureText(text.slice(0, end)).width, y);
+      ctx.fillStyle = spoken!.color;
+      ctx.save();
+      ctx.translate(from + wide / 2, y);
+      if (spoken!.kind === 'grow') ctx.scale(1.16, 1.16);
+      if (spoken!.kind === 'grow' && t.border && t.borderWidth > 0) ctx.strokeText(said[0], -wide / 2, 0);
+      ctx.fillText(said[0], -wide / 2, 0);
+      ctx.restore();
+    }
     ctx.shadowColor = 'transparent';
   });
 }
@@ -163,6 +209,9 @@ interface Motion {
   alpha: number; dx: number; dy: number; scale: number; turn: number; blur: number;
   flat: number; // width, 1 is normal
   shape: { kind: string; k: number } | null; // the part of the scene where it can be seen
+  smear?: number; // how far it is smeared to the side, 1 is the width of the scene
+  light?: number; // white over the whole scene, 0 to 1
+  break?: { kind: string; amount: number }; // an effect over the whole scene
 }
 const STILL: Motion = { alpha: 1, dx: 0, dy: 0, scale: 1, turn: 0, blur: 0, flat: 1, shape: null };
 const SHAPES = new Set(['wipe', 'wipeUp', 'circle', 'diamond', 'doors', 'blinds', 'clock']);
@@ -194,6 +243,13 @@ function bounce(k: number): number {
   return n * (k -= 2.625 / 2.75) * k + 0.984375;
 }
 
+/** A fast camera turn: slow, very fast, slow. */
+const whip = (k: number) => (k < 0.5 ? 8 * k ** 4 : 1 - 8 * (1 - k) ** 4);
+const speedOf = (k: number) => 0.3 * (k < 0.5 ? 2 * k : 2 * (1 - k)) ** 3;
+
+/** The clip before a transition stays where it is, but a camera turn takes it away. */
+const leaving = (kind: string, k: number): Motion => (kind === 'whip' ? { ...STILL, dx: -whip(k), smear: speedOf(k) } : STILL);
+
 /** `k` goes from 0 (not there) to 1 (fully there). */
 function motion(kind: string, k: number): Motion {
   if (SHAPES.has(kind)) return { ...STILL, alpha: k > 0 ? 1 : 0, shape: { kind, k } };
@@ -209,6 +265,10 @@ function motion(kind: string, k: number): Motion {
     case 'bounce': return { ...STILL, dy: bounce(k) - 1 };
     case 'flip': return { ...STILL, flat: Math.max(0.01, Math.sin((k * Math.PI) / 2)) };
     case 'blur': return { ...STILL, alpha: k, blur: (1 - k) * 40 };
+    case 'whip': { const w = whip(k); return { ...STILL, dx: 1 - w, smear: speedOf(k) }; }
+    case 'flash': return { ...STILL, alpha: k < 0.4 ? 0 : 1, light: k < 0.4 ? k / 0.4 : ((1 - k) / 0.6) ** 1.5 };
+    case 'glitch': return { ...STILL, alpha: random(Math.floor(k * 9)) < k * 1.2 ? 1 : 0, break: { kind: 'glitch', amount: 100 * Math.sin(k * Math.PI) } };
+    case 'pixels': return { ...STILL, alpha: k < 0.5 ? 0 : 1, break: { kind: 'pixel', amount: 100 * Math.sin(k * Math.PI) } };
     default: return { ...STILL, alpha: k };
   }
 }
@@ -308,7 +368,7 @@ function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: So
   if (item.text) {
     ctx.scale(item.flipX ? -scale : scale, item.flipY ? -scale : scale);
     ctx.filter = css;
-    drawText(ctx, item.text, u, into);
+    drawText(ctx, item.text, u, into, item.text.spoken ? wordAt(item, into) : -1);
     ctx.restore();
     return;
   }
@@ -578,7 +638,8 @@ function applyEffect(ctx: Ctx, kind: string, amount: number, t: number, W: numbe
 
 /* ---------- The whole scene ---------- */
 
-export interface Drawn { item: Item; time: number }
+/** `next` is there for a clip that only stays for the transition of the one behind it. */
+export interface Drawn { item: Item; time: number; next?: Item }
 
 /** Every item on screen at this time, lowest first. The clip before a transition stays, on its last picture. */
 export function itemsAt(p: Project, time: number): Drawn[] {
@@ -589,7 +650,7 @@ export function itemsAt(p: Project, time: number): Drawn[] {
       if (item.track !== track.id || time < item.at - 1e-6 || time >= endOf(item) - 1e-6) continue;
       if (item.tIn && time - item.at < item.tIn.seconds) {
         const before = itemBefore(p, item);
-        if (before && isVisual(before)) out.push({ item: before, time: endOf(before) });
+        if (before && isVisual(before)) out.push({ item: before, time: endOf(before), next: item });
       }
       out.push({ item, time });
     }
@@ -616,8 +677,23 @@ export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: str
     }
   }
 
-  for (const { item, time: at } of list) {
+  let light = 0;
+  const broken: { kind: string; amount: number }[] = [];
+  for (const { item, time: at, next } of list) {
     if (item.effect) applyEffect(ctx, item.effect.kind, posed(item, time).effect!.amount, time - item.at, W, H);
-    else drawItem(ctx, posed(item, at), mediaOf(item.media), item.text ? null : sourceOf(item), at === time ? motionAt(item, time) : STILL, W, H, at - item.at);
+    else {
+      const m = next ? leaving(next.tIn!.kind, (time - next.at) / next.tIn!.seconds) : motionAt(item, time);
+      const [own, media, source] = [posed(item, at), mediaOf(item.media), item.text ? null : sourceOf(item)];
+      // Each copy is a little weaker, so together they are the average of all.
+      const copies = m.smear ? 12 : 1;
+      for (let i = 0; i < copies; i++) {
+        const dx = copies > 1 ? m.dx + m.smear! * (i / (copies - 1) - 0.5) : m.dx;
+        drawItem(ctx, own, media, source, { ...m, dx, alpha: m.alpha / (i + 1) }, W, H, at - item.at);
+      }
+      light = Math.max(light, m.light ?? 0);
+      if (m.break && m.break.amount > 1) broken.push(m.break);
+    }
   }
+  for (const { kind, amount } of broken) applyEffect(ctx, kind, amount, time, W, H);
+  if (light) { ctx.fillStyle = `rgba(255,255,255,${light})`; ctx.fillRect(0, 0, W, H); }
 }

@@ -1,7 +1,8 @@
 /** Captions: texts with a time. Reads and writes SRT, and cuts a long text into short pieces. */
-import { endOf, newItem, newTrack, SHORTEST, type Item, type Project, type TextStyle } from './project.ts';
+import { endOf, lengthOf, newItem, newTrack, SHORTEST, type Item, type Project, type TextStyle } from './project.ts';
 
-export interface Cue { at: number; end: number; text: string }
+/** `words`: when each word is said, in the same time as `at`. */
+export interface Cue { at: number; end: number; text: string; words?: number[] }
 
 const STAMP = /(?:(\d+):)?(\d{1,2}):(\d{1,2})[.,](\d{1,3})/;
 const seconds = (s: string) => {
@@ -61,6 +62,31 @@ export function spread(pieces: string[], from: number, to: number): Cue[] {
   });
 }
 
+export const wordsOf = (text: string) => text.split(/\s+/).filter(Boolean);
+
+/** The number of the word that is said now, or -1 before the first. Without known times the words are spread over the clip. */
+export function wordAt(item: Item, into: number): number {
+  const words = wordsOf(item.text?.content ?? '');
+  const known = item.words?.length === words.length ? item.words : spread(words, 0, lengthOf(item)).map((c) => c.at);
+  return known.filter((at) => at <= into + 1e-3).length - 1;
+}
+
+/** Puts words that were heard together: a new caption at the end of a sentence, at a pause, or when it gets too long. */
+export function cuesOf(heard: { text: string; at: number; end: number }[], most: number): Cue[] {
+  const cues: Cue[] = [];
+  let open: (Cue & { words: number[] }) | null = null;
+  for (const { text, at, end } of heard) {
+    const word = text.trim();
+    if (!word) continue;
+    if (open && (at - open.end > 0.7 || /[.!?।…]$/.test(open.text) || open.text.length + 1 + word.length > most)) open = null;
+    if (!open) cues.push((open = { at, end, text: word, words: [at] }));
+    else { open.text += ` ${word}`; open.end = Math.max(end, at); open.words.push(at); }
+  }
+  // A short caption stays a little longer, so it can be read, but never into the next one.
+  cues.forEach((c, i) => { c.end = Math.min(Math.max(c.end + 0.2, c.at + 0.8), cues[i + 1]?.at ?? Infinity); });
+  return cues;
+}
+
 export const captionsOf = (p: Project) => p.items.filter((i) => i.caption).sort((a, b) => a.at - b.at);
 
 /** Puts captions on their own layer, in place of older ones at the same time. */
@@ -74,7 +100,7 @@ export function addCaptions(p: Project, cues: Cue[], text: TextStyle, y: number)
     // Two captions at the same time would lie on each other.
     const end = Math.min(c.end, cues[i + 1]?.at ?? Infinity);
     if (end - c.at < SHORTEST) return;
-    added.push(newItem({ type: 'text', name: 'Caption', caption: true, track: track.id, at: c.at, end: end - c.at, y, text: { ...text, content: c.text } }));
+    added.push(newItem({ type: 'text', name: 'Caption', caption: true, track: track.id, at: c.at, end: end - c.at, y, text: { ...text, content: c.text }, words: c.words?.map((w) => w - c.at) }));
   });
   const free = (i: Item) => i.track !== track.id || !added.some((a) => a.at < endOf(i) - 1e-4 && i.at < endOf(a) - 1e-4);
   return { ...p, tracks: known ? p.tracks : [track, ...p.tracks], items: [...p.items.filter(free), ...added] };

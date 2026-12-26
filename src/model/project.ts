@@ -51,6 +51,12 @@ export interface TextStyle {
   shadow: string;
   shadowAlpha: number; // 0 to 100
   /** How the letters appear at the start. */
+  /** A colored line along the left side, for a name on the screen. */
+  bar?: string | null;
+  /** The look of every line after the first. The size is in percent of the first line. */
+  rest?: { size: number; color: string };
+  /** Shows the word that is said now. */
+  spoken?: { kind: 'color' | 'box' | 'grow' | 'one'; color: string };
   reveal?: { kind: 'letters' | 'words' | 'lines'; seconds: number };
 }
 
@@ -117,6 +123,8 @@ export interface Item {
   denoise?: number; // 0 to 100
   duck?: number; // 0 to 100: how much quieter it gets while another clip can be heard
   caption?: boolean;
+  /** When each word of the text is said, in seconds from the start of the clip. */
+  words?: number[];
   /** Clips with the same value are moved, trimmed, cut and deleted together. */
   link?: string;
   /** The file before "Reverse", so it can be taken back. */
@@ -399,7 +407,8 @@ export function editItem(p: Project, id: string, change: Partial<Item>, time: nu
 }
 
 /** Every keyframe of a clip at another moment. */
-const keysMoved = (item: Item, to: (at: number) => number): Pick<Item, 'keys' | 'auto'> => ({
+const keysMoved = (item: Item, to: (at: number) => number): Pick<Item, 'keys' | 'auto' | 'words'> => ({
+  words: item.words?.map(to),
   keys: item.keys?.map((k) => ({ ...k, at: to(k.at) })),
   auto: item.auto && Object.fromEntries(Object.entries(item.auto).map(([path, stops]) => [path, stops.map((s) => ({ ...s, at: to(s.at) }))])),
 });

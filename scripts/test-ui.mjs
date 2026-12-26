@@ -29,6 +29,12 @@ for (const [name, args] of Object.entries(MAKE)) {
   if (made.status !== 0) { console.error(`ffmpeg could not make ${name}`); process.exit(1); }
 }
 
+// A voice to listen to. Only Windows can speak without another program; elsewhere that test is skipped.
+const voice = join(FILES, 'voice.wav');
+if (process.platform === 'win32' && !existsSync(voice)) {
+  spawnSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.SetOutputToWaveFile('${voice}'); $s.Speak('The quick brown fox jumps over the lazy dog. This is a small test of the video editor.'); $s.Dispose()`], { stdio: 'inherit' });
+}
+
 const only = process.argv.slice(2);
 const tests = readdirSync(join(ROOT, 'tests/ui')).filter((f) => f.endsWith('.test.mjs') && (!only.length || only.some((o) => f.startsWith(o)))).map((f) => `tests/ui/${f}`);
 if (!tests.length) { console.error('No tests with this name in tests/ui'); process.exit(1); }

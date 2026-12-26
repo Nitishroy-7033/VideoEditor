@@ -48,6 +48,7 @@ export const TRANSITIONS = [
   { id: 'circle', name: 'Circle' }, { id: 'blur', name: 'Blur' },
   { id: 'pop', name: 'Pop' }, { id: 'bounce', name: 'Bounce' }, { id: 'flip', name: 'Flip' }, { id: 'wipeUp', name: 'Wipe up' },
   { id: 'doors', name: 'Doors' }, { id: 'blinds', name: 'Blinds' }, { id: 'clock', name: 'Clock' }, { id: 'diamond', name: 'Diamond' },
+  { id: 'whip', name: 'Whip pan' }, { id: 'flash', name: 'Flash' }, { id: 'glitch', name: 'Glitch' }, { id: 'pixels', name: 'Pixels' },
 ];
 
 /** Movements that repeat. `seconds` is a good length for one round. */
@@ -97,7 +98,9 @@ export const TEXT: TextStyle = {
   color: '#FFFFFF', colorAlpha: 100, back: null, border: null, borderWidth: 4, shadow: '#000000', shadowAlpha: 40,
 };
 
-export const TEXTS: { name: string; y: number; style: Partial<TextStyle> }[] = [
+const NAME: Partial<TextStyle> = { content: 'Your name\nWhat you do', size: 56, weight: 700, align: 'left', shadowAlpha: 0 };
+/** `low` ones are for the lower left corner: who is speaking. */
+export const TEXTS: { name: string; y: number; style: Partial<TextStyle>; low?: boolean }[] = [
   { name: 'Title', y: 0.5, style: { content: 'Your title', size: 120, weight: 800 } },
   { name: 'Subtitle', y: 0.62, style: { content: 'Your subtitle', size: 60, weight: 500 } },
   { name: 'Caption', y: 0.86, style: { content: 'Your caption', size: 48, weight: 600, back: '#000000' } },
@@ -108,11 +111,31 @@ export const TEXTS: { name: string; y: number; style: Partial<TextStyle> }[] = [
   { name: 'Comic', y: 0.5, style: { content: 'POW!', size: 150, weight: 700, font: 'Comic Sans MS', color: '#FFE14D', border: '#D11A2A', borderWidth: 8 } },
   { name: 'Typewriter', y: 0.5, style: { content: 'Once upon a time…', size: 64, weight: 400, font: 'Courier New', reveal: { kind: 'letters', seconds: 1.5 } } },
   { name: 'Breaking news', y: 0.82, style: { content: 'BREAKING NEWS', size: 72, weight: 800, font: 'Arial Black', back: '#C8102E', shadowAlpha: 0 } },
-  { name: 'Lower third', y: 0.8, style: { content: 'Your name\nWhat you do', size: 50, weight: 600, align: 'left', back: '#1F2937', shadowAlpha: 0 } },
   { name: 'Wide', y: 0.5, style: { content: 'WIDE', size: 80, weight: 300, spacing: 30 } },
   { name: 'Yellow caption', y: 0.84, style: { content: 'Your caption', size: 64, weight: 800, color: '#FFE14D', border: '#000000', borderWidth: 6 } },
   { name: 'Word by word', y: 0.5, style: { content: 'One word at a time', size: 84, weight: 800, reveal: { kind: 'words', seconds: 1.5 } } },
+  { name: 'Dark', low: true, y: 0.82, style: { ...NAME, back: '#1F2937', bar: '#FFC23D', rest: { size: 62, color: '#C9D1DC' } } },
+  { name: 'Light', low: true, y: 0.82, style: { ...NAME, color: '#111827', back: '#FFFFFF', bar: '#2F6BFF', rest: { size: 62, color: '#4B5563' } } },
+  { name: 'News', low: true, y: 0.84, style: { ...NAME, weight: 800, back: '#C8102E', bar: '#FFFFFF', rest: { size: 58, color: '#FFFFFF' } } },
+  { name: 'Clean', low: true, y: 0.82, style: { ...NAME, bar: '#FFFFFF', shadowAlpha: 60, rest: { size: 58, color: '#E5E7EB' } } },
 ];
+
+/** How captions look. The colored ones show the word that is said now. */
+export const CAPTION_LOOKS: { name: string; y: number; style: Partial<TextStyle> }[] = [
+  { name: 'Box', y: 0.86, style: { size: 48, weight: 600, back: '#000000' } },
+  { name: 'Outline', y: 0.84, style: { size: 60, weight: 800, border: '#000000', borderWidth: 6 } },
+  { name: 'Sing along', y: 0.84, style: { size: 60, weight: 800, border: '#000000', borderWidth: 6, spoken: { kind: 'color', color: '#FFE14D' } } },
+  { name: 'Highlight', y: 0.82, style: { size: 60, weight: 800, shadowAlpha: 60, spoken: { kind: 'box', color: '#7C3AED' } } },
+  { name: 'Grow', y: 0.8, style: { size: 66, weight: 800, textCase: 'uppercase', border: '#000000', borderWidth: 7, spoken: { kind: 'grow', color: '#4ADE80' } } },
+  { name: 'One word', y: 0.7, style: { size: 130, weight: 800, textCase: 'uppercase', border: '#000000', borderWidth: 9, spoken: { kind: 'one', color: '#FFFFFF' } } },
+];
+
+/** Languages for automatic captions. The first one lets the model find out. */
+export const LANGUAGES = [
+  ['', 'Find out'], ['en', 'English'], ['hi', 'Hindi'], ['gu', 'Gujarati'], ['mr', 'Marathi'], ['ta', 'Tamil'], ['te', 'Telugu'], ['bn', 'Bengali'], ['ur', 'Urdu'],
+  ['ar', 'Arabic'], ['zh', 'Chinese'], ['nl', 'Dutch'], ['fr', 'French'], ['de', 'German'], ['id', 'Indonesian'], ['it', 'Italian'], ['ja', 'Japanese'],
+  ['ko', 'Korean'], ['pl', 'Polish'], ['pt', 'Portuguese'], ['ru', 'Russian'], ['es', 'Spanish'], ['tr', 'Turkish'], ['uk', 'Ukrainian'], ['vi', 'Vietnamese'],
+] as const;
 
 /** A template sets the ratio and adds these texts and effects. */
 export interface Template {
@@ -184,6 +207,29 @@ export const SHAPES: { name: string; draw: (c: string) => string }[] = [
   { name: 'Line', draw: (c) => svg(1000, 24, `<rect width="1000" height="24" rx="12" fill="${c}"/>`) },
   { name: 'Frame', draw: (c) => svg(1920, 1080, `<rect x="20" y="20" width="1880" height="1040" fill="none" stroke="${c}" stroke-width="40"/>`) },
 ];
+
+const label = (w: number, text: string, back: string, color: string, turn = 0) => svg(w, 220, `<g transform="rotate(${turn} ${w / 2} 110)"><rect x="14" y="40" width="${w - 28}" height="140" rx="28" fill="${back}"/><text x="${w / 2}" y="139" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="80" fill="${color}">${text}</text></g>`);
+const burst = (text: string, back: string, color: string, size: number) => {
+  const points = Array.from({ length: 32 }, (_, i) => { const r = i % 2 ? 235 : 295; const a = (i * Math.PI) / 16; return `${(300 + r * Math.cos(a)).toFixed(1)},${(300 + r * Math.sin(a)).toFixed(1)}`; });
+  return svg(600, 600, `<polygon points="${points.join(' ')}" fill="${back}"/><text x="300" y="${300 + size * 0.36}" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="${size}" fill="${color}">${text}</text>`);
+};
+const round = (back: string, body: string) => svg(400, 400, `<circle cx="200" cy="200" r="190" fill="${back}"/><g fill="none" stroke="#fff" stroke-width="44" stroke-linecap="round" stroke-linejoin="round">${body}</g>`);
+/** Ready-made pictures. Each comes with a movement of LOOPS. */
+export const STICKERS: { name: string; loop: string; file: string }[] = [
+  { name: 'Subscribe', loop: 'pulse', file: label(640, 'SUBSCRIBE', '#E11D2E', '#FFFFFF') },
+  { name: 'Follow', loop: 'pulse', file: label(500, 'FOLLOW', '#2F6BFF', '#FFFFFF') },
+  { name: 'Like', loop: 'beat', file: svg(600, 540, '<path d="M300 540C-150 230 60-90 300 110 540-90 750 230 300 540z" fill="#F43F5E"/>') },
+  { name: 'New', loop: 'swing', file: burst('NEW', '#F43F5E', '#FFFFFF', 150) },
+  { name: 'Sale', loop: 'swing', file: burst('SALE', '#FFC23D', '#111111', 140) },
+  { name: 'Wow', loop: 'beat', file: burst('WOW!', '#7C3AED', '#FFFFFF', 125) },
+  { name: 'Live', loop: 'blink', file: svg(420, 180, '<rect width="420" height="180" rx="36" fill="#E11D2E"/><circle cx="80" cy="90" r="28" fill="#fff"/><text x="250" y="122" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="92" fill="#fff">LIVE</text>') },
+  { name: 'Yes', loop: 'pulse', file: round('#16A34A', '<path d="M112 206l62 62 118-128"/>') },
+  { name: 'No', loop: 'shake', file: round('#E11D2E', '<path d="M130 130l140 140M270 130L130 270"/>') },
+  { name: 'Look here', loop: 'float', file: svg(300, 420, '<path d="M95 0h110v220h95L150 420 0 220h95z" fill="#FFC23D"/>') },
+  { name: 'Place', loop: 'float', file: svg(320, 440, '<path d="M160 0a160 160 0 0 1 160 160c0 110-160 280-160 280S0 270 0 160A160 160 0 0 1 160 0z" fill="#E11D2E"/><circle cx="160" cy="158" r="62" fill="#fff"/>') },
+  { name: 'Swipe up', loop: 'float', file: svg(360, 360, '<g fill="none" stroke="#fff" stroke-width="44" stroke-linecap="round" stroke-linejoin="round"><path d="M50 180L180 50l130 130"/><path d="M50 310l130-130 130 130" opacity=".55"/></g>') },
+];
+export const EMOJI = [...'😀😂😍😎🤔😱😭🥳👍👏🙏💪🔥💖⭐✨🎉🎁💯🚀💡📌✅❌'];
 
 type Synth = (t: number, noise: number) => number;
 const tone = (hz: number, t: number) => Math.sin(2 * Math.PI * hz * t);

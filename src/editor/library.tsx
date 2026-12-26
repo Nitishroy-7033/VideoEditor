@@ -1,11 +1,11 @@
 // What can be put into a project: files, texts, effects, transitions, projects, templates, brand, shapes and sounds.
 import { useMemo, useState } from 'react';
 import { Icon } from '../components/Icon';
-import { EFFECTS, FONTS, NEW_COLORS, SHAPES, SOUNDS, TEXTS, TEMPLATES, TRANSITIONS } from '../data/catalog';
+import { CAPTION_LOOKS, EFFECTS, EMOJI, FONTS, LANGUAGES, NEW_COLORS, SHAPES, SOUNDS, STICKERS, TEXTS, TEMPLATES, TRANSITIONS } from '../data/catalog';
 import { captionsOf } from '../model/captions';
-import { endOf, SHORTEST, updateItem } from '../model/project';
+import { endOf, SHORTEST, updateItem, type TextStyle } from '../model/project';
 import { ACTIONS, keyOf } from '../model/settings';
-import { Button, ColorField, IconButton, MenuItem, Pop, Search, Segmented, Select, SliderRow } from './ui';
+import { Button, ColorField, IconButton, MenuItem, Pop, Row, Search, Section, Segmented, Select, SliderRow } from './ui';
 import { tc, type Editor } from './useEditor';
 
 const has = (name: string, find: string) => name.toLowerCase().includes(find.trim().toLowerCase());
@@ -59,13 +59,28 @@ export function MediaPanel({ ed, onOpen, only }: { ed: Editor; onOpen(): void; o
 
 export function TextLibrary({ ed }: { ed: Editor }) {
   return (
-    <div className="cards">
-      {TEXTS.map((t) => (
-        <button key={t.name} type="button" className="card-btn textcard" onClick={() => ed.addText(t.style, t.y)}>
-          <span style={{ fontFamily: t.style.font, fontWeight: t.style.weight, color: t.style.color, background: t.style.back ?? undefined, WebkitTextStroke: t.style.border ? `1px ${t.style.border}` : undefined }}>{t.name}</span>
-        </button>
-      ))}
-    </div>
+    <>
+      <div className="cards">
+        {TEXTS.filter((t) => !t.low).map((t) => <button key={t.name} type="button" className="card-btn textcard" onClick={() => ed.addText(t.style, t.y)}><Sample name={t.name} style={t.style} /></button>)}
+      </div>
+      <div className="pad"><span className="caption">Who is speaking</span></div>
+      <div className="cards">
+        {TEXTS.filter((t) => t.low).map((t) => (
+          <button key={t.name} type="button" className="card-btn textcard" onClick={() => ed.addText(t.style, t.y, { x: 0.24, tIn: { kind: 'wipe', seconds: 0.5 }, tOut: { kind: 'fade', seconds: 0.4 } })}><Sample name={t.name} style={t.style} /></button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** A name in its own look. The first word shows the color of the word that is said. */
+function Sample({ name, style: s }: { name: string; style: Partial<TextStyle> }) {
+  const [first, ...rest] = name.split(' ');
+  const said = s.spoken && (s.spoken.kind === 'box' ? { background: s.spoken.color } : { color: s.spoken.color });
+  return (
+    <span style={{ fontFamily: s.font, fontWeight: s.weight, color: s.color, background: s.back ?? undefined, WebkitTextStroke: s.border && !s.spoken ? `1px ${s.border}` : undefined, borderLeft: s.bar ? `3px solid ${s.bar}` : undefined }}>
+      <span style={said}>{first}</span>{rest.length > 0 && ` ${rest.join(' ')}`}
+    </span>
   );
 }
 
@@ -105,19 +120,35 @@ const EXAMPLE = 'Write or paste what is said.\nEvery sentence becomes a caption.
 export function CaptionPanel({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
   const [text, setText] = useState('');
   const [most, setMost] = useState(36);
+  const [language, setLanguage] = useState('');
+  const [model, setModel] = useState<'fast' | 'good'>('good');
   const list = captionsOf(ed.project);
   return (
-    <div className="pad stack">
-      <textarea className="textarea" rows={4} aria-label="Text for captions" placeholder={EXAMPLE} value={text} onChange={(e) => setText(e.target.value)} />
-      <SliderRow label="Letters" min={10} max={80} value={most} onChange={setMost} />
-      <p className="hint">The most letters in one caption. They are spread from the playhead to the end of the project.</p>
-      <div className="grid2">
-        <Button icon="captions" variant="primary" disabled={!text.trim()} onClick={() => { ed.captionText(text, most); setText(''); }}>Make captions</Button>
-        <Button icon="folder" title="Opens an SRT or VTT file" onClick={onOpen}>Open SRT</Button>
-      </div>
+    <div className="panel-body">
+      <Section title="From the sound">
+        <Row label="Language"><Select label="Language" value={language} options={LANGUAGES} onChange={setLanguage} /></Row>
+        <Row label="Quality"><Segmented label="Quality" options={['fast', 'good'] as const} value={model} onChange={setModel} render={(m) => (m === 'fast' ? 'Fast' : 'Better')} /></Row>
+        <Button icon="mic" variant="primary" disabled={!ed.total || !!ed.working} onClick={() => void ed.hearCaptions(model, language, most)}>Write what is said</Button>
+        <p className="hint">Works on this device. The first time it loads {model === 'fast' ? 40 : 80} MB from the internet.</p>
+      </Section>
+      <Section title="From a text or file" closed>
+        <textarea className="textarea" rows={4} aria-label="Text for captions" placeholder={EXAMPLE} value={text} onChange={(e) => setText(e.target.value)} />
+        <div className="grid2">
+          <Button icon="captions" disabled={!text.trim()} onClick={() => { ed.captionText(text, most); setText(''); }}>Make captions</Button>
+          <Button icon="folder" title="Opens an SRT or VTT file" onClick={onOpen}>Open SRT</Button>
+        </div>
+        <p className="hint">A text is spread from the playhead to the end of the project.</p>
+      </Section>
+      <Section title="Look">
+        <div className="looks">
+          {CAPTION_LOOKS.map((l) => (
+            <button key={l.name} type="button" aria-pressed={ed.captionLook === l.name} className={`card-btn textcard ${ed.captionLook === l.name ? 'is-active' : ''}`} onClick={() => ed.lookCaptions(l.name)}><Sample name={l.name} style={{ ...l.style, font: undefined }} /></button>
+          ))}
+        </div>
+        <SliderRow label="Most letters" min={10} max={80} value={most} onChange={setMost} />
+      </Section>
       {list.length > 0 && (
-        <>
-          <b>{list.length} caption{list.length > 1 ? 's' : ''}</b>
+        <Section title={`${list.length} caption${list.length > 1 ? 's' : ''}`}>
           {list.map((c) => (
             <div key={c.id} className={`caprow ${ed.selected === c.id ? 'is-active' : ''}`}>
               <button type="button" className="link" title="Go to this caption" onClick={() => { ed.setSelected(c.id); ed.engine.seek(c.at); }}>{tc(c.at, false)}</button>
@@ -130,8 +161,8 @@ export function CaptionPanel({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
             <Button icon="export" onClick={ed.saveCaptions}>Save SRT</Button>
             <Button icon="trash" onClick={() => ed.change((p) => ({ ...p, items: p.items.filter((i) => !i.caption) }))}>Delete all</Button>
           </div>
-          <p className="hint">To change the look, select one caption, style it, then press "Use this look for all captions".</p>
-        </>
+          <p className="hint">For your own look, select one caption, style it, then press "Use this look for all captions".</p>
+        </Section>
       )}
     </div>
   );
@@ -212,8 +243,24 @@ export function BrandPanel({ ed }: { ed: Editor }) {
 
 export function ShapePanel({ ed }: { ed: Editor }) {
   const [color, setColor] = useState(NEW_COLORS.shape);
+  const [page, setPage] = useState<'stickers' | 'shapes'>('stickers');
+  const pages = <div className="pad stack"><Segmented label="Kind" options={['stickers', 'shapes'] as const} value={page} onChange={setPage} render={(o) => (o === 'stickers' ? 'Stickers' : 'Shapes')} /></div>;
+  if (page === 'stickers') return (
+    <>
+      {pages}
+      <div className="cards cards--3">
+        {STICKERS.map((s, i) => (
+          <button key={s.name} type="button" className="card-btn shape" onClick={() => void ed.addSticker(i)}><img src={`data:image/svg+xml,${encodeURIComponent(s.file)}`} alt="" />{s.name}</button>
+        ))}
+      </div>
+      <div className="emojis">
+        {EMOJI.map((e) => <button key={e} type="button" title={`Add ${e}`} aria-label={`Add ${e}`} onClick={() => ed.addText({ content: e, size: 220, weight: 400, shadowAlpha: 0 }, 0.35, { name: 'Emoji', loop: { kind: 'float', amount: 40, seconds: 3 } })}>{e}</button>)}
+      </div>
+    </>
+  );
   return (
     <>
+      {pages}
       <div className="pad stack"><ColorField label="Shape color" value={color} onChange={setColor} /></div>
       <div className="cards cards--3">
         {SHAPES.map((s, i) => (

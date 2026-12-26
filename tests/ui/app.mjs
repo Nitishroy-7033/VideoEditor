@@ -52,7 +52,12 @@ export async function openApp(browser, { size = DESKTOP, files = [] } = {}) {
         return [...c.getContext('2d').getImageData(Math.floor(px * c.width), Math.floor(py * c.height), 1, 1).data];
       }, [x, y]);
     },
-    async seek(t) { await page.evaluate((s) => window.editor.engine.seek(s), t); await page.waitForTimeout(500); },
+    /** Goes to a time and waits until that picture is drawn, however busy the computer is. */
+    async seek(t) {
+      const before = await page.evaluate((s) => { const { engine } = window.editor; engine.seek(s); return engine.drawn; }, t);
+      await page.waitForFunction((n) => window.editor.engine.drawn > n, before, { timeout: 20000 });
+      await page.waitForTimeout(200);
+    },
     shot: (name) => page.screenshot({ path: join(SHOTS, `${name}.png`) }),
     /** Nothing may be wider than the window, and nothing may have gone wrong. */
     async healthy() {
