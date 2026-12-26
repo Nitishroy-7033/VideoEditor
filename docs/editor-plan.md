@@ -23,7 +23,7 @@ Date: 2026-12-27. Goal: every control in the editor does real work on this compu
 | Clip tools | Several clips at once, freeze frame, reverse, replace, save the picture |
 | Captions | Written from the sound on this device (Whisper, `src/engine/speech.ts`), from a text or an SRT / VTT file. Ready looks, some show the said word. Saved as SRT |
 | Structure | Merge clips and take them apart, layouts, anchor point, own ratio, cuts at scene changes, steady picture |
-| Sound tools | Noise reduction, equalizer, music gets quieter while others are heard |
+| Sound tools | Noise, hum, wind and sharp S taken away, compressor, limiter, equalizer, pitch, reverb, echo, chorus, distortion, music gets quieter while others are heard. Loudness in LUFS, cutting out silence, crossfade, repeat, two recordings put in step, sound saved as MP3, WAV or M4A |
 | Later | Share, AI text to video |
 
 ## Taken from the camera studio
@@ -51,6 +51,10 @@ Different: the camera studio joins its main clips without gaps. Here all layers 
 | `src/model/arrange.ts`, `src/engine/merge.ts` | Merged clips, layouts, anchor point, cuts at scene changes |
 | `src/model/steady.ts`, `src/engine/analyze.ts` | Movement between two pictures, the calm way of the camera. `analyze.ts` looks through a file once |
 | `src/editor/editTools.ts`, `editPanels.tsx` | These tools as jobs of the editor and as parts of the panels |
+| `src/engine/effects.ts`, `public/effects.js` | Every sound effect as a stage of the chain, and those that need their own code on the audio thread |
+| `src/engine/listen.ts`, `meter.ts` | Listens without playing (pauses, match, loudness, sound files), and the meters while playing |
+| `src/model/audio.ts`, `loudness.ts`, `match.ts` | Sound edits, LUFS (BS.1770), finding the same sound in two recordings |
+| `src/editor/audioPanels.tsx`, `audioTools.ts`, `VolumeLine.tsx`, `meters.tsx` | Sound properties, the work behind their buttons, the line on the clips, the Meters panel |
 | `src/model/captions.ts` | SRT, cutting a text, caption look |
 | `src/design/`, `DESIGN.md` | Design system: values, shared controls, rules |
 | `src/editor/useEditor.ts` | Connects the model, the engine and the screen |
@@ -82,6 +86,11 @@ Different: the camera studio joins its main clips without gaps. Here all layers 
 - **Scene changes** compare small pictures. A change counts when it is much larger than those around it, and when the picture does not come back, so a flash is no cut.
 - **Steady picture** keeps one correction for each picture of the file in `steady`, in times of the file, so cutting and speed do not matter. Each correction is drawn for the picture that is really shown, else it shakes more while playing. The picture is made up to 1.25 times as large to hide its edges. Bending from fast shaking (rolling shutter) stays.
 
+- **Sound effects** live in `Item.fx`, 0 to 100 each. A stage has nodes only while its effect is on. Echo and reverb come after the volume and go on after the clip (`tailOf`): playback keeps the clip open that long, and an export starts each part early enough to have the whole tail.
+- **Pitch** is made for the whole clip at once in an export. Else the wave would break between two parts.
+- **Fades** have the shape of a sine, so two of them over each other keep the same loudness.
+- **Match by sound** compares the loudness first and the samples of the loudest seconds after that. Without a clear winner it moves nothing.
+
 ## Steps
 
 1. Model, storage and import.
@@ -112,7 +121,7 @@ The switch in the middle of the top bar (or `Alt + 1` to `Alt + 5`) changes the 
 | Screen | Special panels |
 |---|---|
 | Edit | Library, preview, properties, timeline |
-| Audio | Mixer: volume, left/right, mute and solo for each layer, volume of everything, live meters |
+| Audio | Mixer: volume, left/right, mute and solo for each layer, volume of everything, live meters, loudness. Meters: frequencies, left against right. Volume line and fade grips on the clips |
 | Color | Color wheels for shadows, midtones and highlights, scopes (brightness, RGB, histogram, color circle), "Before", "Use on all" |
 | Effects | Effect library, animation, cutout and masks |
 | Export | Ready-made choices, size, frames, quality, save one picture or the captions |

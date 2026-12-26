@@ -8,6 +8,8 @@ import {
 } from './library';
 import { Inspector, RatioPicker, ScenePanel, tabsFor } from './panels';
 import { Preview } from './Preview';
+import { WholeSoundPanel } from './audioPanels';
+import { Meters } from './meters';
 import { ColorWheels, ExportPanel, Mixer, Scopes } from './screens';
 import { SettingsPage } from './SettingsPage';
 import { Timeline } from './Timeline';
@@ -18,14 +20,14 @@ type Entry = readonly [icon: string, name: string];
 /** What each screen offers while no clip is selected. */
 const TOOLS: Record<View, readonly Entry[]> = {
   edit: [['film', 'Media'], ['text', 'Text'], ['captions', 'Captions'], ['shapes', 'Shapes'], ['templates', 'Templates'], ['ratio', 'Scene'], ['brand', 'Brand'], ['folder', 'Projects'], ['settings', 'Settings']],
-  audio: [['music', 'Sounds'], ['sliders', 'Mixer']],
+  audio: [['music', 'Sounds'], ['sliders', 'Mixer'], ['sound', 'Meters'], ['volume', 'Loudness']],
   color: [['wheels', 'Wheels'], ['sound', 'Scopes']],
   effects: [['sparkles', 'Effects'], ['film', 'Media'], ['shapes', 'Shapes']],
   export: [['export', 'Export']],
 };
 /** These stay useful with a selected clip, so they follow its own tools. */
-const ALSO: Partial<Record<View, readonly Entry[]>> = { audio: [['sliders', 'Mixer']], color: TOOLS.color, effects: [['sparkles', 'Effects']] };
-const WIDE = ['Mixer', 'Wheels', 'Scopes', 'Export'];
+const ALSO: Partial<Record<View, readonly Entry[]>> = { audio: [['sliders', 'Mixer'], ['sound', 'Meters']], color: TOOLS.color, effects: [['sparkles', 'Effects']] };
+const WIDE = ['Mixer', 'Meters', 'Wheels', 'Scopes', 'Export'];
 
 export function MobileEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
   const [sheet, setSheet] = useState<string | null>(null);
@@ -98,6 +100,8 @@ export function MobileEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
           </div>
           <div className={`sheet__body ${WIDE.includes(sheet!) ? 'sheet__body--panel' : ''}`}>
             {sheet === 'Mixer' && <Mixer ed={ed} />}
+            {sheet === 'Meters' && <Meters ed={ed} />}
+            {sheet === 'Loudness' && <WholeSoundPanel ed={ed} />}
             {sheet === 'Wheels' && <ColorWheels ed={ed} />}
             {sheet === 'Scopes' && <Scopes ed={ed} />}
             {sheet === 'Export' && <ExportPanel ed={ed} />}

@@ -316,6 +316,21 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .clip__key { position: absolute; z-index: 3; bottom: 4px; width: 9px; height: 9px; margin-left: -4.5px; padding: 0; border: 1px solid var(--shade-strong); background: var(--warn); rotate: 45deg; cursor: pointer; }
 .clip__key:hover { scale: 1.35; }
 
+/* The volume on the clips of the Audio screen. Its layers are higher, so the line can be held. */
+.tl.is-sound { --row: clamp(44px, 6vh, 56px); }
+.is-sound .clip__tag { left: 26px; max-width: calc(100% - 52px); }
+.is-sound .clip__link { right: 28px; }
+.volline { position: absolute; z-index: 1; top: 0; height: 100%; pointer-events: none; }
+.volline path { fill: none; vector-effect: non-scaling-stroke; }
+.volline .volline__fade { fill: var(--shade); }
+.volline .volline__line { stroke: var(--ink-light); stroke-width: 1.5; }
+.volline .volline__hit { stroke: transparent; stroke-width: 9; pointer-events: stroke; cursor: ns-resize; }
+.volline__point { position: absolute; z-index: 3; width: 10px; height: 10px; margin: -5px; border: 1px solid var(--shade-strong); border-radius: 50%; background: var(--ink-light); cursor: move; touch-action: none; }
+.volline__point:hover { scale: 1.3; }
+.volline__grip { position: absolute; z-index: 3; top: 3px; width: 12px; height: 12px; margin-left: -6px; border: 1px solid var(--shade-strong); border-radius: var(--radius-xs); background: var(--ink-light); opacity: 0; cursor: ew-resize; touch-action: none; }
+.clip:hover .volline__grip, .is-selected .volline__grip { opacity: 1; }
+.is-cutting .volline__hit, .is-cutting .volline__point, .is-cutting .volline__grip { pointer-events: none; }
+
 /* ---------- Screens: Audio, Color, Export ---------- */
 .screen { display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; }
 .screen__head { flex-shrink: 0; display: flex; align-items: center; gap: var(--space-8); min-height: 36px; margin-bottom: var(--space-10); padding: var(--space-4) 36px var(--space-4) var(--space-12); border-bottom: 1px solid var(--line); background: var(--panel-head); }
@@ -326,7 +341,16 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .mixer { flex: 1; min-height: 0; display: flex; gap: var(--space-6); padding: 0 var(--space-10) var(--space-10); overflow: auto; }
 .strip { flex: 0 0 92px; display: flex; flex-direction: column; align-items: center; gap: var(--space-6); min-height: 190px; padding: var(--space-8); border: 1px solid transparent; border-radius: var(--radius); background: var(--panel-head); }
 .strip--main { position: sticky; right: 0; margin-left: auto; border-color: var(--line-strong); }
+.strip--main { flex-basis: 196px; }
 .strip b { width: 100%; overflow: hidden; font-weight: 500; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+/* The loudness next to the volume of everything. */
+.strip__both { flex: 1; min-height: 0; display: flex; gap: var(--space-10); width: 100%; }
+.strip__one { flex: 0 0 64px; display: flex; flex-direction: column; align-items: center; gap: var(--space-6); }
+.loud { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-4); padding-left: var(--space-10); border-left: 1px solid var(--line); }
+.loud dl { display: grid; grid-template-columns: auto 1fr; gap: var(--space-2) var(--space-6); margin: 0 0 var(--space-4); color: var(--text-2); font-size: var(--type-small); }
+.loud dd { margin: 0; color: var(--text); font-family: var(--font-mono); text-align: right; }
+.loud__light { min-height: var(--control-s); margin-top: auto; padding: 0 var(--space-4); border: 0; border-radius: var(--radius-s); background: var(--inset); color: var(--text-3); font-size: var(--type-caption); white-space: nowrap; }
+.loud__light[aria-pressed='true'] { background: var(--bad-fill); color: var(--ink-light); font-weight: 600; }
 .strip__pan { display: flex; align-items: center; gap: var(--space-4); width: 100%; color: var(--text-2); font: var(--type-caption) var(--font-mono); }
 .strip__pan .range, .wheel__light .range { flex: 1; width: 0; }
 .strip__level { flex: 1; min-height: 60px; display: flex; gap: var(--space-10); }
@@ -353,6 +377,18 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .wheel__light { display: flex; align-items: center; gap: var(--space-8); width: 100%; color: var(--text-2); }
 .wheel__light output { width: 28px; text-align: right; font: var(--type-small) var(--font-mono); }
 
+.soundmeters { flex: 1; min-height: 0; display: flex; gap: var(--space-16); padding: 0 var(--space-12) var(--space-10); }
+.soundmeters figure { display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; min-height: 0; margin: 0; }
+.soundmeters__bars { flex: 1; }
+.soundmeters__sides { flex: 0 1 200px; }
+.soundmeters canvas { flex: 1; width: 100%; min-height: 0; border-radius: var(--radius); background: var(--stage); }
+.soundmeters__sides canvas { object-fit: contain; }
+.soundmeters__marks, .soundmeters__same { position: relative; flex-shrink: 0; height: 16px; color: var(--text-3); font: var(--type-caption) var(--font-mono); }
+.soundmeters__marks span { position: absolute; translate: -50%; }
+.soundmeters__same { display: flex; justify-content: space-between; align-items: end; }
+.soundmeters__same::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; border-radius: var(--radius-xs); background: var(--line-strong); }
+.soundmeters__same i { position: absolute; top: -2px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--ok); }
+.soundmeters__same.is-bad i { background: var(--bad); }
 .scopes { flex: 1; min-height: 0; padding: 0 var(--space-10) var(--space-10); }
 .scopes canvas { display: block; width: 100%; height: 100%; border-radius: var(--radius); background: var(--stage); }
 .exportpanel { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-12); padding: 0 var(--space-12) var(--space-16); overflow-y: auto; }
@@ -435,6 +471,8 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .sheet__head { display: flex; align-items: center; padding: var(--space-6) var(--space-8) 0 var(--space-16); font-size: var(--type-title); }
 .sheet__body { flex: 1; min-height: 0; padding-bottom: env(safe-area-inset-bottom); overflow-y: auto; }
 .sheet__body--panel { display: flex; flex-direction: column; }
+.sheet .soundmeters__sides { flex-basis: 34%; }
+.sheet .soundmeters__marks span:nth-child(even) { display: none; }
 /* The sheet has the title already. */
 .sheet .panel-head:not(:has(button)) { display: none; }
 .sheet .panel-head h2, .sheet .screen__head h2 { visibility: hidden; }

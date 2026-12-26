@@ -1,6 +1,8 @@
 // How a clip sounds. Playback and export both use this, so they sound the same.
 import { PEAKS_PER_SECOND, type MediaMeta } from '../model/media';
+import { fadeShape } from '../model/audio';
 import { endOf, lengthOf, sourceAt, trackLevel, valueAt, type Item, type Project } from '../model/project';
+import { isLoaded, isReady, loadEffects, STAGES, type Stage, type StageKind } from './effects';
 
 type MediaOf = (id?: string) => MediaMeta | undefined;
 
@@ -32,21 +34,10 @@ export function loudness(p: Project, item: Item, time: number, mediaOf: MediaOf)
   const into = time - item.at;
   const left = lengthOf(item) - into;
   let v = valueAt(item, 'volume', time) * layer;
-  if (item.fadeIn > 0) v *= Math.min(1, Math.max(0, into / item.fadeIn));
-  if (item.fadeOut > 0) v *= Math.min(1, Math.max(0, left / item.fadeOut));
+  if (item.fadeIn > 0) v *= fadeShape(into / item.fadeIn);
+  if (item.fadeOut > 0) v *= fadeShape(left / item.fadeOut);
   if (item.duck && v) v *= 1 - (item.duck / 100) * talk(p, item, time, mediaOf);
   return v;
-}
-
-const loaded = new WeakMap<BaseAudioContext, Promise<void>>();
-const ready = new WeakSet<BaseAudioContext>();
-export function loadDenoise(ctx: BaseAudioContext): Promise<void> {
-  let p = loaded.get(ctx);
-  if (!p) {
-    p = ctx.audioWorklet.addModule(new URL('denoise.js', document.baseURI).href).then(() => { ready.add(ctx); });
-    loaded.set(ctx, p);
-  }
-  return p;
 }
 
 /** Moves the sound of a layer to the left or right. */
@@ -55,61 +46,66 @@ export function panner(ctx: BaseAudioContext, pan = 0): StereoPannerNode {
   return new StereoPannerNode(ctx, { pan, channelCount: 2, channelCountMode: 'explicit' });
 }
 
-/** Noise reduction, equalizer and volume of one clip, one behind the other. */
+/** Everything that changes the sound of one clip, one behind the other. Only what is switched on is there. */
 export class Chain {
   readonly input: GainNode;
   readonly gain: GainNode;
-  private bands: BiquadFilterNode[];
-  private clean: AudioWorkletNode | null = null;
+  private stages = new Map<StageKind, Stage>();
+  private order = ''; // the stages that are connected now
   private ctx: BaseAudioContext;
+  private out: AudioNode;
+  private since: number;
 
-  constructor(ctx: BaseAudioContext, out: AudioNode) {
+  /** `since`: the time of the project when the sound starts, for effects that move. */
+  constructor(ctx: BaseAudioContext, out: AudioNode, since = 0) {
     this.ctx = ctx;
+    this.out = out;
+    this.since = since;
     this.input = ctx.createGain();
     this.gain = ctx.createGain();
-    this.bands = ([['lowshelf', 160], ['peaking', 1200], ['highshelf', 5000]] as const).map(([type, hz]) => {
-      const band = ctx.createBiquadFilter();
-      band.type = type;
-      band.frequency.value = hz;
-      band.Q.value = 0.8;
-      return band;
-    });
-    this.input.connect(this.bands[0]).connect(this.bands[1]).connect(this.bands[2]).connect(this.gain).connect(out);
+    this.input.connect(this.gain).connect(out);
   }
 
   /** Sends the sound to another layer. */
   to(out: AudioNode) {
-    this.gain.disconnect();
-    this.gain.connect(out);
+    this.out = out;
+    this.connect();
   }
 
   set(item: Item) {
-    const { low = 0, mid = 0, high = 0 } = item.eq ?? {};
-    [low, mid, high].forEach((db, i) => { if (this.bands[i].gain.value !== db) this.bands[i].gain.value = db; });
-    const want = item.denoise ?? 0;
-    if (want && !ready.has(this.ctx)) loadDenoise(this.ctx).catch(() => {});
-    if (want && !this.clean && ready.has(this.ctx)) {
-      this.clean = new AudioWorkletNode(this.ctx, 'denoise');
-      this.input.disconnect();
-      this.input.connect(this.clean).connect(this.bands[0]);
-    } else if (!want && this.clean) {
-      this.input.disconnect();
-      this.dropClean();
-      this.input.connect(this.bands[0]);
+    const wanted = STAGES.filter((s) => s.on(item));
+    if (wanted.some((s) => s.file) && !isLoaded(this.ctx, item)) loadEffects(this.ctx, [item]).catch(() => {});
+    const now = wanted.filter((s) => !s.file || isReady(this.ctx, s.file));
+    const order = now.map((s) => s.kind).join();
+    if (order !== this.order) {
+      this.order = order;
+      for (const [kind, stage] of this.stages) if (!now.some((s) => s.kind === kind)) { stage.close(); this.stages.delete(kind); }
+      for (const s of now) if (!this.stages.has(s.kind)) this.stages.set(s.kind, s.make(this.ctx, this.since));
+      this.connect();
     }
-    const amount = this.clean?.parameters.get('amount');
-    if (amount && amount.value !== want / 100) amount.value = want / 100;
+    for (const stage of this.stages.values()) stage.set(item);
   }
 
-  private dropClean() {
-    this.clean?.disconnect();
-    this.clean?.port.postMessage('stop'); // else it would run until the app is closed
-    this.clean = null;
+  /** The volume comes before echo and reverb, so they go on after the end of the clip. */
+  private connect() {
+    this.input.disconnect();
+    this.gain.disconnect();
+    for (const stage of this.stages.values()) stage.out.disconnect();
+    let last: AudioNode = this.input;
+    for (const late of [false, true]) {
+      for (const s of STAGES) {
+        const stage = !!s.late === late && this.stages.get(s.kind);
+        if (stage) { last.connect(stage.in); last = stage.out; }
+      }
+      if (!late) { last.connect(this.gain); last = this.gain; }
+    }
+    last.connect(this.out);
   }
 
   close() {
     this.input.disconnect();
-    this.dropClean();
     this.gain.disconnect();
+    for (const stage of this.stages.values()) stage.close();
+    this.stages.clear();
   }
 }

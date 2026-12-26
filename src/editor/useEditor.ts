@@ -773,7 +773,7 @@ export function useEditor() {
     engine, project, media: media.current, library, loaded, total: P.totalLength(project),
     selected, setSelected, selection, select, toggleSelected, item, change, edit, editAll,
     view, setView, exporting, setExporting, adjusting, setAdjusting, saveAs, cleanStorage, working, freeze, reverse, replace, snapshot, captionText, hearCaptions, captionLook, lookCaptions, saveCaptions, toggleKey,
-    settle, undo, redo,
+    settle, undo, redo, setWorking,
     canUndo: history.current.past.length > 0, canRedo: history.current.future.length > 0,
     toast, setToast, say, saved, save, busy,
     settings, setSettings, zoom, setZoom, tool, setTool, loop, setLoop, picking, setPicking, pickColor, drawing, setDrawing, drawn, follow,

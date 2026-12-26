@@ -12,6 +12,7 @@ import { Preview } from './Preview';
 import { SettingsPage } from './SettingsPage';
 import { MAX_ZOOM, MIN_ZOOM, Timeline } from './Timeline';
 import { ColorWheels, ExportPanel, Mixer, Scopes } from './screens';
+import { Meters } from './meters';
 import { Button, IconButton, MenuItem, Pop, Range, Tabs } from './ui';
 import { tc, usePlaying, useTime, VIEWS, type Editor, type Tab, type View } from './useEditor';
 
@@ -242,11 +243,12 @@ function TimelinePanel() {
 }
 
 const MixerPanel = () => <Mixer ed={useShared().ed} />;
+const MetersPanel = () => <Meters ed={useShared().ed} />;
 const WheelsPanel = () => <ColorWheels ed={useShared().ed} />;
 const ScopesPanel = () => <Scopes ed={useShared().ed} />;
 const ExportScreen = () => <ExportPanel ed={useShared().ed} />;
 
-const PANELS = { library: LibraryPanel, preview: PreviewPanel, inspector: InspectorPanel, timeline: TimelinePanel, page: PagePanel, mixer: MixerPanel, wheels: WheelsPanel, scopes: ScopesPanel, export: ExportScreen };
+const PANELS = { library: LibraryPanel, preview: PreviewPanel, inspector: InspectorPanel, timeline: TimelinePanel, page: PagePanel, mixer: MixerPanel, meters: MetersPanel, wheels: WheelsPanel, scopes: ScopesPanel, export: ExportScreen };
 
 /** Changes the whole work area for one kind of work. */
 function ViewSwitch({ ed }: { ed: Editor }) {

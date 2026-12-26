@@ -56,20 +56,27 @@ test('phone: every screen and every tool opens and fits', async () => {
     await app.view(name);
     assert.equal(await app.ed((e) => e.selected), id, `${name} keeps the selection`);
     await app.shot(`phone-${name.toLowerCase()}-clip`);
-    const tools = await app.page.locator('.mb__tool span').allTextContents();
-    for (const tool of tools.filter((t) => !['Done', 'Split', 'Duplicate', 'Take sound', 'Delete'].includes(t))) {
+    const seen = ['Done', 'Split', 'Duplicate', 'Take sound', 'Delete', 'Settings'];
+    // First the tools of the clip, then those that are there without one.
+    for (const own of [true, false]) {
+      if (!own) await app.ed((e) => e.setSelected(null));
+      await app.page.waitForFunction((v) => !!window.editor.selected === v, own);
+      const tools = await app.page.locator('.mb__tool span').allTextContents();
+      for (const tool of tools.filter((t) => !seen.includes(t))) {
+        seen.push(tool);
+        const sheet = app.page.locator('.sheet');
+        if (await sheet.count()) await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+        await app.page.locator('.mb__tool', { hasText: new RegExp(`^${tool}$`) }).click();
+        await sheet.waitFor();
+        assert.ok((await sheet.locator('.sheet__body').innerHTML()).length > 50, `${name} / ${tool} is empty`);
+        const wide = await sheet.locator('.sheet__body').evaluate((b) => b.scrollWidth - b.clientWidth);
+        assert.ok(wide <= 0, `${name} / ${tool} is ${wide} pixels too wide`);
+        await app.page.waitForTimeout(250); // the sheet slides in
+        await app.shot(`phone-${name}-${tool}`.toLowerCase().replaceAll(' ', '-'));
+      }
       const sheet = app.page.locator('.sheet');
       if (await sheet.count()) await sheet.getByRole('button', { name: 'Close', exact: true }).click();
-      await app.page.locator('.mb__tool', { hasText: new RegExp(`^${tool}$`) }).click();
-      await sheet.waitFor();
-      assert.ok((await sheet.locator('.sheet__body').innerHTML()).length > 50, `${name} / ${tool} is empty`);
-      const wide = await sheet.locator('.sheet__body').evaluate((b) => b.scrollWidth - b.clientWidth);
-      assert.ok(wide <= 0, `${name} / ${tool} is ${wide} pixels too wide`);
-      await app.page.waitForTimeout(250); // the sheet slides in
-      await app.shot(`phone-${name}-${tool}`.toLowerCase().replaceAll(' ', '-'));
     }
-    const sheet = app.page.locator('.sheet');
-    if (await sheet.count()) await sheet.getByRole('button', { name: 'Close', exact: true }).click();
   }
   await app.healthy();
 });

@@ -1,17 +1,19 @@
 // Makes one MP4 file of a project. It draws with the same code as the preview, but frame by frame and not in real time.
 import { AudioBufferSource, CanvasSource, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, Mp4OutputFormat, Output, StreamTarget } from 'mediabunny';
+import { tailOf } from '../model/audio';
 import type { Media } from '../model/media';
 import { endOf, lengthOf, sceneSize, sourceAt, totalLength, trackLevel, type Item, type Project } from '../model/project';
 import type { SaveFile } from '../platform';
 import { drawScene, itemsAt, type Source } from './draw';
 import { openPicture, openSound, type PictureReader, type SoundReader } from './files';
-import { Chain, loadDenoise, loudness, panner } from './sound';
+import { loadEffects } from './effects';
+import { Chain, loudness, panner } from './sound';
 import { stretch } from './stretch';
 import { prepare } from './vision';
 
 export interface ExportOptions { short: number; fps: number; quality: 'small' | 'good' | 'best' }
-const RATE = 48000;
-const PIECE = 10; // seconds of sound made at once
+export const RATE = 48000;
+export const PIECE = 10; // seconds of sound made at once
 const RUN_UP = 1.5; // seconds made before a piece and thrown away, so filters and noise reduction are settled
 const SOUND_BITS = 192000;
 const HELD = 6; // seconds a clip stays open after its end, because a transition may still show it
@@ -126,9 +128,10 @@ export class Pictures {
 /** All sounds of the project, mixed piece by piece. */
 export class Mixer {
   private readers = new Map<string, SoundReader>();
-  private slow = new Map<string, AudioBuffer | null>(); // clips with another speed, by item
+  private slow = new Map<string, AudioBuffer | null>(); // clips with another speed or pitch, by item
   private items: Item[];
-  constructor(private p: Project, private mediaOf: (id?: string) => Media | undefined) {
+  /** `end`: where the file ends. An echo that is still heard there fades out quickly. */
+  constructor(private p: Project, private mediaOf: (id?: string) => Media | undefined, private end = totalLength(p)) {
     this.items = p.items.filter((i) => (i.type === 'audio' || i.type === 'video') && (i.volume > 0 || i.auto?.volume) && trackLevel(p, i.track) > 0);
   }
 
@@ -144,17 +147,18 @@ export class Mixer {
   }
 
   async piece(from: number, to: number): Promise<AudioBuffer> {
-    const base = Math.max(0, from - RUN_UP);
+    // The echo and reverb of sound before this piece are still heard in it, so that sound is made again.
+    const base = Math.max(0, from - Math.max(RUN_UP, ...this.items.filter((i) => i.at < from && endOf(i) + tailOf(i) > from).map(tailOf)));
     const ctx = new OfflineAudioContext(2, Math.ceil((to - base) * RATE), RATE);
     const now = this.items.filter((i) => i.at < to && endOf(i) > base);
-    if (now.some((i) => i.denoise)) await loadDenoise(ctx);
+    await loadEffects(ctx, now);
     for (const id of this.slow.keys()) if (!now.some((i) => i.id === id)) this.slow.delete(id);
     for (const item of now) {
       const a = Math.max(base, item.at);
       const b = Math.min(to, endOf(item));
       const source = ctx.createBufferSource();
       let offset: number;
-      if (item.speed === 1 && !item.ramp) {
+      if (item.speed === 1 && !item.ramp && !item.pitch) {
         const start = item.start + a - item.at;
         const got = await this.readers.get(item.media!)!.range(start, start + b - a + 0.05);
         if (!got) continue;
@@ -168,8 +172,8 @@ export class Mixer {
       }
       const side = panner(ctx, this.p.tracks.find((t) => t.id === item.track)?.pan);
       side.connect(ctx.destination);
-      const chain = new Chain(ctx, side);
-      chain.set(item);
+      const chain = new Chain(ctx, side, base);
+      chain.set({ ...item, pitch: undefined }); // that is already done
       const steps = Math.max(2, Math.ceil((b - a) * 50) + 1);
       const curve = Float32Array.from({ length: steps }, (_, i) => loudness(this.p, item, a + ((b - a) * i) / (steps - 1), this.mediaOf));
       chain.gain.gain.setValueCurveAtTime(curve, a - base, b - a);
@@ -180,10 +184,18 @@ export class Mixer {
     const skip = Math.round((from - base) * RATE);
     const out = new AudioBuffer({ length: Math.max(1, Math.round(to * RATE) - Math.round(from * RATE)), numberOfChannels: 2, sampleRate: RATE });
     for (const c of [0, 1]) out.copyToChannel(mixed.getChannelData(c).subarray(skip, skip + out.length), c);
+    if (now.some((i) => tailOf(i) && endOf(i) + tailOf(i) > this.end)) {
+      const last = Math.round((this.end - from) * RATE); // the first sample behind the end
+      const soft = 0.05 * RATE;
+      for (const c of [0, 1]) {
+        const data = out.getChannelData(c);
+        for (let i = Math.max(0, last - soft); i < data.length; i++) data[i] *= Math.max(0, (last - i) / soft);
+      }
+    }
     return out;
   }
 
-  /** The whole clip at its own speed, with the pitch as it was. */
+  /** The whole clip at its own speed and pitch. */
   private async changed(item: Item): Promise<AudioBuffer | null> {
     const got = await this.readers.get(item.media!)!.range(item.start, item.end);
     if (!got) return null;
@@ -194,7 +206,17 @@ export class Mixer {
     if (!done[0]?.length) return null;
     const out = new AudioBuffer({ length: done[0].length, numberOfChannels: done.length, sampleRate: buffer.sampleRate });
     done.forEach((data, c) => out.copyToChannel(data as Float32Array<ArrayBuffer>, c));
-    return out;
+    if (!item.pitch) return out;
+    // The pitch is made for the whole clip at once. Between two pieces the wave would not fit.
+    const ctx = new OfflineAudioContext(out.numberOfChannels, out.length, out.sampleRate);
+    const plain: Item = { ...item, denoise: undefined, fx: undefined, eq: undefined };
+    await loadEffects(ctx, [plain]);
+    const chain = new Chain(ctx, ctx.destination);
+    chain.set(plain);
+    const source = new AudioBufferSourceNode(ctx, { buffer: out });
+    source.connect(chain.input);
+    source.start();
+    return ctx.startRendering();
   }
 
   close() { for (const r of this.readers.values()) r.close(); }

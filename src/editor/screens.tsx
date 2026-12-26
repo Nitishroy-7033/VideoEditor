@@ -4,6 +4,7 @@ import { wheelColor } from '../engine/chroma';
 import { NO_WHEEL, NO_WHEELS, updateTrack, type Track, type Wheel, type Wheels } from '../model/project';
 import { ExportForm } from './ExportDialog';
 import { token } from './look';
+import { LoudnessNumbers } from './meters';
 import { Button, IconButton, Range, Select } from './ui';
 import type { Editor } from './useEditor';
 
@@ -59,7 +60,10 @@ export function Mixer({ ed }: { ed: Editor }) {
         ))}
         <div className="strip strip--main" role="group" aria-label="Everything">
           <b>Everything</b>
-          <Level name="Everything" value={project.volume ?? 1} onChange={(volume) => ed.change((p) => ({ ...p, volume }), 'mix:volume')} />
+          <div className="strip__both">
+            <div className="strip__one"><Level name="Everything" value={project.volume ?? 1} onChange={(volume) => ed.change((p) => ({ ...p, volume }), 'mix:volume')} /></div>
+            <LoudnessNumbers ed={ed} />
+          </div>
         </div>
       </div>
     </div>

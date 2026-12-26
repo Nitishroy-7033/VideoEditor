@@ -1,0 +1,144 @@
+// The work behind the buttons of the sound panels: everything that has to listen to the sound first, or writes a file.
+import type { SoundKind, SoundQuality } from '../engine/listen';
+import { crossfade, cutOut, isSound, LOUDEST, louder, mostVolume, onlyClip, repeatItem, shiftItem } from '../model/audio';
+import { clamp, isLocked, itemById, withLinks, type Item, type Project } from '../model/project';
+import { getPlatform, type SaveFile } from '../platform';
+import type { Editor } from './useEditor';
+
+const listen = () => import('../engine/listen');
+export const minus = (v: number, digits = 1) => v.toFixed(digits).replace('-', '−');
+
+/** Runs a job that takes a moment, and shows how far it is. Undefined when it did not work. */
+async function slowly<T>(ed: Editor, text: string, work: (told: (done: number) => void) => Promise<T>): Promise<T | undefined> {
+  if (ed.working) { ed.say('Wait until the other clip is ready'); return; }
+  ed.engine.pause();
+  ed.setWorking({ text, done: 0 });
+  try {
+    return await work((done) => ed.setWorking({ text, done }));
+  } catch (e) {
+    ed.say(e instanceof Error && e.message ? e.message : 'Something went wrong');
+  } finally {
+    ed.setWorking(null);
+  }
+}
+
+/** While something was measured, the clips may have been changed. */
+const same = (p: Project, was: Project, ids: string[]) => p.id === was.id && ids.every((id) => itemById(p, id) === itemById(was, id));
+const CHANGED = 'The clip was changed in the meantime. Try again.';
+
+/* ---------- Loudness ---------- */
+
+export async function setLoudness(ed: Editor, ids: string[] | null, target: number) {
+  const was = ed.project;
+  const own = (ids ?? []).filter((id) => { const i = itemById(was, id); return i && isSound(i) && !isLocked(was, i); });
+  if (ids && !own.length) return ed.say('This layer is locked');
+  // The whole project is measured as it is, a clip without all others.
+  const parts = ids ? own.map((id) => ({ id, project: onlyClip(was, id)!, most: mostVolume(itemById(was, id)!) })) : [{ id: '', project: { ...was, volume: was.volume || 1 }, most: was.volume || 1 }];
+  const found = await slowly(ed, ids ? 'Listening to the clip' : 'Listening to the whole project', async (told) => {
+    const { measureMix } = await listen();
+    const out = [];
+    for (const [i, part] of parts.entries()) {
+      const heard = await measureMix(part.project, ed.media, (d) => told((i + d) / parts.length));
+      if (heard) out.push({ ...part, ...heard, factor: 10 ** ((target - heard.lufs) / 20) });
+    }
+    return out;
+  });
+  if (!found) return;
+  if (!found.length) return ed.say('There is no sound to measure');
+  let fits = true;
+  ed.change((p) => {
+    if (!same(p, was, own) || (!ids && p !== was)) { fits = false; return p; }
+    if (!ids) return { ...p, volume: clamp((p.volume || 1) * found[0].factor, 0, LOUDEST) };
+    return { ...p, items: p.items.map((i) => { const f = found.find((x) => x.id === i.id); return f ? louder(i, f.factor) : i; }) };
+  });
+  if (!fits) return ed.say(CHANGED);
+  const quiet = found.find((f) => f.most * f.factor > LOUDEST + 1e-3);
+  if (quiet) return ed.say(`This is too quiet for ${minus(target, 0)}. It is at 200% now, that makes ${minus(quiet.lufs + 20 * Math.log10(LOUDEST / quiet.most))} LUFS.${ids ? ' The limiter makes it louder.' : ''}`);
+  if (found.some((f) => f.peak * f.factor > 1)) return ed.say(`Set to ${minus(target, 0)} LUFS, but the loudest moments are cut off now.${ids ? ' Turn up the limiter, then set it again.' : ''}`);
+  ed.say(`Set to ${minus(target, 0)} LUFS`, true);
+}
+
+/* ---------- Two clips ---------- */
+
+/** The clip that stays, and the one that moves: the sound next to a video, else the one that was selected last. */
+export function pairOf(ed: Editor): [Item, Item] | null {
+  const items = ed.selection.map((id) => itemById(ed.project, id)).filter((i): i is Item => !!i && isSound(i));
+  if (items.length !== 2 || ed.selection.length !== 2) return null;
+  return items[0].type === 'audio' && items[1].type === 'video' ? [items[1], items[0]] : [items[0], items[1]];
+}
+
+export async function matchBySound(ed: Editor) {
+  const pair = pairOf(ed);
+  if (!pair) return ed.say('Select two clips with sound first');
+  const was = ed.project;
+  const [first, second] = pair;
+  const files = pair.map((i) => ed.media.find((m) => m.id === i.media && m.url));
+  if (!files[0] || !files[1]) return ed.say('A file of these clips is missing');
+  if (withLinks(was, [second.id]).some((id) => isLocked(was, itemById(was, id)!))) return ed.say('This layer is locked');
+  if (withLinks(was, [first.id]).includes(second.id)) return ed.say('These clips are linked. Unlink them first.');
+  if (first.speed !== second.speed || first.ramp || second.ramp) return ed.say('Both clips need the same speed for this');
+  const by = await slowly(ed, 'Comparing the sound of both clips', async (told) => (await listen()).matchClips(first, files[0]!, second, files[1]!, told));
+  if (by === undefined) return;
+  if (by === null) return ed.say('No match was found. The two clips do not seem to have the same sound.');
+  let fits = true;
+  ed.change((p) => { fits = same(p, was, [first.id, second.id]); return fits && Math.abs(by) > 5e-4 ? shiftItem(p, second.id, by) : p; });
+  if (!fits) return ed.say(CHANGED);
+  ed.say(Math.abs(by) < 5e-4 ? 'The clips are in step already' : `In step now: "${second.name}" moved by ${minus(by, 2)} s`, true);
+}
+
+export function makeCrossfade(ed: Editor) {
+  const [a, b] = ed.selection;
+  const done = crossfade(ed.project, a, b);
+  if (typeof done === 'string') return ed.say(done);
+  ed.change(() => done.project);
+  ed.say(`Crossfade of ${minus(done.seconds)} s${done.moved > 0.01 ? `. The second clip moved ${minus(done.moved)} s to the left` : ''}`, true);
+}
+
+export function repeatSound(ed: Editor, id: string, times: number | 'end') {
+  const next = repeatItem(ed.project, id, times);
+  if (!next) return ed.say(times === 'end' ? 'Nothing goes on after this sound, so there is no place to fill' : 'This layer is locked');
+  ed.change(() => next);
+}
+
+export function cutPauses(ed: Editor, item: Item, cuts: [number, number][]) {
+  if (withLinks(ed.project, [item.id]).some((id) => isLocked(ed.project, itemById(ed.project, id)!))) return ed.say('A linked clip is on a locked layer');
+  ed.change((p) => cutOut(p, item.id, cuts));
+  ed.say(`${cuts.length} pause${cuts.length > 1 ? 's' : ''} cut out`, true);
+}
+
+/* ---------- Files ---------- */
+
+const plainName = (name: string) => name.replace(/\.\w{2,4}$/, '');
+
+/** One file for each clip, or one of the whole project. All places are asked for first, so nobody has to wait for the next question. */
+export async function saveSound(ed: Editor, ids: string[] | null, kind: SoundKind, quality: SoundQuality) {
+  const jobs = (ids ? ids.map((id) => ({ name: plainName(itemById(ed.project, id)?.name ?? ''), project: onlyClip(ed.project, id) })) : [{ name: ed.project.name, project: ed.project }])
+    .filter((j): j is { name: string; project: Project } => !!j.project);
+  if (!jobs.length) return ed.say('Select a clip with sound first');
+  const { typeOf, writeSound } = await listen();
+  const files: { name: string; project: Project; file: SaveFile }[] = [];
+  const used = new Map<string, number>();
+  const places: string[] = [];
+  await slowly(ed, 'Saving the sound', async (told) => {
+    try {
+      for (const job of jobs) {
+        const n = (used.get(job.name) ?? 0) + 1;
+        used.set(job.name, n);
+        const file = await getPlatform().save(`${job.name}${n > 1 ? ` ${n}` : ''}.${kind}`, typeOf(kind));
+        if (file) files.push({ ...job, file });
+      }
+      const count = files.length;
+      while (files.length) {
+        const { project, file } = files[0];
+        await writeSound(project, ed.media, kind, quality, file, (d) => told((places.length + d) / count), !!ids);
+        places.push(await file.done());
+        files.shift();
+      }
+    } catch (e) {
+      throw new Error(`The sound was not saved: ${e instanceof Error && e.message ? e.message : 'something went wrong'}`);
+    } finally {
+      for (const { file } of files) await file.cancel().catch(() => {});
+    }
+  });
+  if (places.length) ed.say(places.length > 1 && !files.length ? `${places.length} sounds saved` : `Saved: ${places[0]}`, true);
+}

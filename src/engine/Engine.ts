@@ -1,7 +1,9 @@
 // Plays a project: one clock, one media element for each clip that is near the playhead, sound mixed with Web Audio.
+import { tailOf } from '../model/audio';
 import type { Media } from '../model/media';
 import { endOf, type Item, NO_ADJUST, type Project, sceneSize, sourceAt, speedAt, totalLength } from '../model/project';
 import { drawScene, itemsAt } from './draw';
+import { MixMeter } from './meter';
 import { loadPeople, needsPeople } from './vision';
 import { Chain, loudness, panner } from './sound';
 
@@ -41,6 +43,8 @@ export class Engine {
   private master: GainNode | null = null;
   private mix: AnalyserNode | null = null; // everything, before the listening volume
   private buses = new Map<string, Bus>();
+  /** Loudness, highest point and the wave of everything, for the meters. */
+  readonly meter = new MixMeter();
   /** Goes up with every drawn picture, so the scopes know when to look again. */
   drawn = 0;
   /** This clip is shown with its real colors, to pick one of them. */
@@ -105,6 +109,7 @@ export class Engine {
     this.rate = 1;
     if (this.time >= total - 0.05) this.time = 0;
     this.openAudio();
+    this.meter.restart();
     this.playing = true;
     this.last = performance.now();
     this.waited = 0;
@@ -154,6 +159,7 @@ export class Engine {
       this.master.connect(this.audio.destination);
       this.mix = new AnalyserNode(this.audio, { fftSize: 2048 });
       this.mix.connect(this.master);
+      this.meter.listen(this.audio, this.mix);
       for (const node of this.nodes.values()) this.connect(node);
     }
     void this.audio.resume();
@@ -324,7 +330,7 @@ export class Engine {
       if (item.type !== 'video' && item.type !== 'audio') continue;
       const end = endOf(item);
       const active = time >= item.at && time < end;
-      const near = time >= item.at - AHEAD && time < end + 0.5;
+      const near = time >= item.at - AHEAD && time < end + 0.5 + tailOf(item);
       if (!active && !near && !held.has(item.id)) {
         this.drop(item.id);
         continue;

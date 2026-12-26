@@ -60,7 +60,7 @@ ipcMain.handle('save-open', async (_e, name) => {
   const clean = String(name).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 150);
   const ext = path.extname(clean).slice(1);
   const res = await dialog.showSaveDialog(win, {
-    defaultPath: path.join(app.getPath(ext === 'mp4' ? 'videos' : 'pictures'), clean),
+    defaultPath: path.join(app.getPath(ext === 'mp4' ? 'videos' : ['mp3', 'wav', 'm4a'].includes(ext) ? 'music' : 'pictures'), clean),
     filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
   });
   if (res.canceled || !res.filePath) return null;
