@@ -147,14 +147,14 @@ export const typeOf = (kind: SoundKind) => KINDS[kind].type;
 /** The browser itself writes AAC on some devices only. MP3 comes with the app, WAV always works. */
 export const canWriteM4a = () => canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: RATE, bitrate: KINDS.m4a.bits!.good });
 
-/** Writes the sound of a project as a file, with the echo that is heard after its end. */
-export async function writeSound(p: Project, media: Media[], kind: SoundKind, quality: SoundQuality, file: SaveFile, onProgress: Told, tail = false) {
+/** Writes the sound of a project as a file. `tail`: with the echo that is heard after its end. False when it has no sound, then nothing is written. */
+export async function writeSound(p: Project, media: Media[], kind: SoundKind, quality: SoundQuality, file: SaveFile, onProgress: Told, tail = false): Promise<boolean> {
   const { codec, format, bits } = KINDS[kind];
   const total = totalLength(p);
   const end = tail ? Math.max(total, ...p.items.map((i) => total + tailOf(i))) : total;
   const mixer = new Mixer(p, mediaIn(media), end);
   try {
-    if (!(await mixer.open())) throw new Error('There is no sound in it');
+    if (!(await mixer.open())) return false;
     if (kind === 'mp3' && !(await canEncodeAudio('mp3'))) (await import('@mediabunny/mp3-encoder')).registerMp3Encoder();
     const output = new Output({ format: format(), target: new StreamTarget(new WritableStream({ write: ({ data, position }) => file.write(data, position) }), { chunked: true }) });
     try {
@@ -167,6 +167,7 @@ export async function writeSound(p: Project, media: Media[], kind: SoundKind, qu
         onProgress(to / end);
       }
       await output.finalize();
+      return true;
     } catch (e) {
       if (output.state !== 'finalized') await output.cancel().catch(() => {});
       throw e;

@@ -683,8 +683,11 @@ export function detachAudio(p: Project, id: string): [Project, string] | null {
   const sound = newItem({
     type: 'audio', name: `Sound of ${item.name}`, media: item.media, at: item.at, start: item.start, end: item.end, source: item.source,
     speed: item.speed, ramp: item.ramp, volume: item.volume || 1, fadeIn: item.fadeIn, fadeOut: item.fadeOut,
+    eq: item.eq, denoise: item.denoise, duck: item.duck, pitch: item.pitch, fx: item.fx, ...(item.auto?.volume && { auto: { volume: item.auto.volume } }),
   });
-  return [linkItems(placeItem(updateItem(p, id, { volume: 0 }), sound), [id, sound.id]), sound.id];
+  // The effects go with the sound. Keyframes of the volume would make the video heard again.
+  const silent = { volume: 0, eq: undefined, denoise: undefined, duck: undefined, pitch: undefined, fx: undefined, ...noAuto(item, 'volume') };
+  return [linkItems(placeItem(updateItem(p, id, silent), sound), [id, sound.id]), sound.id];
 }
 
 export function updateTrack(p: Project, id: string, change: Partial<Track>): Project {

@@ -6,9 +6,8 @@ export class MixMeter {
   private loudness = new Loudness();
   private spectrum: AnalyserNode | null = null;
   private sides: AnalyserNode[] = [];
-  /** The highest point since the start of the playback, and of the last tenth of a second. 1 is as loud as a file can be. */
+  /** The highest point since the start of the playback. 1 is as loud as a file can be. */
   peak = 0;
-  now = 0;
   /** Something was louder than that. It stays until somebody has seen it. */
   clipped = false;
 
@@ -30,7 +29,6 @@ export class MixMeter {
       const node = new AudioWorkletNode(ctx, 'loud', { numberOfOutputs: 0, channelCount: 2, processorOptions: { filters: kWeighting(ctx.sampleRate) } });
       node.port.onmessage = ({ data }: MessageEvent<{ power: number; peak: number }>) => {
         this.loudness.add(data.power);
-        this.now = data.peak;
         this.peak = Math.max(this.peak, data.peak);
         if (data.peak > 1) this.clipped = true;
       };

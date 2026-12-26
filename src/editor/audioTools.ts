@@ -30,8 +30,11 @@ const CHANGED = 'The clip was changed in the meantime. Try again.';
 
 export async function setLoudness(ed: Editor, ids: string[] | null, target: number) {
   const was = ed.project;
-  const own = (ids ?? []).filter((id) => { const i = itemById(was, id); return i && isSound(i) && !isLocked(was, i); });
-  if (ids && !own.length) return ed.say('This layer is locked');
+  const free = (ids ?? []).filter((id) => { const i = itemById(was, id); return i && isSound(i) && !isLocked(was, i); });
+  if (ids && !free.length) return ed.say('This layer is locked');
+  // Of several clips a muted one stays muted, like a video whose sound has its own layer.
+  const loud = free.filter((id) => mostVolume(itemById(was, id)!, 0) > 0);
+  const own = loud.length ? loud : free;
   // The whole project is measured as it is, a clip without all others.
   const parts = ids ? own.map((id) => ({ id, project: onlyClip(was, id)!, most: mostVolume(itemById(was, id)!) })) : [{ id: '', project: { ...was, volume: was.volume || 1 }, most: was.volume || 1 }];
   const found = await slowly(ed, ids ? 'Listening to the clip' : 'Listening to the whole project', async (told) => {
@@ -80,9 +83,16 @@ export async function matchBySound(ed: Editor) {
   const by = await slowly(ed, 'Comparing the sound of both clips', async (told) => (await listen()).matchClips(first, files[0]!, second, files[1]!, told));
   if (by === undefined) return;
   if (by === null) return ed.say('No match was found. The two clips do not seem to have the same sound.');
-  let fits = true;
-  ed.change((p) => { fits = same(p, was, [first.id, second.id]); return fits && Math.abs(by) > 5e-4 ? shiftItem(p, second.id, by) : p; });
+  let [fits, place] = [true, true];
+  ed.change((p) => {
+    fits = same(p, was, [first.id, second.id]);
+    if (!fits || Math.abs(by) < 5e-4) return p;
+    const next = shiftItem(p, second.id, by);
+    place = !!next;
+    return next ?? p;
+  });
   if (!fits) return ed.say(CHANGED);
+  if (!place) return ed.say(`"${second.name}" would end before the start of the timeline. Move the other clip to the right first.`);
   ed.say(Math.abs(by) < 5e-4 ? 'The clips are in step already' : `In step now: "${second.name}" moved by ${minus(by, 2)} s`, true);
 }
 
@@ -119,6 +129,7 @@ export async function saveSound(ed: Editor, ids: string[] | null, kind: SoundKin
   const files: { name: string; project: Project; file: SaveFile }[] = [];
   const used = new Map<string, number>();
   const places: string[] = [];
+  let silent = 0;
   await slowly(ed, 'Saving the sound', async (told) => {
     try {
       for (const job of jobs) {
@@ -130,8 +141,8 @@ export async function saveSound(ed: Editor, ids: string[] | null, kind: SoundKin
       const count = files.length;
       while (files.length) {
         const { project, file } = files[0];
-        await writeSound(project, ed.media, kind, quality, file, (d) => told((places.length + d) / count), !!ids);
-        places.push(await file.done());
+        if (await writeSound(project, ed.media, kind, quality, file, (d) => told((count - files.length + d) / count), !!ids)) places.push(await file.done());
+        else { silent++; await file.cancel(); }
         files.shift();
       }
     } catch (e) {
@@ -140,5 +151,8 @@ export async function saveSound(ed: Editor, ids: string[] | null, kind: SoundKin
       for (const { file } of files) await file.cancel().catch(() => {});
     }
   });
-  if (places.length) ed.say(places.length > 1 && !files.length ? `${places.length} sounds saved` : `Saved: ${places[0]}`, true);
+  if (files.length) return; // it was not finished, and that was told already
+  const without = silent > 1 ? `${silent} clips have no sound` : `${jobs.length > 1 ? 'One clip' : ids ? 'This clip' : 'This project'} has no sound`;
+  if (places.length) ed.say(`${places.length > 1 ? `${places.length} sounds saved` : `Saved: ${places[0]}`}${silent ? `. ${without}` : ''}`, true);
+  else if (silent) ed.say(without);
 }

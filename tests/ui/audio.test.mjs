@@ -104,6 +104,15 @@ test('the sound of a clip can be saved as MP3, WAV and M4A', async () => {
     near(hertz(samples(path), 1, 5), 440, 1, kind);
   }
   await app.shot('audio-save');
+  // The sound on its own layer: the video stays silent when both are set to a loudness, and the same sound is saved once.
+  await app.ed((e) => e.detach());
+  await app.ed((e) => e.select(e.project.items.map((i) => i.id)));
+  await app.page.getByRole('button', { name: 'Set', exact: true }).click();
+  await app.page.waitForFunction(() => !window.editor.working && window.editor.project.items.some((i) => i.type === 'audio' && i.volume !== 1), null, { timeout: 60000 });
+  assert.equal(await app.ed((e) => e.project.items.find((i) => i.type === 'video').volume), 0);
+  await section(app, 'Save sound');
+  await app.page.getByRole('button', { name: 'Save sound', exact: true }).waitFor();
+  await app.ed((e) => { e.undo(); e.undo(); });
   // Two clips give two files, nothing selected gives the whole project.
   await app.load(['pauses.wav'], false);
   await app.ed((e) => e.addMedia(e.library.find((m) => m.name === 'pauses.wav').id, 7));
@@ -366,6 +375,10 @@ test('echo, reverb and chorus: tails go on after the clip and across the pieces 
   const tail = [9.96, 10.2, 10.6, 11.2].map((t) => heard(room, t, t + 0.05));
   assert.ok(tail[0] > -50 && tail.every((v, i) => !i || v < tail[i - 1] - 1), `falls evenly: ${tail}`);
   assert.ok(heard(room, 12.5, 13.5) < -80, 'it ends');
+  // While playing it is heard after the end of the clip as well.
+  await app.ed((e) => { e.engine.seek(9); e.engine.play(); });
+  await app.page.waitForFunction(() => window.editor.engine.time > 10.1 && window.editor.engine.time < 10.8 && window.editor.engine.peak() > 0.01, null, { timeout: 20000, polling: 20 });
+  await app.ed((e) => e.engine.pause());
   // A saved clip has its tail too.
   await app.ed((e, i) => { e.setSelected(i); }, id);
   const alone = await save(app);
@@ -392,10 +405,16 @@ test('volume line and fade grips on the timeline', async () => {
   const at = (x, v) => [box.x + box.width * x, box.y + box.height * (0.1 + (1 - v / 2) * 0.8)];
   const item = () => app.ed((e) => { const i = e.project.items[0]; return { volume: i.volume, stops: i.auto?.volume?.map((s) => [s.at, s.value]) ?? [], fadeIn: i.fadeIn, fadeOut: i.fadeOut, at: i.at }; });
   const drag = async (from, to) => { await mouse.move(...from); await mouse.down(); await mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2); await mouse.move(...to); await mouse.up(); };
+  await app.page.keyboard.down('Control');
+  await mouse.click(...at(0.5, 1));
+  await mouse.click(...at(0.5, 1));
+  await app.page.keyboard.up('Control');
+  assert.equal(await app.ed((e) => e.selection.length), 0, 'with Ctrl the line does not get in the way of selecting');
   await drag(at(0.5, 1), at(0.5, 1.5));
   near((await item()).volume, 1.5, 0.05, 'volume by the line');
   assert.equal((await item()).at, 0, 'the clip did not move');
   await app.ed((e) => e.undo());
+  await app.page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))); // the line is back in the middle
   await mouse.dblclick(...at(0.25, 1));
   await app.page.keyboard.down('Alt');
   await mouse.click(...at(0.75, 1));

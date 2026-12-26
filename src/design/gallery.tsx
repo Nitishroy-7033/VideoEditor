@@ -5,7 +5,7 @@ import { Icon } from '../components/Icon';
 import { ACCENTS } from '../data/catalog';
 import { applyLook } from '../editor/look';
 import {
-  Button, ColorField, CurveBox, IconButton, MenuItem, NumField, PointCurve, Pop, Range, Row, Search, Section, Segmented, Select, SliderRow, SpanRow, SwitchRow, Tabs,
+  Button, ColorField, CurveBox, IconButton, MenuItem, NumField, PickRow, PointCurve, Pop, Range, Row, Search, Section, Segmented, Select, SliderRow, SpanRow, SwitchRow, Tabs,
 } from '../editor/ui';
 import { CURVE } from '../model/project';
 import { addPoint, curveReader, movePoint, removePoint, type Point } from '../model/grade';
@@ -69,6 +69,7 @@ function Gallery() {
         <div className="grid3"><NumField label="Size" caption="Size" unit="px" value={48} onChange={() => {}} /><NumField label="Turn" caption="Turn" unit="°" value={0} onChange={() => {}} /><NumField label="Speed" caption="Speed" unit="×" value={1} onChange={() => {}} /></div>
         <ColorField label="Color" value={accent.toUpperCase()} onChange={setAccent} />
         <Row label="Row"><Segmented label="Fit" options={['Fit', 'Fill'] as const} value={seg} onChange={setSeg} /></Row>
+        <PickRow label="Pick row"><NumField label="Times" unit="times" min={2} value={2} onChange={() => {}} /><Button>Repeat</Button></PickRow>
         <textarea className="textarea" rows={2} aria-label="Text" placeholder="Longer text" />
       </Card>
       <Card title="Sliders and switches">
