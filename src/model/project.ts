@@ -537,6 +537,13 @@ export function toggleMarker(p: Project, time: number): Project {
 }
 
 /** The item that ends exactly where this one starts, on the same layer. */
+/** The start of the picture clip before or after this moment. Null when there is none on that side. */
+export function clipBeside(p: Project, time: number, way: 1 | -1): Item | null {
+  const shown = p.items.filter((i) => (i.type === 'video' || i.type === 'image') && !p.tracks.find((t) => t.id === i.track)?.hidden);
+  const side = shown.filter((i) => (way > 0 ? i.at > time + 0.01 : i.at < time - 0.01));
+  return side.reduce<Item | null>((best, i) => (!best || (i.at - best.at) * way < 0 ? i : best), null);
+}
+
 export const itemBefore = (p: Project, item: Item) =>
   p.items.find((o) => o.track === item.track && o.id !== item.id && Math.abs(endOf(o) - item.at) < 0.05);
 

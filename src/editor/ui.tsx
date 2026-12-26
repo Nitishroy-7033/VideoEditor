@@ -91,8 +91,9 @@ export function MenuItem({ icon, children, onClick, active, disabled }: {
   );
 }
 
-export function Section({ title, onReset, children }: { title: string; onReset?: () => void; children: ReactNode }) {
-  const [open, setOpen] = useState(true);
+/** `closed`: starts closed. For things that are not needed often, so a panel stays easy to read. */
+export function Section({ title, onReset, closed, children }: { title: string; onReset?: () => void; closed?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(!closed);
   return (
     <section className="sect">
       <header className="sect__head">

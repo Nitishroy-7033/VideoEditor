@@ -24,6 +24,8 @@ export class Engine {
   time = 0;
   playing = false;
   loop = false;
+  /** 1 is normal, 2 twice as fast, below zero backwards. Every normal start sets it to 1. */
+  rate = 1;
   /** Called at every change of time or of playing. */
   onChange: (() => void) | null = null;
 
@@ -98,6 +100,7 @@ export class Engine {
   play() {
     const total = this.project ? totalLength(this.project) : 0;
     if (!total || this.playing) return;
+    this.rate = 1;
     if (this.time >= total - 0.05) this.time = 0;
     this.openAudio();
     this.playing = true;
@@ -111,6 +114,23 @@ export class Engine {
     if (!this.playing) return;
     this.playing = false;
     this.request();
+    this.onChange?.();
+  }
+
+  /** Plays in this direction. Each call more makes it faster, up to four times. The other direction starts at normal speed. */
+  shuttle(way: 1 | -1) {
+    if (this.playing && Math.sign(this.rate) === way) this.rate = way * Math.min(4, Math.abs(this.rate) * 2);
+    else {
+      const end = this.project && way < 0 && this.time <= 0.05;
+      if (end) return;
+      if (!this.playing) {
+        // Backwards from the end has to stay at the end.
+        const from = this.time;
+        this.play();
+        if (way < 0) this.time = from;
+      }
+      this.rate = way;
+    }
     this.onChange?.();
   }
 
@@ -230,14 +250,16 @@ export class Engine {
     if (this.playing) {
       const passed = (now - this.last) / 1000;
       this.last = now;
-      if (this.isReady(p) || this.waited > WAIT_MOST) {
+      // Backwards every picture is a jump. Waiting for each one would make it much slower than asked.
+      if (this.rate < 0 || this.isReady(p) || this.waited > WAIT_MOST) {
         this.waited = 0;
-        this.time += Math.max(0, passed);
+        this.time += Math.max(0, passed) * this.rate;
       } else {
         this.waited += passed * 1000;
       }
       const total = totalLength(p);
-      if (this.time >= total) {
+      if (this.time <= 0 && this.rate < 0) { this.time = 0; this.playing = false; }
+      if (this.time >= total && this.rate > 0) {
         if (this.loop && total) this.time = 0;
         else { this.time = total; this.playing = false; }
       }
@@ -252,7 +274,7 @@ export class Engine {
   /** The end of the project shows its last picture, not an empty scene. */
   private shownTime(p: Project) {
     const total = totalLength(p);
-    return !this.playing && total && this.time >= total ? total - 0.001 : this.time;
+    return (!this.playing || this.rate < 0) && total && this.time >= total ? total - 0.001 : this.time;
   }
 
   private draw(p: Project) {
@@ -319,13 +341,14 @@ export class Engine {
       }
       el.muted = !node.chain;
 
-      if (this.playing && active) {
+      // A media element cannot run backwards, so there it jumps from picture to picture without sound.
+      if (this.playing && active && this.rate > 0) {
         node.wanted = -1;
         const off = el.currentTime - want;
-        const far = Math.abs(off) > 0.3 * Math.max(1, item.speed);
+        const far = Math.abs(off) > 0.3 * Math.max(1, item.speed * this.rate);
         if (far && !el.seeking) el.currentTime = want;
         // A small difference is made up by playing a little faster or slower.
-        const rate = item.speed * (far || Math.abs(off) < 0.04 ? 1 : off > 0 ? 0.95 : 1.05);
+        const rate = item.speed * this.rate * (far || Math.abs(off) < 0.04 ? 1 : off > 0 ? 0.95 : 1.05);
         if (Math.abs(el.playbackRate - rate) > 0.001) el.playbackRate = rate;
         if (el.paused && want < last) el.play().catch(() => {});
         continue;

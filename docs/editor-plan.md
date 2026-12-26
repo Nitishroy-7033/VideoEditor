@@ -97,16 +97,20 @@ Every area is a panel of [dockview](https://dockview.dev) (`dockview-react`, MIT
 
 ## Screens
 
-The switch in the middle of the top bar (or `Alt + 1` to `Alt + 4`) changes the whole work area. Each screen has its own saved layout and its own saved layouts in the Layout menu. The last screen is remembered. There is no side menu; its pages are under "More" in the library.
+The switch in the middle of the top bar (or `Alt + 1` to `Alt + 5`) changes the whole work area. The project, the time, the selection and the undo steps stay the same. Each screen has its own saved layout and its own saved layouts in the Layout menu. The last screen is remembered. There is no side menu; its pages are under "More" in the library.
 
 | Screen | Special panels |
 |---|---|
 | Edit | Library, preview, properties, timeline |
 | Audio | Mixer: volume, left/right, mute and solo for each layer, volume of everything, live meters |
-| Color correction | Color wheels for shadows, midtones and highlights, scopes (brightness, RGB, histogram, color circle), "Before", "Use on all" |
+| Color | Color wheels for shadows, midtones and highlights, scopes (brightness, RGB, histogram, color circle), "Before", "Use on all" |
+| Effects | Effect library, animation, cutout and masks |
 | Export | Ready-made choices, size, frames, quality, save one picture or the captions |
 
 - `src/editor/screens.tsx` has the special panels, `OTHERS` in `Dock.tsx` their order.
+- What a screen shows is chosen in three lists: `FIRST` (library tabs) and `TOOLS` (buttons over the timeline) in `DesktopEditor.tsx`, `TABS_OF` (properties) in `panels.tsx`.
+- `J`, `K`, `L` play backwards, stop and play. Pressing `J` or `L` again plays twice and four times as fast (`shuttle` in `Engine.ts`).
+- `npm run test:ui` tests the running app in Chrome (`tests/ui`). It needs Chrome and ffmpeg.
 - `trackLevel` (volume, mute, solo) and `panner` are used by playback and export, so both sound the same.
 - The wheels are drawn by the shader in `chroma.ts`, for preview and export. Pictures larger than 4096 pixels are made smaller when wheels are used.
 

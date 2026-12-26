@@ -25,3 +25,13 @@ test('color wheel: directions, and no color in the middle', () => {
   assert.ok(isPlain(undefined) && isPlain(P.NO_WHEELS));
   assert.ok(!isPlain({ ...P.NO_WHEELS, mid: { x: 0, y: 0, light: 0.1 } }));
 });
+
+test('the clip before and after a moment, without hidden layers', () => {
+  let p = P.newProject();
+  const [top, low] = p.tracks.filter((t) => t.kind === 'video').map((t) => t.id);
+  for (const [track, at] of [[low, 0], [low, 5], [top, 3]] as const) p = P.placeItem(p, P.newItem({ track, type: 'video', name: 'x', at, end: 2 }));
+  assert.equal(P.clipBeside(p, 0, 1)?.at, 3);
+  assert.equal(P.clipBeside(p, 5, -1)?.at, 3);
+  assert.equal(P.clipBeside(p, 0, -1), null);
+  assert.equal(P.clipBeside(P.updateTrack(p, top, { hidden: true }), 0, 1)?.at, 5);
+});

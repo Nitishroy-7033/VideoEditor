@@ -16,7 +16,9 @@ export const PAGE = 'page:';
 export const PAGES = ['Media', 'Text', 'Effects', 'Transitions', 'Projects', 'Templates', 'Brand Kit', 'Assets', 'Audio', 'Help'];
 
 /** Every screen keeps its own layout. The first one has the name from before there were several. */
-const keyFor = (view: View) => (view === 'edit' ? 'video-editor:layout' : `video-editor:layout:${view}`);
+const keyFor = (view: View) => (view === 'edit' ? 'video-editor:layout' : `video-editor:layout:${view}:${VERSION}`);
+/** Goes up when a screen gets a new panel, else a stored layout would hide it. */
+const VERSION = 2;
 const OWN = 'video-editor:layouts';
 const PREFS = 'video-editor:layout-prefs';
 type Direction = 'left' | 'right' | 'above' | 'below' | 'within';
@@ -64,12 +66,17 @@ const PRESETS: { name: string; build(api: DockviewApi): void }[] = [
   } },
 ];
 
+/** The panels at the sides take part of each new one's room, so they get their width at the end. */
+const sides = (api: DockviewApi, widths: Record<string, number>) => { for (const [id, width] of Object.entries(widths)) api.getPanel(id)?.group.api.setSize({ width }); };
+
 const OTHERS: Record<Exclude<View, 'edit'>, (api: DockviewApi) => void> = {
   audio: (api) => {
     add(api, 'timeline');
+    add(api, 'library', { direction: 'left' }, { initialWidth: 270 });
     add(api, 'preview', { direction: 'right' }, { initialWidth: 320 });
     add(api, 'inspector', { referencePanel: 'preview', direction: 'below' }, { initialHeight: api.height * 0.65 });
     add(api, 'mixer', { referencePanel: 'timeline', direction: 'below' }, { initialHeight: api.height * 0.42 });
+    sides(api, { library: 280, preview: 320 });
   },
   color: (api) => {
     add(api, 'preview');
@@ -77,6 +84,13 @@ const OTHERS: Record<Exclude<View, 'edit'>, (api: DockviewApi) => void> = {
     add(api, 'scopes', { referencePanel: 'inspector', direction: 'above' }, { initialHeight: api.height * 0.32 });
     add(api, 'timeline', { referencePanel: 'preview', direction: 'below' }, { initialHeight: Math.max(195, api.height * 0.25) });
     add(api, 'wheels', { referencePanel: 'preview', direction: 'below' }, { initialHeight: Math.max(230, api.height * 0.32) });
+  },
+  effects: (api) => {
+    add(api, 'preview');
+    add(api, 'library', { direction: 'left' }, { initialWidth: 300 });
+    add(api, 'inspector', { direction: 'right' }, { initialWidth: 320 });
+    add(api, 'timeline', { referencePanel: 'preview', direction: 'below' }, { initialHeight: api.height * 0.36 });
+    sides(api, { library: 300, inspector: 320 });
   },
   export: (api) => {
     add(api, 'preview');

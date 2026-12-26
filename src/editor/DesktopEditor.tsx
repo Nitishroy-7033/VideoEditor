@@ -1,7 +1,7 @@
 // Desktop layout: a top bar above a work area of panels. See Dock.tsx for moving the panels.
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
-import { endOf, isVisual, totalLength, type ItemType } from '../model/project';
+import { clipBeside, endOf, isVisual, totalLength, type ItemType } from '../model/project';
 import type { Settings } from '../model/settings';
 import { DockArea, LayoutMenu, PAGE, useDock, type Dock } from './Dock';
 import {
@@ -13,10 +13,13 @@ import { SettingsPage } from './SettingsPage';
 import { MAX_ZOOM, MIN_ZOOM, Timeline } from './Timeline';
 import { ColorWheels, ExportPanel, Mixer, Scopes } from './screens';
 import { Button, IconButton, MenuItem, Pop, Range, Tabs } from './ui';
-import { tc, usePlaying, useTime, VIEWS, type Editor, type Tab } from './useEditor';
+import { tc, usePlaying, useTime, VIEWS, type Editor, type Tab, type View } from './useEditor';
 
-const LEFT_TABS = [['image', 'Media'], ['text', 'Text'], ['sparkles', 'Effects'], ['transitions', 'Transitions']] as const;
-const MORE = [['folder', 'Projects'], ['templates', 'Templates'], ['brand', 'Brand Kit'], ['shapes', 'Assets'], ['music', 'Audio'], ['captions', 'Captions']] as const;
+const LIBRARY = [['image', 'Media'], ['text', 'Text'], ['sparkles', 'Effects'], ['transitions', 'Transitions'], ['music', 'Audio'], ['captions', 'Captions'], ['shapes', 'Assets'], ['templates', 'Templates'], ['brand', 'Brand Kit'], ['folder', 'Projects']] as const;
+/** The library pages each screen shows as tabs. The first one is open at the start. All others are under "More". */
+const FIRST: Record<View, readonly string[]> = {
+  edit: ['Media', 'Text', 'Transitions', 'Captions'], audio: ['Audio', 'Media'], color: ['Media'], effects: ['Effects', 'Media', 'Assets'], export: ['Media'],
+};
 
 interface Shared {
   ed: Editor;
@@ -32,22 +35,23 @@ const Context = createContext<Shared | null>(null);
 const useShared = () => useContext(Context)!;
 
 export function DesktopEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
-  const [left, setLeft] = useState('Media');
+  const [lefts, setLefts] = useState<Partial<Record<View, string>>>({});
+  const left = lefts[ed.view] ?? FIRST[ed.view][0];
+  const setLeft = (tab: string) => setLefts((all) => ({ ...all, [ed.view]: tab }));
   // Each kind of clip remembers its own tab, so a new text opens with Typography.
   const [chosen, setChosen] = useState<Record<string, Tab>>({});
   const dock = useDock(ed.say, ed.view);
   const { view, item } = ed;
-  // The audio and color screens open the tab that belongs to their work.
-  const usual: Tab | undefined = view === 'audio' ? 'audio' : view === 'color' ? 'adjust' : undefined;
-  const tabs = tabsFor(item);
-  const tab = (item && chosen[`${view}:${item.type}`]) ?? (tabs.find(([, t]) => t === usual) ?? tabs[0])?.[1];
+  const tabs = tabsFor(item, view);
+  const wish = item && chosen[`${view}:${item.type}`];
+  const tab = (tabs.find(([, t]) => t === wish) ?? tabs[0])?.[1];
   useEffect(() => {
-    const wanted: ItemType[] = view === 'audio' ? ['audio', 'video'] : view === 'color' ? ['video', 'image'] : [];
-    if (!wanted.length || (item && wanted.includes(item.type))) return;
+    const wanted: ItemType[] = view === 'audio' ? ['audio', 'video'] : view === 'color' || view === 'effects' ? ['video', 'image'] : [];
+    if (!wanted.length || (item && (wanted.includes(item.type) || view === 'effects'))) return;
     // Something to work on: the clip at the playhead.
     const { project, engine } = ed;
     const time = Math.min(engine.time, totalLength(project) - 1e-3);
-    const here = project.tracks.flatMap((t) => (view === 'color' && t.hidden ? [] : project.items.filter((i) => i.track === t.id && i.at <= time && endOf(i) > time)));
+    const here = project.tracks.flatMap((t) => (view !== 'audio' && t.hidden ? [] : project.items.filter((i) => i.track === t.id && i.at <= time && endOf(i) > time)));
     const found = wanted.map((type) => here.find((i) => i.type === type)).find(Boolean);
     if (found) ed.setSelected(found.id);
   }, [view]);
@@ -99,16 +103,18 @@ function PagePanel({ params }: { params: { page?: string } }) {
 }
 
 function LibraryPanel() {
-  const { left, setLeft } = useShared();
-  const more = MORE.find(([, name]) => name === left);
+  const { ed, left, setLeft } = useShared();
+  const tabs = FIRST[ed.view].map((name) => LIBRARY.find(([, n]) => n === name)!);
+  const others = LIBRARY.filter((l) => !tabs.includes(l));
+  const more = others.find(([, name]) => name === left);
   return (
     <div className="media">
       <div className="tabs" role="tablist">
-        {LEFT_TABS.map(([icon, name]) => (
+        {tabs.map(([icon, name]) => (
           <button key={name} type="button" role="tab" aria-selected={left === name} className={`tabs__tab ${left === name ? 'is-active' : ''}`} onClick={() => setLeft(name)}><Icon name={icon} size={14} /> <span>{name}</span></button>
         ))}
         <Pop label="More of the library" className={`tabs__tab tabs__more ${more ? 'is-active' : ''}`} button={<><Icon name={more ? more[0] : 'more'} size={14} /> <span>{more ? more[1] : 'More'}</span> <Icon name="down" size={10} /></>}>
-          {MORE.map(([icon, name]) => <MenuItem key={name} icon={icon} active={left === name} onClick={() => setLeft(name)}>{name}</MenuItem>)}
+          {others.map(([icon, name]) => <MenuItem key={name} icon={icon} active={left === name} onClick={() => setLeft(name)}>{name}</MenuItem>)}
         </Pop>
       </div>
       <div className="media__scroll"><Page name={left} /></div>
@@ -120,7 +126,7 @@ function InspectorPanel() {
   const { ed, tab, show } = useShared();
   return (
     <div className="inspector">
-      {ed.item && tab && ed.selection.length < 2 && <Tabs tabs={tabsFor(ed.item)} value={tab} onChange={(t) => show(ed.item!.type, t as Tab)} />}
+      {ed.item && tab && ed.selection.length < 2 && <Tabs tabs={tabsFor(ed.item, ed.view)} value={tab} onChange={(t) => show(ed.item!.type, t as Tab)} />}
       <div className="inspector__scroll"><Inspector ed={ed} tab={tab ?? 'clip'} /></div>
     </div>
   );
@@ -157,6 +163,44 @@ export function toggleFullscreen(el: HTMLElement | null) {
   void (el.ownerDocument.fullscreenElement ? el.ownerDocument.exitFullscreen() : el.requestFullscreen());
 }
 
+type Tool = 'split' | 'copy' | 'delete' | 'marker' | 'key' | 'link' | 'mute' | 'detach' | 'clips' | 'record';
+/** The buttons over the timeline of each screen, in this order. Everything else is under "More tools". */
+const TOOLS: Record<View, readonly Tool[]> = {
+  edit: ['split', 'copy', 'delete', 'marker', 'key', 'link', 'record'], audio: ['split', 'copy', 'delete', 'marker', 'mute', 'detach', 'record'],
+  color: ['clips', 'split', 'marker'], effects: ['key', 'clips', 'split', 'copy', 'delete'], export: ['marker', 'clips'],
+};
+
+function TimelineTool({ ed, tool }: { ed: Editor; tool: Tool }) {
+  const { item } = ed;
+  const sound = item?.type === 'video' || item?.type === 'audio';
+  const beside = (way: 1 | -1) => {
+    const next = clipBeside(ed.project, ed.engine.time, way);
+    if (next) { ed.engine.seek(next.at); ed.setSelected(next.id); }
+  };
+  switch (tool) {
+    case 'split': return <IconButton icon="split" label="Split" variant="soft" size={15} onClick={ed.split} />;
+    case 'copy': return <IconButton icon="copy" label="Duplicate" variant="soft" size={15} disabled={!item} onClick={ed.duplicate} />;
+    case 'delete': return <IconButton icon="trash" label="Delete" variant="soft" size={15} disabled={!item} onClick={() => ed.remove()} />;
+    case 'marker': return <IconButton icon="bookmark" label="Marker" variant="soft" size={15} onClick={ed.marker} />;
+    case 'key': return <IconButton icon="key" label="Keyframe" variant="soft" size={15} disabled={!item || !isVisual(item)} onClick={ed.toggleKey} />;
+    case 'link': return <IconButton icon={ed.linked ? 'unlink' : 'link'} label={ed.linked ? 'Unlink clips' : 'Link clips'} variant="soft" size={15} disabled={!ed.linked && ed.selection.length < 2} onClick={ed.link} />;
+    case 'mute': return <IconButton icon={item?.volume === 0 ? 'volume' : 'mute'} label={item?.volume === 0 ? 'Unmute clip' : 'Mute clip'} variant="soft" size={15} disabled={!sound} onClick={() => ed.edit({ volume: item!.volume ? 0 : 1 })} />;
+    case 'detach': return <IconButton icon="detach" label="Put sound on its own layer" variant="soft" size={15} disabled={item?.type !== 'video'} onClick={ed.detach} />;
+    case 'clips': return (
+      <>
+        <IconButton icon="skipBack" label="Clip before" variant="soft" size={13} disabled={!ed.total} onClick={() => beside(-1)} />
+        <IconButton icon="skipFwd" label="Clip after" variant="soft" size={13} disabled={!ed.total} onClick={() => beside(1)} />
+      </>
+    );
+    case 'record': return (
+      <>
+        <IconButton icon="mic" label={ed.recording ? 'Stop recording' : 'Record voice'} variant="soft" className={ed.recording ? 'is-recording' : ''} size={15} onClick={() => void ed.record()} />
+        {ed.recording && <span className="rec">Recording</span>}
+      </>
+    );
+  }
+}
+
 function TimelinePanel() {
   const { ed } = useShared();
   return (
@@ -169,12 +213,8 @@ function TimelinePanel() {
         <span className="tlbar__sep" />
         <IconButton icon="undo" label="Undo" variant="soft" size={15} disabled={!ed.canUndo} onClick={ed.undo} />
         <IconButton icon="redo" label="Redo" variant="soft" size={15} disabled={!ed.canRedo} onClick={ed.redo} />
-        <IconButton icon="split" label="Split" variant="soft" size={15} onClick={ed.split} />
-        <IconButton icon="copy" label="Duplicate" variant="soft" size={15} disabled={!ed.item} onClick={ed.duplicate} />
-        <IconButton icon="trash" label="Delete" variant="soft" size={15} disabled={!ed.item} onClick={() => ed.remove()} />
-        <IconButton icon="bookmark" label="Marker" variant="soft" size={15} onClick={ed.marker} />
-        <IconButton icon="key" label="Keyframe" variant="soft" size={15} disabled={!ed.item || !isVisual(ed.item)} onClick={ed.toggleKey} />
-        <IconButton icon={ed.linked ? 'unlink' : 'link'} label={ed.linked ? 'Unlink clips' : 'Link clips'} variant="soft" size={15} disabled={!ed.linked && ed.selection.length < 2} onClick={ed.link} />
+        <span className="tlbar__sep" />
+        {TOOLS[ed.view].map((tool) => <TimelineTool key={tool} ed={ed} tool={tool} />)}
         <Pop label="More tools" className="ibtn ibtn--soft" button={<Icon name="more" size={15} />}>
           <MenuItem icon="freeze" disabled={ed.item?.type !== 'video'} onClick={() => void ed.freeze()}>Freeze frame (F)</MenuItem>
           <MenuItem icon="reverse" disabled={!!ed.working || (ed.item?.type !== 'video' && ed.item?.type !== 'audio')} onClick={() => void ed.reverse()}>{ed.item?.forward ? 'Play forward' : 'Reverse'}</MenuItem>
@@ -184,9 +224,6 @@ function TimelinePanel() {
           <MenuItem icon="plus" onClick={ed.paste}>Paste (Ctrl + V)</MenuItem>
           <MenuItem icon="cursor" disabled={!ed.total} onClick={() => ed.select(ed.project.items.map((i) => i.id))}>Select all (Ctrl + A)</MenuItem>
         </Pop>
-        <span className="grow" />
-        <IconButton icon="mic" label={ed.recording ? 'Stop recording' : 'Record voice'} variant="soft" className={ed.recording ? 'is-recording' : ''} size={15} onClick={() => void ed.record()} />
-        {ed.recording && <span className="rec">Recording</span>}
         <span className="grow" />
         <IconButton icon="magnet" label={ed.settings.snap ? 'Snapping is on' : 'Snapping is off'} variant="soft" active={ed.settings.snap} size={15} onClick={() => ed.setSettings({ snap: !ed.settings.snap })} />
         <span className="tlbar__sep" />

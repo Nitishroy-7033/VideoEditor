@@ -27,7 +27,7 @@ See everything at once: `npm run dev`, then open `http://localhost:5173/design.h
 2. If it nearly fits, add a small option to it. Do not copy it.
 3. If it is new, write it in `ui.tsx` and `components.css` with tokens only, and add it to `gallery.tsx`.
 4. A value that is missing becomes a token in `tokens.css` with a comment, and a line in this file.
-5. Run `npm run check:design`, then look at the result in the app. Check the four screens, the settings and the phone layout if they changed.
+5. Run `npm run check:design`, then look at the result in the app. Check the five screens, the settings and the phone layout if they changed.
 
 ## Color
 

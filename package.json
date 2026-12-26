@@ -13,7 +13,8 @@
     "android:sync": "npm run build && cap sync android",
     "android:open": "cap open android",
     "android:run": "npm run android:sync && cap run android",
-    "test": "node --test tests/*.test.ts"
+    "test": "node --test tests/*.test.ts",
+    "test:ui": "node scripts/test-ui.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^7.0.0",
@@ -35,6 +36,7 @@
     "concurrently": "^9.0.0",
     "cross-env": "^10.0.0",
     "electron": "^39.0.0",
+    "playwright-core": "^1.66.1",
     "typescript": "^5.9.0",
     "vite": "^7.0.0",
     "wait-on": "^9.0.0"

@@ -15,5 +15,5 @@ Read `DESIGN.md` **before** you write or change any `.tsx` or `.css`. In short:
 ## Before you say it is done
 
 1. `npm run check:design` finds nothing. Do not weaken the check and do not add exceptions to pass it.
-2. `npm test` and `npm run build` pass.
+2. `npm test`, `npm run test:ui` and `npm run build` pass.
 3. You looked at the changed screen in the running app (`npm run dev`). New controls are also on `/design.html`.

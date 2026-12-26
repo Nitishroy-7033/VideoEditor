@@ -39,6 +39,8 @@ export default function App() {
 
   const latest = useRef(ed);
   latest.current = ed;
+  // The browser tests look at the project itself, not only at the screen.
+  if (import.meta.env.DEV) (window as { editor?: typeof ed }).editor = ed;
 
   const { settings } = ed;
   useLayoutEffect(() => applyLook(settings), [settings]);
@@ -59,12 +61,13 @@ export default function App() {
         play: () => engine.toggle(),
         back: () => go(-settings.frameStep / 30), on: () => go(settings.frameStep / 30),
         jumpBack: () => go(-settings.secondStep), jumpOn: () => go(settings.secondStep),
+        shuttleBack: () => engine.shuttle(-1), stop: () => engine.pause(), shuttleOn: () => engine.shuttle(1),
         start: () => engine.seek(0), end: () => engine.seek(now.total), loop: () => now.setLoop(!now.loop),
         split: now.split, delete: () => now.remove(), deleteGap: () => now.remove(true),
         copy: now.copy, paste: now.paste, duplicate: now.duplicate, undo: now.undo, redo: now.redo,
         all: () => now.select(now.project.items.map((i) => i.id)), link: now.link, marker: now.marker, keyframe: now.toggleKey,
         freeze: () => void now.freeze(), select: () => now.setTool('select'), cut: () => now.setTool('cut'),
-        viewEdit: () => now.setView('edit'), viewAudio: () => now.setView('audio'), viewColor: () => now.setView('color'), viewExport: () => now.setView('export'),
+        viewEdit: () => now.setView('edit'), viewAudio: () => now.setView('audio'), viewColor: () => now.setView('color'), viewEffects: () => now.setView('effects'), viewExport: () => now.setView('export'),
         snap: () => now.setSettings({ snap: !settings.snap }),
         zoomIn: () => now.setZoom((z) => Math.min(MAX_ZOOM, z * 1.25)), zoomOut: () => now.setZoom((z) => Math.max(MIN_ZOOM, z / 1.25)),
         save: () => void now.save(), export: () => { if (now.total) now.setExporting(true); }, settings: () => now.setAdjusting(true),

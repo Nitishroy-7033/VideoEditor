@@ -7,10 +7,20 @@ import {
   type Adjust, type Ease, type Eq, type Item, type Mask, type Project, type TextStyle,
 } from '../model/project';
 import { Button, ColorField, IconButton, MenuItem, NumField, Pop, Row, Section, Segmented, Select, SliderRow, SwitchRow } from './ui';
-import { CHROMA, tc, useTimeIf, type Editor, type Tab } from './useEditor';
+import { CHROMA, tc, useTimeIf, type Editor, type Tab, type View } from './useEditor';
+
+/** What each screen is for. Its panel shows only these tabs. A clip that has none of them shows all of its own. */
+const TABS_OF: Record<View, readonly Tab[]> = {
+  edit: ['text', 'effect', 'clip', 'move', 'audio'], audio: ['audio'], color: ['adjust'], effects: ['effect', 'cutout', 'move'], export: ['text', 'effect', 'clip', 'move', 'audio'],
+};
+export function tabsFor(item: Item | undefined, view?: View): (readonly [string, Tab, string])[] {
+  const all = allTabs(item);
+  const own = view && all.filter(([, tab]) => TABS_OF[view].includes(tab));
+  return own?.length ? own : all;
+}
 
 /** The tabs that make sense for a clip. The first one opens by itself. */
-export function tabsFor(item: Item | undefined): (readonly [string, Tab, string])[] {
+function allTabs(item: Item | undefined): (readonly [string, Tab, string])[] {
   const clip = ['panel', 'clip', 'Clip'] as const;
   const adjust = ['adjust', 'adjust', 'Adjust'] as const;
   const sound = ['volume', 'audio', 'Sound'] as const;

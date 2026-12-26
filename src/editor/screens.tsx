@@ -1,4 +1,4 @@
-// The special panels of the Audio, Color correction and Export screens.
+// The special panels of the Audio, Color and Export screens.
 import { useEffect, useRef, useState } from 'react';
 import { wheelColor } from '../engine/chroma';
 import { NO_WHEEL, NO_WHEELS, updateTrack, type Track, type Wheel, type Wheels } from '../model/project';

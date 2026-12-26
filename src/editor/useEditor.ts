@@ -28,7 +28,7 @@ function readSettings(): Settings {
 }
 
 /** The screens of the desktop, each for one kind of work. */
-export const VIEWS = [['edit', 'Edit', 'scissors'], ['audio', 'Audio', 'sound'], ['color', 'Color correction', 'wheels'], ['export', 'Export', 'export']] as const;
+export const VIEWS = [['edit', 'Edit', 'scissors'], ['audio', 'Audio', 'sound'], ['color', 'Color', 'wheels'], ['effects', 'Effects', 'sparkles'], ['export', 'Export', 'export']] as const;
 export type View = (typeof VIEWS)[number][0];
 const VIEW = 'video-editor:view';
 
