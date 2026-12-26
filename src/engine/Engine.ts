@@ -2,6 +2,7 @@
 import type { Media } from '../model/media';
 import { endOf, type Item, NO_ADJUST, type Project, sceneSize, sourceAt, speedAt, totalLength } from '../model/project';
 import { drawScene, itemsAt } from './draw';
+import { loadPeople, needsPeople } from './vision';
 import { Chain, loudness, panner } from './sound';
 
 interface Node {
@@ -70,6 +71,7 @@ export class Engine {
   setProject(project: Project, media: Media[]) {
     this.project = project;
     this.media = new Map(media.map((m) => [m.id, m]));
+    if (needsPeople(project)) loadPeople().then(() => this.request(), () => {}); // until then the picture shows without it
     for (const [id, bus] of this.buses) if (!project.tracks.some((t) => t.id === id)) { bus.side.disconnect(); bus.meter.disconnect(); this.buses.delete(id); }
     const ids = new Set(project.items.map((i) => i.id));
     for (const id of [...this.nodes.keys()]) if (!ids.has(id)) this.drop(id);

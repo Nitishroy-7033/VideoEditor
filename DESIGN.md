@@ -87,6 +87,7 @@ The phone layout makes the small sizes larger by itself. Weights: 400 text, 500 
 | One of many | `<Select>` |
 | An amount | `<SliderRow>` with a number box, `<Range>` alone. With `keyed={keyedOf(ed, item, 'path')}` it can have keyframes |
 | An exact number | `<NumField>` |
+| How a movement speeds up and slows down | `<CurveBox>` |
 | A color | `<ColorField>` |
 | Finding | `<Search>` |
 | A menu | `<Pop>` with `<MenuItem>`, `<hr />` between groups, `pop__title` above a group |

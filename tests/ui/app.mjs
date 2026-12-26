@@ -25,7 +25,7 @@ export async function openApp(browser, { size = DESKTOP, files = [] } = {}) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('response', (r) => { if (r.status() >= 400 && !r.url().endsWith('/favicon.ico')) errors.push(`${r.status()} ${r.url()}`); });
-  page.on('console', (m) => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) errors.push(m.text()); }); // that one has no address, so it is told above
+  page.on('console', (m) => { if (m.type() === 'error' && !/^(Failed to load resource|INFO: )/.test(m.text())) errors.push(m.text()); }); // that one has no address, so it is told above
   await page.goto(URL_);
   await page.waitForFunction(() => window.editor?.loaded);
   const app = {

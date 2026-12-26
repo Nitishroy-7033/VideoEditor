@@ -5,8 +5,9 @@ import { Icon } from '../components/Icon';
 import { ACCENTS } from '../data/catalog';
 import { applyLook } from '../editor/look';
 import {
-  Button, ColorField, IconButton, MenuItem, NumField, Pop, Range, Row, Search, Section, Segmented, Select, SliderRow, SwitchRow, Tabs,
+  Button, ColorField, CurveBox, IconButton, MenuItem, NumField, Pop, Range, Row, Search, Section, Segmented, Select, SliderRow, SwitchRow, Tabs,
 } from '../editor/ui';
+import { CURVE } from '../model/project';
 import { CHOICES, DEFAULTS } from '../model/settings';
 import './index.css';
 import tokens from './tokens.css?raw';
@@ -31,6 +32,7 @@ function Gallery() {
   const [seg, setSeg] = useState<'Fit' | 'Fill'>('Fit');
   const [tab, setTab] = useState('clip');
   const [find, setFind] = useState('');
+  const [curve, setCurve] = useState(CURVE);
   applyLook({ ...DEFAULTS, tone, accent });
   return (
     <main className="gal">
@@ -57,6 +59,7 @@ function Gallery() {
           <Pop label="Menu" button={<>Menu <Icon name="down" size={12} /></>}><MenuItem icon="copy" onClick={() => {}}>Duplicate</MenuItem><MenuItem icon="eye" active onClick={() => {}}>Chosen</MenuItem><hr /><MenuItem icon="trash" onClick={() => {}}>Delete</MenuItem></Pop>
         </div>
       </Card>
+      <Card title="Curve of a movement"><CurveBox label="Speed" value={curve} onChange={setCurve} /></Card>
       <Card title="Fields">
         <Search value={find} onChange={setFind} />
         <Select label="Kind" value="a" options={[['a', 'Fade'], ['b', 'Slide']]} onChange={() => {}} />

@@ -201,6 +201,13 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .scene__lines--center::after { top: 50%; left: 0; right: 0; border-top-width: 1px; }
 .scene__lines--safe::before { inset: 5%; border-width: 1px; }
 .scene__lines--safe::after { inset: 10%; border-width: 1px; border-style: dashed; }
+.scene__draw { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; cursor: crosshair; touch-action: none; }
+.scene__draw path { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.scene__draw .is-open { fill: none; }
+.scene__way { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.scene__way path { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+.scene__stop { position: absolute; width: 10px; height: 10px; padding: 0; border: 2px solid var(--shade-strong); border-radius: 50%; background: var(--accent); transform: translate(-50%, -50%); }
+.scene__stop::after { content: ''; position: absolute; inset: -8px; }
 .handles { position: absolute; border: 1.5px solid var(--ink-light); box-shadow: 0 0 0 1px var(--shade); pointer-events: none; }
 .handles span { position: absolute; width: 12px; height: 12px; border-radius: var(--radius-xs); background: var(--ink-light); box-shadow: var(--shadow-thumb); pointer-events: auto; touch-action: none; }
 .handles span::after { content: ''; position: absolute; inset: -9px; }

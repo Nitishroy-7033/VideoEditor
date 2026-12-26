@@ -39,7 +39,7 @@ export const EFFECTS = [
   { id: 'vhs', name: 'VHS tape' }, { id: 'old', name: 'Old film' }, { id: 'scan', name: 'Screen lines' }, { id: 'leak', name: 'Light leak' },
   { id: 'snow', name: 'Snow' }, { id: 'rain', name: 'Rain' }, { id: 'confetti', name: 'Confetti' }, { id: 'focus', name: 'Soft edges' },
   { id: 'spot', name: 'Spotlight' }, { id: 'rush', name: 'Zoom blur' }, { id: 'strobe', name: 'Strobe' }, { id: 'wave', name: 'Waves' },
-  { id: 'kaleido', name: 'Kaleidoscope' },
+  { id: 'kaleido', name: 'Kaleidoscope' }, { id: 'flare', name: 'Lens flare' }, { id: 'fisheye', name: 'Fisheye' }, { id: 'lens', name: 'Color fringe' },
 ];
 
 export const TRANSITIONS = [

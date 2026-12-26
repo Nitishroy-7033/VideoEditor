@@ -7,6 +7,7 @@ import { drawScene, itemsAt, type Source } from './draw';
 import { openPicture, openSound, type PictureReader, type SoundReader } from './files';
 import { Chain, loadDenoise, loudness, panner } from './sound';
 import { stretch } from './stretch';
+import { prepare } from './vision';
 
 export interface ExportOptions { short: number; fps: number; quality: 'small' | 'good' | 'best' }
 const RATE = 48000;
@@ -25,6 +26,7 @@ export const fileSize = (p: Project, o: ExportOptions) => ((videoBits(p, o) + SO
 export async function exportVideo(p: Project, media: Media[], o: ExportOptions, file: SaveFile, signal: AbortSignal, onProgress: (done: number) => void) {
   const files = new Map(media.filter((m) => m.url).map((m) => [m.id, m]));
   const mediaOf = (id?: string) => (id ? files.get(id) : undefined);
+  await prepare(p);
   const total = totalLength(p);
   const [w, h] = sceneSize(p.ratio, o.short);
   const canvas = document.createElement('canvas');

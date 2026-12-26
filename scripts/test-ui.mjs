@@ -18,6 +18,8 @@ const MAKE = {
     '-filter_complex', '[1:v]trim=0:3,setpts=PTS-STARTPTS[b];[0:v][b]concat=n=2:v=1[v]', '-map', '[v]', '-map', '2:a', '-t', '6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '30', '-c:a', 'aac'],
   // Something red on green, for the green screen.
   'green.mp4': ['-f', 'lavfi', '-i', 'color=0x00B140:s=640x360:r=30:d=3', '-vf', 'drawbox=x=220:y=80:w=200:h=200:color=red:t=fill', '-c:v', 'libx264', '-pix_fmt', 'yuv420p'],
+  // A colorful square of 90 pixels that moves over grey from 80, 120 to 380, 180 in 3 seconds.
+  'mover.mp4': ['-f', 'lavfi', '-i', 'color=0x606060:s=640x360:r=30:d=3', '-f', 'lavfi', '-i', 'testsrc2=s=90x90:r=1:d=1', '-filter_complex', '[1:v]trim=end_frame=1,loop=-1:1,setpts=N/30/TB[s];[0:v][s]overlay=x=80+100*t:y=120+20*t:shortest=0:eof_action=repeat', '-t', '3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p'],
   // One second of tone, one of silence, three times.
   'pauses.wav': ['-f', 'lavfi', '-i', 'sine=300:r=48000:d=6', '-af', "volume='if(lt(mod(t,2),1),0.5,0)':eval=frame", '-ac', '2'],
   'photo.png': ['-f', 'lavfi', '-i', 'testsrc=s=800x600:d=1', '-frames:v', '1'],
@@ -40,7 +42,7 @@ const tests = readdirSync(join(ROOT, 'tests/ui')).filter((f) => f.endsWith('.tes
 if (!tests.length) { console.error('No tests with this name in tests/ui'); process.exit(1); }
 
 // No hot reload: a file that is saved during the tests must not restart the page.
-const server = await createServer({ root: ROOT, server: { port: 0, hmr: false, watch: null, fs: { strict: false } }, logLevel: 'error' });
+const server = await createServer({ root: ROOT, server: { port: 0, hmr: false, watch: { ignored: ['**'] }, fs: { strict: false } }, logLevel: 'error' });
 await server.listen();
 const url = `http://localhost:${server.httpServer.address().port}/`;
 const run = spawn(process.execPath, ['--test', '--test-concurrency=4', '--test-reporter=spec', ...tests], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, UI_URL: url, UI_FILES: FILES } });

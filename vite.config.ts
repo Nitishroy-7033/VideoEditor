@@ -5,7 +5,8 @@ export default defineConfig({
   plugins: [react()],
   // Relative paths so the same build loads from file:// (Electron) and https://localhost (Capacitor).
   base: './',
-  server: { port: 5173 },
+  // Other checkouts of this project may lie in .claude. A build there must not disturb this one.
+  server: { port: 5173, watch: { ignored: ['**/.claude/**', '**/test-results/**'] } },
   worker: { format: 'es' },
   // Only a worker uses it, so it would be found late and restart the page during development.
   optimizeDeps: { include: ['@huggingface/transformers'] },

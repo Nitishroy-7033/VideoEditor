@@ -1,8 +1,8 @@
 // The scene. Its shape follows the ratio of the project. Pictures and texts can be moved, sized and turned right here.
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { boxOf, itemsAt } from '../engine/draw';
-import { clamp, editItem, isLocked, isVisual, posed, ratioValue, sceneSize, type Item } from '../model/project';
+import { clamp, editItem, isLocked, isVisual, lengthOf, posed, ratioValue, sceneSize, type Item } from '../model/project';
 import { useTime, type Editor } from './useEditor';
 
 const MORPH = 450; // ms that a change of the ratio takes
@@ -152,7 +152,9 @@ export function Preview({ ed, onOpen, onEditText }: { ed: Editor; onOpen(): void
         {lines !== 'none' && <span className={`scene__lines scene__lines--${lines}`} aria-hidden><i /><i /></span>}
         {guides.x && <span className="scene__guide scene__guide--x" />}
         {guides.y && <span className="scene__guide scene__guide--y" />}
-        {ed.item && <Handles ed={ed} item={ed.item} k={k} W={W} H={H} begin={begin} />}
+        {ed.item && !ed.drawing && <Way ed={ed} item={ed.item} />}
+        {ed.item && !ed.drawing && <Handles ed={ed} item={ed.item} k={k} W={W} H={H} begin={begin} />}
+        {ed.drawing && <Pen key={ed.drawing.kind} ed={ed} kind={ed.drawing.kind} />}
         {!project.items.length && (
           <button type="button" className="scene__empty" onPointerDown={(e) => e.stopPropagation()} onClick={onOpen}>
             <b>Import a video to start</b>
@@ -161,6 +163,79 @@ export function Preview({ ed, onOpen, onEditText }: { ed: Editor; onOpen(): void
         )}
       </div>
     </div>
+  );
+}
+
+type Point = [x: number, y: number];
+const lineOf = (points: Point[]) => points.map(([x, y], i) => `${i ? 'L' : 'M'}${x * 100} ${y * 100}`).join(' ');
+
+/** Lies over the picture while something is drawn: a box, a way, or a shape as one line or corner by corner. */
+function Pen({ ed, kind }: { ed: Editor; kind: 'mask' | 'path' | 'follow' }) {
+  const [points, setPoints] = useState<Point[]>([]);
+  const stroke = useRef<{ from: Point; far: boolean } | null>(null);
+  const [next, setNext] = useState<Point | null>(null); // where the next corner would be
+  const at = (e: React.PointerEvent): Point => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return [clamp((e.clientX - r.left) / r.width, 0, 1), clamp((e.clientY - r.top) / r.height, 0, 1)];
+  };
+  /** Pixels on the screen between two places. */
+  const apart = (e: React.PointerEvent, a: Point, b: Point) => { const r = e.currentTarget.getBoundingClientRect(); return Math.hypot((a[0] - b[0]) * r.width, (a[1] - b[1]) * r.height); };
+  const finish = (all: Point[]) => {
+    const [xs, ys] = [all.map((p) => p[0]), all.map((p) => p[1])];
+    const large = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) > 0.02;
+    if (large && all.length > (kind === 'mask' ? 2 : 1)) ed.drawn(all); else setPoints([]);
+  };
+  const box = kind === 'follow' && points.length === 2 ? [points[0], [points[1][0], points[0][1]] as Point, points[1], [points[0][0], points[1][1]] as Point] : points;
+  const shown = next && kind === 'mask' && points.length ? [...points, next] : box;
+  return (
+    <svg className="scene__draw" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="Draw here"
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        if (e.button) return;
+        const p = at(e);
+        e.currentTarget.setPointerCapture(e.pointerId);
+        if (kind === 'mask' && points.length > 2 && apart(e, p, points[0]) < 12) return finish(points);
+        stroke.current = { from: p, far: false };
+        setPoints(kind === 'mask' ? [...points, p] : [p]);
+      }}
+      onPointerMove={(e) => {
+        const p = at(e);
+        const s = stroke.current;
+        if (!s) return points.length ? setNext(p) : undefined;
+        if (!s.far && apart(e, p, s.from) < 6) return;
+        s.far = true;
+        setNext(null);
+        if (kind === 'follow') setPoints([s.from, p]);
+        else if (apart(e, p, points.at(-1)!) > 4) setPoints([...points, p]);
+      }}
+      onPointerUp={() => {
+        const s = stroke.current;
+        stroke.current = null;
+        if (s?.far) finish(points); else if (kind !== 'mask') setPoints([]);
+      }}
+      onPointerCancel={() => { stroke.current = null; setPoints([]); }}
+      onDoubleClick={(e) => { e.stopPropagation(); if (kind === 'mask') finish(points); }}
+    >
+      <path className={kind === 'path' ? 'is-open' : ''} d={shown.length ? `${lineOf(shown)}${kind === 'path' ? '' : ' Z'}` : ''} />
+    </svg>
+  );
+}
+
+const MANY = 24; // more keyframes than this are from a tracker, and their dots would hide the picture
+/** The way that a clip with keyframes takes. A dot is a keyframe; a click goes there. */
+function Way({ ed, item }: { ed: Editor; item: Item }) {
+  const { keys } = item;
+  const long = lengthOf(item);
+  const points = useMemo(() => (keys && keys.length > 1 ? Array.from({ length: 81 }, (_, i): Point => { const p = posed(item, item.at + (long * i) / 80); return [p.x, p.y]; }) : []), [item, keys, long]);
+  if (!points.some(([x, y]) => Math.abs(x - points[0][0]) + Math.abs(y - points[0][1]) > 0.01)) return null;
+  return (
+    <>
+      <svg className="scene__way" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden><path d={lineOf(points)} /></svg>
+      {keys!.length <= MANY && keys!.map((key, i) => (
+        <button key={key.at} type="button" className="scene__stop" aria-label={`Go to keyframe ${i + 1}`} style={{ left: `${key.x * 100}%`, top: `${key.y * 100}%` }}
+          onPointerDown={(e) => e.stopPropagation()} onClick={() => { ed.engine.pause(); ed.engine.seek(item.at + clamp(key.at, 0, long - 1e-3)); }} />
+      ))}
+    </>
   );
 }
 

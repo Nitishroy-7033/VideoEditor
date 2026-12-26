@@ -1,0 +1,196 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { FILES, launch, openApp, PHONE, pixel, saved } from './app.mjs';
+
+let browser;
+let person = false; // a real face is needed for some tests. It comes from the internet once
+before(async () => {
+  browser = await launch();
+  const [photo, video] = ['portrait.jpg', 'face.mp4'].map((n) => join(FILES, n));
+  if (!existsSync(photo)) {
+    const r = await fetch('https://storage.googleapis.com/mediapipe-assets/portrait.jpg').catch(() => null);
+    if (r?.ok) writeFileSync(photo, Buffer.from(await r.arrayBuffer()));
+  }
+  // The face moves to the left, 60 pixels a second.
+  if (existsSync(photo) && !existsSync(video)) spawnSync('ffmpeg', ['-v', 'error', '-y', '-loop', '1', '-i', photo, '-vf', "scale=-2:720,crop=360:360:'60*t':60,fps=30", '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', video]);
+  person = existsSync(video);
+});
+after(() => browser.close());
+
+const near = (a, b, by) => Math.abs(a - b) <= by;
+const alike = (a, b, by = 30) => [0, 1, 2].every((i) => near(a[i], b[i], by));
+/** Moves the mouse over the picture along places from 0 to 1. */
+async function drag(app, points) {
+  const r = await app.page.locator('.scene').boundingBox();
+  const at = ([x, y]) => [r.x + x * r.width, r.y + y * r.height];
+  await app.page.mouse.move(...at(points[0]));
+  await app.page.mouse.down();
+  for (const p of points.slice(1)) await app.page.mouse.move(...at(p), { steps: 6 });
+  await app.page.mouse.up();
+}
+const button = (app, name) => app.page.getByRole('button', { name, exact: true });
+const export_ = (app) => saved(app, async () => {
+  await app.page.locator('.topbar, header').getByRole('button', { name: 'Export', exact: true }).last().click();
+  await app.page.getByRole('button', { name: 'Choose where to save' }).click();
+});
+
+describe('effects', { concurrency: 3 }, () => {
+  test('a person is cut out and the background is blurred, also in the exported file', async (t) => {
+    if (!person) return t.skip('no picture of a person');
+    const app = await openApp(browser, { files: ['face.mp4'] });
+    await app.ed((e) => { e.change((p) => ({ ...p, ratio: '1:1', background: { ...p.background, color: '#0000FF' } })); e.setSelected(e.project.items[0].id); });
+    await app.view('Effects');
+    await app.page.getByRole('tab', { name: 'Cutout' }).click();
+    await app.seek(0.5);
+    const face = await app.color(0.66, 0.3);
+    await app.page.getByRole('switch', { name: 'Find the person' }).click();
+    await app.page.waitForFunction(() => { const c = document.querySelector('.scene canvas'); const d = c.getContext('2d').getImageData(6, 6, 1, 1).data; return d[2] > 200 && d[0] < 40; }, null, { timeout: 30000 });
+    await app.shot('person-removed');
+    const kept = await app.color(0.66, 0.3);
+    assert.ok(alike(kept, face, 12), `the face stays: ${face} became ${kept}`);
+    const file = await export_(app);
+    assert.ok(alike(pixel(file, 1, 0.03, 0.03), [0, 0, 255], 40), `the corner is ${pixel(file, 1, 0.03, 0.03)}`);
+    await app.page.keyboard.press('Escape');
+    await app.ed((e) => e.setExporting(false));
+    await app.ed((e) => e.setSelected(e.project.items[0].id));
+    await app.page.getByRole('radio', { name: 'Background: Blur' }).click();
+    await app.seek(0.6);
+    await app.shot('person-blur');
+    assert.ok(!alike(await app.color(0.03, 0.03), [0, 0, 255], 40), 'the background is there again');
+    await app.healthy();
+    await app.page.context().close();
+  });
+
+  test('a text follows a thing, and a hidden face stays hidden', async (t) => {
+    const app = await openApp(browser, { files: ['mover.mp4'] });
+    await app.view('Effects');
+    await app.seek(1);
+    await app.ed((e) => e.addText({ content: 'Hi' }));
+    await app.ed((e) => e.edit({ x: 0.35, y: 0.2 }));
+    await app.page.getByRole('tab', { name: 'Animate' }).click();
+    await button(app, 'Open Follow').click();
+    await button(app, 'A thing').click();
+    // At 1 s the square is at 180, 140 and 90 wide, in a picture of 640 x 360.
+    await drag(app, [[176 / 640, 136 / 360], [274 / 640, 234 / 360]]);
+    await app.page.waitForFunction(() => window.editor.item?.keys?.length > 1, null, { timeout: 60000 });
+    const ways = await app.ed((e) => { const k = e.item.keys; const v = e.project.items.find((i) => i.type === 'video'); return { first: k[0], last: k.at(-1), v: v.at, text: e.item.at }; });
+    // The text begins at 1 s and the square goes 100 pixels a second to the right, 20 down.
+    const seconds = ways.last.at - ways.first.at;
+    assert.ok(seconds > 1.8, `followed for ${seconds} s`);
+    assert.ok(near(ways.last.x - ways.first.x, (seconds * 100) / 640, 0.015), `x ${ways.last.x - ways.first.x}`);
+    assert.ok(near(ways.last.y - ways.first.y, (seconds * 20) / 360, 0.015), `y ${ways.last.y - ways.first.y}`);
+    await app.shot('follow-thing');
+    await app.healthy();
+    await app.page.context().close();
+
+    if (!person) return t.diagnostic('no picture of a person');
+    const two = await openApp(browser, { files: ['face.mp4'] });
+    await two.ed((e) => e.change((p) => ({ ...p, ratio: '1:1' })));
+    await two.view('Effects');
+    await two.seek(0);
+    await two.ed((e) => e.addEffect('pixel', 'Pixelate'));
+    await two.page.getByLabel('Place of the effect').selectOption('circle');
+    await two.seek(1);
+    await button(two, 'A face').click();
+    await two.page.waitForFunction(() => window.editor.item?.auto?.['mask.x']?.length > 1, null, { timeout: 60000 });
+    const xs = await two.ed((e) => e.item.auto['mask.x'].map((s) => s.value));
+    assert.ok(near(xs[0] - xs.at(-1), (60 * 1.9) / 360, 0.05), `the face goes left by ${xs[0] - xs.at(-1)}`);
+    const place = await two.ed((e) => [e.item.auto['mask.x'][0].value, e.item.auto['mask.y'][0].value]);
+    assert.ok(near(place[0], 0.77, 0.1) && near(place[1], 0.3, 0.12), `the mask went to the face: ${place}`);
+    await two.shot('follow-face');
+    await two.healthy();
+    await two.page.context().close();
+  });
+
+  test('a mask is drawn with a line and corner by corner', async () => {
+    const app = await openApp(browser, { files: ['green.mp4'] });
+    await app.ed((e) => { e.change((p) => ({ ...p, background: { ...p.background, color: '#0000FF' } })); e.setSelected(e.project.items[0].id); });
+    await app.view('Effects');
+    await app.page.getByRole('tab', { name: 'Cutout' }).click();
+    await button(app, 'Draw a shape in the picture').click();
+    await drag(app, [[0.1, 0.1], [0.5, 0.1], [0.5, 0.9], [0.1, 0.9], [0.1, 0.15]]);
+    await app.page.waitForFunction(() => window.editor.item.mask?.shape === 'path');
+    assert.ok(alike(await app.color(0.2, 0.5), [0, 177, 64]), 'inside stays');
+    assert.ok(alike(await app.color(0.8, 0.5), [0, 0, 255]), 'outside is gone');
+    await button(app, 'Draw a shape in the picture').click();
+    const r = await app.page.locator('.scene').boundingBox();
+    for (const [x, y] of [[0.6, 0.2], [0.95, 0.2], [0.95, 0.9], [0.6, 0.9], [0.6, 0.2]]) await app.page.mouse.click(r.x + x * r.width, r.y + y * r.height);
+    await app.page.waitForFunction(() => window.editor.item.mask.points.length === 4);
+    assert.ok(alike(await app.color(0.8, 0.5), [0, 177, 64]), 'the new shape shows');
+    assert.ok(alike(await app.color(0.2, 0.5), [0, 0, 255]));
+    assert.ok(alike(await app.color(0.56, 0.5), [0, 0, 255]));
+    await app.ed((e) => e.edit({ mask: { ...e.item.mask, grow: 60 } }));
+    await app.page.waitForTimeout(300);
+    assert.ok(!alike(await app.color(0.56, 0.5), [0, 0, 255]), 'the edge moved out');
+    await app.shot('mask-drawn');
+    await app.healthy();
+    await app.page.context().close();
+  });
+
+  test('a clip takes a drawn way, smears while it moves, and has its own curve', async () => {
+    const app = await openApp(browser, { files: ['green.mp4'] });
+    await app.ed((e) => { e.setSelected(e.project.items[0].id); e.edit({ scale: 0.3 }); });
+    await app.view('Effects');
+    await app.page.getByRole('tab', { name: 'Animate' }).click();
+    await button(app, 'Draw the way in the picture').click();
+    await drag(app, [[0.1, 0.5], [0.5, 0.2], [0.9, 0.5]]);
+    await app.page.waitForFunction(() => window.editor.item.keys?.length >= 3);
+    await app.seek(1.5);
+    await app.shot('drawn-way');
+    const sharp = await app.color(0.5, 0.36);
+    // 80 % of the picture in 3 s is slow. Half a second makes the smear easy to see.
+    await app.ed((e) => e.edit({ keys: [{ at: 0, x: 0.1, y: 0.5, scale: 0.3, turn: 0, opacity: 1, ease: 'linear' }, { at: 0.5, x: 0.9, y: 0.5, scale: 0.3, turn: 0, opacity: 1, ease: 'linear' }] }));
+    await app.seek(0.25);
+    const edge = await app.color(0.36, 0.42);
+    await app.ed((e) => e.edit({ smear: 100 }));
+    await app.page.waitForTimeout(300);
+    const soft = await app.color(0.36, 0.42);
+    assert.ok(soft[1] > 5 && soft[1] < 172 && !alike(edge, soft, 5), `${edge} became ${soft}, before ${sharp}`);
+    await app.shot('motion-blur');
+    await app.seek(0);
+    await app.page.getByLabel('Speed to the next keyframe').selectOption('curve');
+    const box = app.page.getByRole('slider', { name: /to the next keyframe: start/ });
+    await box.focus();
+    for (let i = 0; i < 6; i++) await app.page.keyboard.press('ArrowRight');
+    assert.ok(near(await app.ed((e) => e.item.keys[0].curve[0]), 0.55, 0.011));
+    await app.shot('own-curve');
+    await app.healthy();
+    await app.page.context().close();
+  });
+
+  test('the lens effects change the picture, and a flare can be moved', async () => {
+    const app = await openApp(browser, { files: ['scenes.mp4'] });
+    await app.view('Effects');
+    await app.seek(1);
+    const spots = [[0.2, 0.2], [0.31, 0.27], [0.8, 0.8], [0.5, 0.5]];
+    const look = async () => { const out = []; for (const [x, y] of spots) out.push(await app.color(x, y)); return JSON.stringify(out); };
+    const plain = await look();
+    for (const [id, name] of [['flare', 'Lens flare'], ['fisheye', 'Fisheye'], ['lens', 'Color fringe']]) {
+      await app.page.getByRole('button', { name, exact: true }).click();
+      await app.ed((e) => e.edit({ effect: { ...e.item.effect, amount: 100 } }));
+      await app.seek(1.02);
+      assert.notEqual(await look(), plain, name);
+      await app.shot(`effect-${id}`);
+    }
+    await app.healthy();
+    await app.page.context().close();
+  });
+
+  test('phone: the panels of the effects fit', async () => {
+    const app = await openApp(browser, { size: PHONE, files: ['green.mp4'] });
+    await app.view('Effects');
+    await app.ed((e) => e.setSelected(e.project.items[0].id));
+    await app.page.waitForTimeout(300);
+    await app.page.getByRole('button', { name: 'Cutout' }).click();
+    await app.page.getByLabel('Mask shape').selectOption('circle');
+    await app.page.waitForTimeout(300);
+    await app.shot('phone-cutout');
+    await button(app, 'Draw a shape in the picture').click();
+    await app.shot('phone-draw');
+    await app.healthy();
+    await app.page.context().close();
+  });
+});

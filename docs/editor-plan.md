@@ -12,13 +12,14 @@ Date: 2026-12-27. Goal: every control in the editor does real work on this compu
 | Scene | Ratio changes the real canvas. Each clip can fit or fill. Background is a color or a blurred copy |
 | Picture | Position, size, turn, flip, crop, blend, opacity, 9 color adjustments, filters with strength |
 | Text | Content, font, size, spacing, line height, weight, align, case, color, box, border, shadow |
-| Effects | Work on everything below them for as long as their clip lasts |
+| Effects | Work on everything below them for as long as their clip lasts, or only inside a shape. Lens flare, fisheye and more in `src/engine/warp.ts` |
 | Transitions | At the start and the end of a clip. Two clips that touch are blended |
 | Sound | Volume up to 200%, fades, speed, sound taken out of a video, voice recording |
 | Projects | Saved automatically on this device. New, open, rename, duplicate, delete |
 | Export | MP4 (H.264, AAC): HD to 4K, 24, 30 or 60 frames a second, three qualities, cancel |
-| Animate | Keyframes for place, size, turn and opacity, slow moves, repeating moves, text letter by letter |
-| Cutout | One color removed (green screen), masks with a soft edge |
+| Animate | Keyframes for place, size, turn and opacity with an own speed curve, a way drawn in the picture, motion blur, slow moves, repeating moves, text letter by letter |
+| Cutout | People without a green screen (MediaPipe on this device, `src/engine/vision.ts`), one color removed, masks as a ready or drawn shape |
+| Follow | A clip or a mask moves with a thing or a face (`src/engine/track.ts`). The result are normal keyframes (`src/model/follow.ts`) |
 | Clip tools | Several clips at once, freeze frame, reverse, replace, save the picture |
 | Captions | Written from the sound on this device (Whisper, `src/engine/speech.ts`), from a text or an SRT / VTT file. Ready looks, some show the said word. Saved as SRT |
 | Sound tools | Noise reduction, equalizer, music gets quieter while others are heard |

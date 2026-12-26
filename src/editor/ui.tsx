@@ -258,6 +258,44 @@ export function ColorField({ value, label, onChange }: { value: string; label: s
   );
 }
 
+type Handles = [x1: number, y1: number, x2: number, y2: number];
+/** How a movement speeds up and slows down: from the left bottom to the right top, with two handles. */
+export function CurveBox({ label, value, onChange }: { label: string; value: Handles; onChange(v: Handles): void }) {
+  const box = useRef<SVGSVGElement>(null);
+  const [x1, y1, x2, y2] = value.map((v, i) => (i % 2 ? 100 - v * 100 : v * 100));
+  const put = (n: 0 | 1, x: number, y: number) => {
+    const next = [...value] as Handles;
+    next[n * 2] = tidy(Math.max(0, Math.min(1, x)));
+    next[n * 2 + 1] = tidy(Math.max(-0.3, Math.min(1.3, y)));
+    onChange(next);
+  };
+  const handle = (n: 0 | 1) => ({
+    tabIndex: 0, role: 'slider', 'aria-label': `${label}: ${n ? 'end' : 'start'}`, 'aria-valuenow': value[n * 2 + 1], 'aria-valuetext': `${value[n * 2]}, ${value[n * 2 + 1]}`,
+    onPointerDown: (e: React.PointerEvent) => e.currentTarget.setPointerCapture(e.pointerId),
+    onPointerMove: (e: React.PointerEvent) => {
+      if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+      const at = new DOMPoint(e.clientX, e.clientY).matrixTransform(box.current!.getScreenCTM()!.inverse());
+      put(n, at.x / 100, 1 - at.y / 100);
+    },
+    onKeyDown: (e: React.KeyboardEvent) => {
+      const step = { ArrowLeft: [-0.05, 0], ArrowRight: [0.05, 0], ArrowUp: [0, 0.05], ArrowDown: [0, -0.05] }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      e.stopPropagation(); // the arrows also move the playhead
+      put(n, value[n * 2] + step[0], value[n * 2 + 1] + step[1]);
+    },
+  });
+  return (
+    <svg ref={box} className="curvebox" viewBox="-8 -38 116 176" role="group" aria-label={label}>
+      <rect width={100} height={100} />
+      <path className="curvebox__arm" d={`M0 100 L${x1} ${y1} M100 0 L${x2} ${y2}`} />
+      <path className="curvebox__line" d={`M0 100 C${x1} ${y1} ${x2} ${y2} 100 0`} />
+      <circle cx={x1} cy={y1} r={5} {...handle(0)} />
+      <circle cx={x2} cy={y2} r={5} {...handle(1)} />
+    </svg>
+  );
+}
+
 export function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="frow">

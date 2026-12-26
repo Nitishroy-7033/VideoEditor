@@ -73,7 +73,7 @@ export default function App() {
         save: () => void now.save(), export: () => { if (now.total) now.setExporting(true); }, settings: () => now.setAdjusting(true),
       };
       const action = actionFor(settings.keys, combo);
-      const run = combo === 'Escape' ? () => { now.setPicking(false); now.setTool('select'); now.setSelected(null); } : action && runs[action];
+      const run = combo === 'Escape' ? () => { now.setPicking(false); if (now.drawing) return now.setDrawing(null); now.setTool('select'); now.setSelected(null); } : action && runs[action];
       if (!run) return;
       e.preventDefault(); // also stops Space from pressing the button that has the focus
       run();

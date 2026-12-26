@@ -69,7 +69,7 @@
 .swatch input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .addline { display: flex; align-items: center; justify-content: space-between; height: var(--control-l); padding: 0 var(--space-10); }
 .optional { display: flex; align-items: center; gap: var(--space-4); }
-.optional .swatchbox { flex: 1; }
+.optional .swatchbox, .optional .select { flex: 1; }
 
 /* ---------- Choices ---------- */
 .seg { display: flex; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius); background: var(--inset); }
@@ -206,6 +206,13 @@
 .dialog__bar, .worknote progress { appearance: none; width: 100%; height: 4px; border: 0; border-radius: var(--radius-xs); overflow: hidden; background: var(--app); }
 .dialog__bar::-webkit-progress-bar, .worknote progress::-webkit-progress-bar { background: transparent; }
 .dialog__bar::-webkit-progress-value, .worknote progress::-webkit-progress-value { background: var(--value); }
+
+/* The curve of a movement */
+.curvebox { width: 100%; max-height: 150px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--inset); touch-action: none; }
+.curvebox rect { fill: none; stroke: var(--line-strong); }
+.curvebox__arm { fill: none; stroke: var(--text-3); }
+.curvebox__line { fill: none; stroke: var(--value); stroke-width: 2.5; }
+.curvebox circle { fill: var(--text); cursor: grab; }
 
 /* ---------- Larger parts for fingers ---------- */
 @media (pointer: coarse) {

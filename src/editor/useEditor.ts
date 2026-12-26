@@ -1,9 +1,11 @@
 // Connects the project, the engine and the screen. Desktop and phone layouts share this one state.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { CAPTION_LOOKS, LOOPS, makeSound, SHAPES, SOUNDS, STICKERS, TEXT, type Template, NEW_COLORS } from '../data/catalog';
+import { boxOf, inPicture, itemsAt, onScene } from '../engine/draw';
 import { Engine } from '../engine/Engine';
 import { addCaptions, captionsOf, cuesOf, cutText, parseSrt, spread, toSrt, type Cue } from '../model/captions';
 import * as db from '../model/db';
+import { drawnMask, followKeys, followMask, pathKeys, steady } from '../model/follow';
 import { readMedia, type Media, type MediaMeta } from '../model/media';
 import * as P from '../model/project';
 import type { Item, Project } from '../model/project';
@@ -27,6 +29,9 @@ function readSettings(): Settings {
     return cleanSettings({ exportShort: old.short, exportFps: old.fps, exportQuality: old.quality, ...stored });
   } catch { return DEFAULTS; }
 }
+
+/** What the next line or box in the picture is for: the edge of a mask, the way of a clip, or the thing that a clip or mask follows. */
+export type Drawing = { kind: 'mask' } | { kind: 'path' } | { kind: 'follow'; what: 'clip' | 'mask'; grow: boolean };
 
 /** The screens of the desktop, each for one kind of work. */
 export const VIEWS = [['edit', 'Edit', 'scissors'], ['audio', 'Audio', 'sound'], ['color', 'Color', 'wheels'], ['effects', 'Effects', 'sparkles'], ['export', 'Export', 'export']] as const;
@@ -58,6 +63,7 @@ export function useEditor() {
   const [settings, setSettingsState] = useState(readSettings);
   const [zoom, setZoom] = useState(60); // pixels for one second
   const [tool, setTool] = useState<'select' | 'cut'>('select');
+  const [drawing, setDrawing] = useState<Drawing | null>(null);
   const [picking, setPicking] = useState<false | 'neutral' | 'chroma'>(false); // choosing a color in the picture
   const [recording, setRecording] = useState(false);
   const [projects, setProjects] = useState<db.Saved[]>([]);
@@ -668,6 +674,87 @@ export function useEditor() {
     } });
   }, [edit, engine, item, picking]);
 
+  /* ---------- Drawing in the picture, and following ---------- */
+
+  useEffect(() => setDrawing(null), [selected]);
+
+  /** Moves the selected clip, or its mask, with something in a video. `box` are two corners in the scene; without them it is a face. */
+  const follow = useCallback(async (what: 'clip' | 'mask', grow: boolean, box?: [number, number][]) => {
+    const p = history.current.now;
+    const target = P.itemById(p, selected);
+    if (!target || lockedNote(target.id)) return;
+    if (working) return say('Wait until the other work is ready');
+    const time = engine.time;
+    if (time < target.at || time >= P.endOf(target)) return say('Move the playhead into the clip first');
+    const [W, H] = P.sceneSize(p.ratio);
+    const mediaOf = (id?: string) => media.current.find((m) => m.id === id);
+    const own = what === 'mask' && target.type === 'video';
+    const middle = box && [(box[0][0] + box[1][0]) / 2, (box[0][1] + box[1][1]) / 2];
+    const video = own ? target : itemsAt(p, time).reverse().map((d) => d.item).find((i) => {
+      if (i.type !== 'video' || i.id === target.id || time < i.at || time >= P.endOf(i)) return false;
+      const [x, y] = middle ? inPicture(P.posed(i, time), mediaOf(i.media), W, H, middle[0], middle[1]) : [0.5, 0.5];
+      return x >= 0 && x <= 1 && y >= 0 && y <= 1;
+    });
+    const file = mediaOf(video?.media);
+    if (!video || !file?.url) return say('There is no video here to follow');
+    const { l, t, r, b } = video.crop;
+    const [cw, ch] = [Math.max(0.05, 1 - l - r), Math.max(0.05, 1 - t - b)];
+    const shown = P.posed(video, time);
+    let area = null;
+    if (box) {
+      const place = boxOf(shown, file, W, H)!;
+      const [x, y] = inPicture(shown, file, W, H, middle![0], middle![1]);
+      area = { x: l + x * cw, y: t + y * ch, w: (Math.abs(box[1][0] - box[0][0]) * W * cw) / place.w, h: (Math.abs(box[1][1] - box[0][1]) * H * ch) / place.h };
+    }
+    const [from, to] = [Math.max(target.at, video.at), Math.min(P.endOf(target), P.endOf(video))];
+    const job = new AbortController();
+    const show = (done: number) => setWorking({ text: box ? 'Following it through the video' : 'Following the face', done, stop: () => job.abort() });
+    engine.pause();
+    show(0);
+    try {
+      const { track } = await import('../engine/track');
+      const found = await track(file, P.sourceAt(video, from - video.at), P.sourceAt(video, to - video.at) - 0.02, P.sourceAt(video, time - video.at), area, job.signal, show);
+      const now = P.itemById(history.current.now, target.id);
+      if (history.current.now.id !== p.id || !now) return;
+      if (found.length < 3) return say('It could not be followed. Mark something with clear edges');
+      const spots = steady(found.map((f) => {
+        const at = video.at + P.intoAt(video, f.source);
+        const [x, y] = [(f.x - l) / cw, (f.y - t) / ch];
+        const then = P.posed(video, at);
+        const [sx, sy] = own ? [x, y] : onScene(then, file, W, H, x, y);
+        return { time: at, x: sx, y: sy, size: own ? f.w : f.w * then.scale };
+      }));
+      const here = P.posed(now, time);
+      if (what === 'mask' && here.mask && !box) { // a face is found, so the mask goes there first
+        const place = own ? { w: W, h: H } : boxOf(shown, file, W, H)!;
+        const face = found.reduce((a, f) => (Math.abs(f.source - P.sourceAt(video, time - video.at)) < Math.abs(a.source - P.sourceAt(video, time - video.at)) ? f : a));
+        const at = spots[found.indexOf(face)];
+        here.mask = { ...here.mask, x: at.x, y: at.y, w: ((face.w / cw) * place.w * 1.3) / W, h: ((face.h / ch) * place.h * 1.6) / H };
+      }
+      change((q) => P.updateItem(q, now.id, what === 'mask' ? { mask: here.mask, ...followMask({ ...now, mask: here.mask }, spots, time, grow) } : { keys: followKeys({ ...here, keys: undefined }, spots, time, grow) }));
+      const last = spots.at(-1)!.time;
+      say(last < to - 0.25 ? `Followed until ${tc(last)}. After that it was not found` : 'It follows now. Every keyframe can be changed', true);
+    } catch (e) {
+      if (!job.signal.aborted) say(`Not followed: ${message(e)}`);
+    } finally {
+      setWorking(null);
+    }
+  }, [change, engine, lockedNote, say, selected, working]);
+
+  /** What was drawn in the picture. The points are places in the scene, 0 to 1. */
+  const drawn = useCallback((points: [number, number][]) => {
+    setDrawing(null);
+    const plain = P.itemById(history.current.now, selected);
+    if (!plain || !drawing || lockedNote(plain.id)) return;
+    if (drawing.kind === 'follow') return void follow(drawing.what, drawing.grow, points);
+    if (drawing.kind === 'path') return change((p) => P.updateItem(p, plain.id, { keys: pathKeys({ ...P.posed(plain, engine.time), keys: undefined }, points) }));
+    const [W, H] = P.sceneSize(history.current.now.ratio);
+    const now = P.posed(plain, engine.time);
+    const file = media.current.find((m) => m.id === plain.media);
+    const line = drawnMask(points.map(([x, y]) => inPicture(now, file, W, H, x, y)));
+    edit({ ...P.noAuto(plain, 'mask'), mask: { feather: 0, invert: false, ...plain.mask, shape: 'path', turn: 0, ...line } });
+  }, [change, drawing, edit, engine, follow, lockedNote, selected]);
+
   // An item that an undo took away cannot stay selected.
   useEffect(() => {
     const there = selection.filter((id) => P.itemById(project, id));
@@ -682,7 +769,7 @@ export function useEditor() {
     settle, undo, redo,
     canUndo: history.current.past.length > 0, canRedo: history.current.future.length > 0,
     toast, setToast, say, saved, save, busy,
-    settings, setSettings, zoom, setZoom, tool, setTool, loop, setLoop, picking, setPicking, pickColor,
+    settings, setSettings, zoom, setZoom, tool, setTool, loop, setLoop, picking, setPicking, pickColor, drawing, setDrawing, drawn, follow,
     projects, openProject, newProject, duplicateProject, deleteProject,
     importFiles, addMedia, removeMedia, addShape, addSticker, addSound, addText, addEffect, addTransition, applyTemplate,
     split, splitOne, link, linked, remove, duplicate, copy, paste, detach, setSpeed, setRamp, toggleStop, marker, record, recording,

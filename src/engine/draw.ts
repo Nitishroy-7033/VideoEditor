@@ -4,6 +4,8 @@ import type { MediaMeta } from '../model/media';
 import { wordAt } from '../model/captions';
 import { endOf, isVisual, itemBefore, lengthOf, posed, type Item, type Loop, type Mask, type Project, type TextStyle } from '../model/project';
 import { isPlain, recolor } from './chroma';
+import { personMask } from './vision';
+import { warp } from './warp';
 
 type Ctx = CanvasRenderingContext2D;
 export type Source = CanvasImageSource | null;
@@ -13,13 +15,12 @@ function scratch() {
   const canvas = document.createElement('canvas');
   return canvas.getContext('2d')!;
 }
-let layerCtx: Ctx | null = null;
-let copyCtx: Ctx | null = null;
+const kept: Partial<Record<'layer' | 'copy' | 'cut' | 'before' | 'one' | 'sum', Ctx>> = {};
 let measureCtx: Ctx | null = null;
 
 /** An empty canvas of this size, used again for every frame. */
-function blank(which: 'layer' | 'copy', w: number, h: number): Ctx {
-  const ctx = which === 'layer' ? (layerCtx ??= scratch()) : (copyCtx ??= scratch());
+function blank(which: keyof typeof kept, w: number, h: number): Ctx {
+  const ctx = (kept[which] ??= scratch());
   w = Math.max(1, Math.round(w));
   h = Math.max(1, Math.round(h));
   if (ctx.canvas.width !== w || ctx.canvas.height !== h) {
@@ -185,6 +186,23 @@ export function boxOf(item: Item, media: MediaMeta | undefined, W: number, H: nu
   else if (media) [w, h] = baseSize(item, media.width, media.height, W, H);
   return { x: item.x * W, y: item.y * H, w: w * item.scale, h: h * item.scale, turn: item.turn };
 }
+/** A point of the scene as a place in the picture of a clip. Both are 0 to 1. A clip without a picture, like an effect, has the scene. */
+export function inPicture(item: Item, media: MediaMeta | undefined, W: number, H: number, x: number, y: number): [number, number] {
+  const b = boxOf(item, media, W, H);
+  if (!b) return [x, y];
+  const a = (-b.turn * Math.PI) / 180;
+  const [dx, dy] = [x * W - b.x, y * H - b.y];
+  const [px, py] = [(dx * Math.cos(a) - dy * Math.sin(a)) / b.w, (dx * Math.sin(a) + dy * Math.cos(a)) / b.h];
+  return [0.5 + (item.flipX ? -px : px), 0.5 + (item.flipY ? -py : py)];
+}
+/** The other way round. */
+export function onScene(item: Item, media: MediaMeta | undefined, W: number, H: number, x: number, y: number): [number, number] {
+  const b = boxOf(item, media, W, H);
+  if (!b) return [x, y];
+  const a = (b.turn * Math.PI) / 180;
+  const [px, py] = [(item.flipX ? 0.5 - x : x - 0.5) * b.w, (item.flipY ? 0.5 - y : y - 0.5) * b.h];
+  return [(b.x + px * Math.cos(a) - py * Math.sin(a)) / W, (b.y + px * Math.sin(a) + py * Math.cos(a)) / H];
+}
 
 /* ---------- Color ---------- */
 
@@ -313,7 +331,7 @@ function edgeMotion(item: Item, time: number): Motion {
 /* ---------- Masks ---------- */
 
 /** A mask shape in a box from -1 to 1. */
-function maskPath(shape: string): Path2D {
+function maskPath({ shape, points: line }: Mask): Path2D {
   const path = new Path2D();
   const points = (n: number, inner: number) => {
     for (let i = 0; i < n * 2; i++) {
@@ -330,27 +348,37 @@ function maskPath(shape: string): Path2D {
     case 'star': points(5, 0.42); break;
     case 'diamond': path.moveTo(0, -1); path.lineTo(1, 0); path.lineTo(0, 1); path.lineTo(-1, 0); path.closePath(); break;
     case 'half': path.rect(-20, -20, 40, 20); break; // everything above a line
+    case 'path': for (const [x, y] of line ?? []) path.lineTo(x, y); path.closePath(); break;
     default: path.rect(-1, -1, 2, 2);
   }
   return path;
 }
 
 function applyMask(layer: Ctx, m: Mask, w: number, h: number) {
-  const shape = blank('copy', w, h);
-  const place = new DOMMatrix().translate(m.x * w, m.y * h).rotate(m.turn).scale((m.w * w) / 2, (m.h * h) / 2);
+  const least = Math.min(w, h);
+  const blur = (m.feather / 100) * least * 0.2;
+  const room = Math.ceil(blur * 3); // so a soft edge is not cut where the picture ends
+  const shape = blank('copy', w + room * 2, h + room * 2);
+  const place = new DOMMatrix().translate(room + m.x * w, room + m.y * h).rotate(m.turn).scale((m.w * w) / 2, (m.h * h) / 2);
   const path = new Path2D();
-  path.addPath(maskPath(m.shape), place);
-  if (m.feather) shape.filter = `blur(${(m.feather / 100) * Math.min(w, h) * 0.2}px)`;
+  path.addPath(maskPath(m), place);
   shape.fill(path);
+  if (m.grow) { // a line on the edge makes the shape larger, or takes a part away
+    shape.globalCompositeOperation = m.grow > 0 ? 'source-over' : 'destination-out';
+    shape.lineJoin = 'round';
+    shape.lineWidth = (Math.abs(m.grow) / 100) * least * 0.4;
+    shape.stroke(path);
+  }
   layer.globalCompositeOperation = m.invert ? 'destination-out' : 'destination-in';
   layer.globalAlpha = 1;
+  layer.filter = blur ? `blur(${blur}px)` : 'none';
+  layer.drawImage(shape.canvas, -room, -room);
   layer.filter = 'none';
-  layer.drawImage(shape.canvas, 0, 0, w, h);
 }
 
 /* ---------- One picture ---------- */
 
-function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: Source, m: Motion, W: number, H: number, into = Infinity) {
+function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: Source, m: Motion, W: number, H: number, into = Infinity, person: HTMLCanvasElement | null = null) {
   if (!item.text && !source) return;
   if (m.alpha <= 0 || m.scale <= 0) return;
   const u = unit(W, H);
@@ -390,7 +418,7 @@ function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: So
   ctx.scale(item.flipX ? -1 : 1, item.flipY ? -1 : 1);
 
   const { temperature, tint } = item.adjust;
-  if (!temperature && !tint && !item.mask) {
+  if (!temperature && !tint && !item.mask && !person) {
     ctx.filter = css;
     ctx.drawImage(source!, ...part, -w / 2, -h / 2, w, h);
   } else {
@@ -412,6 +440,19 @@ function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: So
     if (temperature || tint) {
       layer.globalCompositeOperation = 'destination-in'; // keeps see-through parts of a PNG see-through
       layer.drawImage(source!, ...part, 0, 0, lw, lh);
+    }
+    if (person && item.person) {
+      const cut = item.person.mode === 'remove' ? layer : blank('cut', lw, lh);
+      if (cut !== layer) cut.drawImage(layer.canvas, 0, 0);
+      cut.globalCompositeOperation = 'destination-in';
+      cut.drawImage(person, l * person.width, t * person.height, Math.max(0.05, 1 - l - r) * person.width, Math.max(0.05, 1 - t - b) * person.height, 0, 0, lw, lh);
+      if (cut !== layer) {
+        layer.globalCompositeOperation = 'source-over';
+        layer.filter = `blur(${(item.person.amount / 100) * Math.min(lw, lh) * 0.06}px)`;
+        layer.drawImage(layer.canvas, 0, 0);
+        layer.filter = 'none';
+        layer.drawImage(cut.canvas, 0, 0);
+      }
     }
     if (item.mask) applyMask(layer, item.mask, layer.canvas.width, layer.canvas.height);
     ctx.drawImage(layer.canvas, -w / 2, -h / 2, w, h);
@@ -437,7 +478,8 @@ function noiseTile() {
 /** The same time always gives the same number, so a paused frame does not change. */
 const random = (n: number) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
 
-function applyEffect(ctx: Ctx, kind: string, amount: number, t: number, W: number, H: number) {
+/** `x` and `y`: for effects that have a place. */
+function applyEffect(ctx: Ctx, kind: string, amount: number, t: number, W: number, H: number, x = 0.3, y = 0.25) {
   const a = amount / 100;
   if (a <= 0) return;
   const u = unit(W, H);
@@ -448,6 +490,27 @@ function applyEffect(ctx: Ctx, kind: string, amount: number, t: number, W: numbe
   ctx.save();
   switch (kind) {
     case 'blur': redraw(`blur(${a * 40 * u}px)`); break;
+    case 'fisheye': case 'lens': { const bent = warp(ctx.canvas, kind, a); if (bent) ctx.drawImage(bent, 0, 0); break; }
+    case 'flare': {
+      ctx.globalCompositeOperation = 'screen';
+      const spot = (at: number, r: number, color: string, alpha: number, flat = 1, ring = 0) => {
+        // Every spot lies on the line from the light through the middle.
+        ctx.setTransform(1, 0, 0, flat, (x + (0.5 - x) * at) * W, (y + (0.5 - y) * at) * H);
+        const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r * u);
+        g.addColorStop(0, `rgba(${color},${ring ? alpha * 0.25 : alpha})`);
+        if (ring) { g.addColorStop(0.8, `rgba(${color},${alpha * 0.5})`); g.addColorStop(0.92, `rgba(${color},${alpha})`); }
+        else g.addColorStop(0.25, `rgba(${color},${alpha * 0.35})`);
+        g.addColorStop(1, `rgba(${color},0)`);
+        ctx.fillStyle = g;
+        ctx.fillRect(-r * u, -r * u, 2 * r * u, 2 * r * u);
+      };
+      const breath = 0.94 + 0.06 * Math.sin(t * 3);
+      spot(0, 620, '255,214,160', 0.75 * a * breath);
+      spot(0, 150, '255,255,245', a);
+      spot(0, 1500, '150,190,255', 0.8 * a * breath, 0.012);
+      for (const [at, r, color, alpha, ring] of [[0.45, 46, '120,200,255', 0.35, 1], [0.8, 26, '255,190,120', 0.5, 0], [1.25, 90, '150,255,190', 0.16, 1], [1.6, 60, '255,140,190', 0.25, 1], [2.05, 170, '130,170,255', 0.2, 1]] as const) spot(at, r, color, alpha * a, 1, ring);
+      break;
+    }
     case 'mono': redraw(`grayscale(${a})`); break;
     case 'invert': redraw('invert(1)', a); break;
     case 'glow': ctx.globalCompositeOperation = 'screen'; redraw(`blur(${24 * u}px) brightness(1.1)`, a * 0.8); break;
@@ -638,6 +701,20 @@ function applyEffect(ctx: Ctx, kind: string, amount: number, t: number, W: numbe
 
 /* ---------- The whole scene ---------- */
 
+const BLURS = 16;
+/** Where a clip is while the shutter is open. Null when it stands still, so there is nothing to smear. */
+function smeared(item: Item, time: number): { own: Item; m: Motion }[] | null {
+  const open = (item.smear! / 100) / 10; // seconds
+  const last = endOf(item) - 1e-4;
+  const poses = Array.from({ length: BLURS }, (_, i) => {
+    const at = Math.min(last, Math.max(item.at, time + open * (i / (BLURS - 1) - 0.5)));
+    return { own: posed(item, at), m: motionAt(item, at) };
+  });
+  const place = ({ own, m }: (typeof poses)[number]) => [own.x + m.dx, own.y + m.dy, own.scale * m.scale, (own.turn + m.turn) / 90];
+  const first = place(poses[0]);
+  return poses.some((p) => place(p).some((v, i) => Math.abs(v - first[i]) > 5e-4)) ? poses : null;
+}
+
 /** `next` is there for a clip that only stays for the transition of the one behind it. */
 export interface Drawn { item: Item; time: number; next?: Item }
 
@@ -670,7 +747,7 @@ export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: str
     const lowest = list.find((d) => (d.item.type === 'video' || d.item.type === 'image') && d.time === time);
     const source = lowest && sourceOf(lowest.item);
     if (lowest && source) {
-      const back: Item = { ...lowest.item, keys: undefined, auto: undefined, mask: undefined, chroma: undefined, fit: 'fill', x: 0.5, y: 0.5, scale: 1.15, turn: 0, opacity: 1, blend: 'source-over', adjust: { ...lowest.item.adjust, blur: 100, sharpness: 0 } };
+      const back: Item = { ...lowest.item, keys: undefined, auto: undefined, mask: undefined, chroma: undefined, person: undefined, fit: 'fill', x: 0.5, y: 0.5, scale: 1.15, turn: 0, opacity: 1, blend: 'source-over', adjust: { ...lowest.item.adjust, blur: 100, sharpness: 0 } };
       drawItem(ctx, back, mediaOf(back.media), source, STILL, W, H);
       ctx.fillStyle = 'rgba(0,0,0,.25)';
       ctx.fillRect(0, 0, W, H);
@@ -680,15 +757,40 @@ export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: str
   let light = 0;
   const broken: { kind: string; amount: number }[] = [];
   for (const { item, time: at, next } of list) {
-    if (item.effect) applyEffect(ctx, item.effect.kind, posed(item, time).effect!.amount, time - item.at, W, H);
+    if (item.effect) {
+      const { effect, mask } = posed(item, time);
+      const before = mask && blank('before', W, H);
+      before?.drawImage(ctx.canvas, 0, 0);
+      applyEffect(ctx, effect!.kind, effect!.amount, time - item.at, W, H, effect!.x, effect!.y);
+      if (before) { // outside of the shape the picture stays as it was
+        applyMask(before, { ...mask, invert: !mask.invert }, W, H);
+        ctx.drawImage(before.canvas, 0, 0);
+      }
+    }
     else {
       const m = next ? leaving(next.tIn!.kind, (time - next.at) / next.tIn!.seconds) : motionAt(item, time);
       const [own, media, source] = [posed(item, at), mediaOf(item.media), item.text ? null : sourceOf(item)];
+      const person = own.person && source ? personMask(source as HTMLCanvasElement, own.person.soft / 100) : null;
+      const way = item.smear && !next ? smeared(item, time) : null;
+      if (way) {
+        const sum = blank('sum', W, H);
+        sum.globalCompositeOperation = 'lighter'; // adds up, so the parts together are the average
+        sum.globalAlpha = 1 / way.length;
+        for (const p of way) {
+          const one = blank('one', W, H);
+          drawItem(one, { ...p.own, blend: 'source-over' }, media, source, p.m, W, H, at - item.at, person);
+          sum.drawImage(one.canvas, 0, 0);
+        }
+        ctx.globalCompositeOperation = item.blend as GlobalCompositeOperation;
+        ctx.drawImage(sum.canvas, 0, 0);
+        ctx.globalCompositeOperation = 'source-over';
+        continue;
+      }
       // Each copy is a little weaker, so together they are the average of all.
       const copies = m.smear ? 12 : 1;
       for (let i = 0; i < copies; i++) {
         const dx = copies > 1 ? m.dx + m.smear! * (i / (copies - 1) - 0.5) : m.dx;
-        drawItem(ctx, own, media, source, { ...m, dx, alpha: m.alpha / (i + 1) }, W, H, at - item.at);
+        drawItem(ctx, own, media, source, { ...m, dx, alpha: m.alpha / (i + 1) }, W, H, at - item.at, person);
       }
       light = Math.max(light, m.light ?? 0);
       if (m.break && m.break.amount > 1) broken.push(m.break);

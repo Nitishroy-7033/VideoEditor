@@ -65,6 +65,7 @@ export interface Transition { kind: string; seconds: number }
 export type Ease = 'smooth' | 'linear' | 'hold' | 'in' | 'out' | 'curve';
 /** The two handles of a Bezier curve, like cubic-bezier() in CSS. */
 export type Curve = [x1: number, y1: number, x2: number, y2: number];
+export const CURVE: Curve = [0.25, 0.1, 0.25, 1];
 /** One value at one moment. `at` is in timeline seconds from the start of the clip, like in Key. */
 export interface Stop { at: number; value: number; ease: Ease; curve?: Curve }
 /** Place, size, turn and opacity at one moment. `at` is in timeline seconds from the start of the clip. */
@@ -72,7 +73,13 @@ export interface Key { at: number; x: number; y: number; scale: number; turn: nu
 export interface Loop { kind: string; amount: number; seconds: number } // amount 0 to 100, seconds for one round
 export interface Chroma { color: string; amount: number; soft: number; spill: number } // 0 to 100
 /** Place and size are parts of the picture: 0.5, 0.5, 1, 1 covers all of it. */
-export interface Mask { shape: string; x: number; y: number; w: number; h: number; turn: number; feather: number; invert: boolean }
+export interface Mask {
+  shape: string; x: number; y: number; w: number; h: number; turn: number; feather: number; invert: boolean;
+  /** For the shape `path`: a drawn line, inside the box from -1 to 1. */
+  points?: [number, number][];
+  /** Moves the edge out or in, -100 to 100. */
+  grow?: number;
+}
 /** From one point to the next the speed changes evenly. `at` is a place in the file in seconds, so a trim or a cut does not change it. */
 export interface RampPoint { at: number; speed: number }
 export interface Eq { low: number; mid: number; high: number } // decibel, -12 to 12
@@ -112,13 +119,18 @@ export interface Item {
   tIn: Transition | null;
   tOut: Transition | null;
   text?: TextStyle;
-  effect?: { kind: string; amount: number };
+  /** x and y: where it is, 0 to 1, for effects with a place. */
+  effect?: { kind: string; amount: number; x?: number; y?: number };
   keys?: Key[]; // sorted by time; may lie outside the clip after a trim, so a longer clip has them again
   /** Any other number that changes with the time. The name is its place in the item, like `volume`, `adjust.exposure` or `mask.x`. */
   auto?: Record<string, Stop[]>;
   loop?: Loop;
   chroma?: Chroma;
   mask?: Mask;
+  /** Finds the people in the picture and changes what is behind them. `amount` is the blur, 0 to 100, `soft` the edge. */
+  person?: { mode: 'remove' | 'blur'; amount: number; soft: number };
+  /** 0 to 100: how far a moving clip is smeared. */
+  smear?: number;
   eq?: Eq;
   denoise?: number; // 0 to 100
   duck?: number; // 0 to 100: how much quieter it gets while another clip can be heard
@@ -300,7 +312,7 @@ const EASE: Record<Exclude<Ease, 'curve'>, (k: number) => number> = {
 /** How far the way to the next keyframe is done, when `k` of the time is over. */
 export function eased(from: { ease: Ease; curve?: Curve }, k: number): number {
   if (from.ease !== 'curve') return EASE[from.ease](k);
-  const [x1, y1, x2, y2] = from.curve ?? [0.25, 0.1, 0.25, 1];
+  const [x1, y1, x2, y2] = from.curve ?? CURVE;
   const at = (a: number, b: number, t: number) => 3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
   let [low, high] = [0, 1];
   for (let i = 0; i < 24; i++) { const mid = (low + high) / 2; if (at(x1, x2, mid) < k) low = mid; else high = mid; }
