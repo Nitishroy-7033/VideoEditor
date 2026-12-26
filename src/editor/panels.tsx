@@ -9,7 +9,7 @@ import {
 } from '../model/project';
 import { ManySound, MoveBy, SoundPanel, WholeSoundPanel } from './audioPanels';
 import { AdjustPanel } from './colorPanels';
-import { AnchorSection, CornerRow, LayoutSection, MergeSection, OwnRatio, ScenesSection, SteadySection } from './editPanels';
+import { AnchorSection, CornerRow, LayoutSection, MergeSection, OwnRatio, resetPlace, ScenesSection, SteadySection } from './editPanels';
 import { CutoutPanel, EffectPanel, FollowSection } from './effectPanels';
 import { Button, ColorField, CurveBox, IconButton, MenuItem, NumField, Pop, Row, Section, Segmented, Select, SliderRow, SwitchRow } from './ui';
 import { CHROMA, keyedOf, tc, useTimeIf, type Editor, type Tab, type View } from './useEditor';
@@ -125,7 +125,7 @@ function ClipPanel({ ed, item }: { ed: Editor; item: Item }) {
       <header className="panel-head"><h2 className="ellipsis" title={item.name}>{item.name}</h2></header>
       <TimeSection ed={ed} item={item} />
       {picture && <FileSection ed={ed} item={item} />}
-      <Section title="Place" onReset={() => ed.edit({ x: 0.5, y: 0.5, ax: undefined, ay: undefined, scale: 1, turn: 0, flipX: false, flipY: false, fit: 'fit' })}>
+      <Section title="Place" onReset={() => resetPlace(ed, ed.item!)}>
         <div className="grid2">
           <NumField label="Position X" unit="x %" value={item.x * 100} onChange={(v) => ed.edit({ x: v / 100 }, 'x')} min={-50} max={150} />
           <NumField label="Position Y" unit="y %" value={item.y * 100} onChange={(v) => ed.edit({ y: v / 100 }, 'y')} min={-50} max={150} />
@@ -172,7 +172,7 @@ function FileSection({ ed, item }: { ed: Editor; item: Item }) {
   return (
     <Section title="File">
       <div className="grid2">
-        {item.merged && <Button icon="unmerge" title="Brings back the single clips" onClick={ed.takeApart}>Take apart</Button>}
+        {item.merged && <Button icon="unmerge" title="Brings back the single clips. Changes made to the merged clip are lost" onClick={ed.takeApart}>Take apart</Button>}
         {item.type === 'video' && <Button icon="freeze" title="Puts a still picture at the playhead" onClick={() => void ed.freeze()}>Freeze</Button>}
         {item.type !== 'image' && <Button icon="reverse" className={item.forward ? 'is-on' : ''} disabled={!!ed.working} onClick={() => void ed.reverse()}>{item.forward ? 'Play forward' : 'Reverse'}</Button>}
         <Pop label="Replace the file" className="btn btn--soft" button={<><Icon name="replace" size={16} /> Replace</>}>

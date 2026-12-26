@@ -80,9 +80,9 @@ Different: the camera studio joins its main clips without gaps. Here all layers 
 ## Rules for the newer tools
 
 - **Keyframes** hold the whole pose of a clip. Their time counts from the start of the clip. Split, trim and speed move them along.
-- **Reverse** writes a new file and keeps the first one in `forward`, so it can be undone at any time.
+- **Reverse** writes a new file and keeps the first one in `forward`, so it can be undone at any time. See-through parts stay see-through.
 - **Noise reduction** learns the noise in the quietest moment of the last two to four seconds, so the first seconds are cleaned less.
-- **Merge** draws the chosen clips into a new file (VP9 with see-through parts, else MP4) and keeps them in `merged`, so "Take apart" brings them back. `filesOf` names every file a project needs, also those inside merged clips. Changes made to the merged clip itself are gone after taking it apart.
+- **Merge** draws the chosen clips into a new file (VP9 with see-through parts, else MP4) and keeps them in `merged`, so "Take apart" brings them back. Effects and blend modes need the scene behind them: it is kept in the file when nothing lies below, else they only change the merged clips. `filesOf` names every file a project needs, also those inside merged clips. Changes made to the merged clip itself are gone after taking it apart.
 - **Anchor point** (`ax`, `ay`, normally the middle): `x` and `y` of a clip are the place of this point. `toMiddle` gives the way from it to the middle of the picture. `setAnchor` moves the place and all keyframes too, so the picture stays where it is.
 - **Layouts** only set the crop, size and place of the clips, for the ratio the scene has at that moment.
 - **Scene changes** compare small pictures. A change counts when it is much larger than those around it, and when the picture does not come back, so a flash is no cut.

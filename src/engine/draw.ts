@@ -398,7 +398,7 @@ function steadied(item: Item, source: Source, into: number): Source {
   // While it plays, the element shows a picture a little before or behind the clock. The correction has to be the one of that picture.
   const own = source instanceof HTMLVideoElement && !source.paused && 'VideoFrame' in window ? new VideoFrame(source) : null;
   if (own) time = own.timestamp / 1e6;
-  const fix = steadyAt(item.steady, Math.min(time, item.end));
+  const fix = steadyAt(item.steady, Math.min(time, item.end - 0.02)); // held on its last picture, like the source
   if (!fix) { own?.close(); return source; }
   const ctx = blank('steady', sw, sh);
   ctx.translate((0.5 + fix.x) * sw, (0.5 + fix.y) * sh);
@@ -510,15 +510,16 @@ function noiseTile() {
 /** The same time always gives the same number, so a paused frame does not change. */
 const random = (n: number) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
 
-/** `x` and `y`: for effects that have a place. */
-function applyEffect(ctx: Ctx, kind: string, amount: number, t: number, W: number, H: number, x = 0.3, y = 0.25) {
+/** `open`: the scene is see-through. There a changed picture takes the place of the old one, which would show beside it. `x` and `y`: for effects that have a place. */
+function applyEffect(ctx: Ctx, kind: string, amount: number, t: number, W: number, H: number, open: boolean, x = 0.3, y = 0.25) {
   const a = amount / 100;
   if (a <= 0) return;
   const u = unit(W, H);
   const tick = Math.floor(t * 12);
   const copy = () => { const c = blank('copy', W, H); c.drawImage(ctx.canvas, 0, 0); return c.canvas; };
-  const redraw = (filter: string, alpha = 1) => { const c = copy(); ctx.globalAlpha = alpha; ctx.filter = filter; ctx.drawImage(c, 0, 0); };
-  const zoomed = (s: number, dx = 0, dy = 0) => { const c = copy(); ctx.drawImage(c, (W - W * s) / 2 + dx, (H - H * s) / 2 + dy, W * s, H * s); };
+  const clear = () => { if (open) ctx.clearRect(0, 0, W, H); };
+  const redraw = (filter: string, alpha = 1) => { const c = copy(); if (alpha === 1) clear(); ctx.globalAlpha = alpha; ctx.filter = filter; ctx.drawImage(c, 0, 0); };
+  const zoomed = (s: number, dx = 0, dy = 0) => { const c = copy(); clear(); ctx.drawImage(c, (W - W * s) / 2 + dx, (H - H * s) / 2 + dy, W * s, H * s); };
   ctx.save();
   switch (kind) {
     case 'blur': redraw(`blur(${a * 40 * u}px)`); break;
@@ -585,13 +586,14 @@ function applyEffect(ctx: Ctx, kind: string, amount: number, t: number, W: numbe
       const c = copy();
       const d = 24 * a * u;
       ctx.fillStyle = '#000';
-      ctx.fillRect(0, 0, W, H);
+      if (open) clear(); else ctx.fillRect(0, 0, W, H);
       for (const [color, dx] of [['#f00', -d], ['#0f0', 0], ['#00f', d]] as const) {
         const one = blank('layer', W, H);
         one.drawImage(c, dx, 0);
         one.globalCompositeOperation = 'multiply';
         one.fillStyle = color;
         one.fillRect(0, 0, W, H);
+        if (open) { one.globalCompositeOperation = 'destination-in'; one.drawImage(c, dx, 0); }
         ctx.globalCompositeOperation = 'lighter';
         ctx.drawImage(one.canvas, 0, 0);
       }
@@ -602,6 +604,7 @@ function applyEffect(ctx: Ctx, kind: string, amount: number, t: number, W: numbe
       const small = blank('copy', W / size, H / size);
       small.drawImage(ctx.canvas, 0, 0, small.canvas.width, small.canvas.height);
       ctx.imageSmoothingEnabled = false;
+      clear();
       ctx.drawImage(small.canvas, 0, 0, W, H);
       break;
     }
@@ -660,6 +663,7 @@ function applyEffect(ctx: Ctx, kind: string, amount: number, t: number, W: numbe
     case 'wave': {
       const c = copy();
       const slice = Math.max(1, Math.round(4 * u));
+      clear();
       for (let y = 0; y < H; y += slice) {
         const dx = Math.sin(y / (60 * u) + t * 5) * 24 * a * u;
         // A little wider, so no empty edge shows.
@@ -794,6 +798,7 @@ export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: str
     }
   }
 
+  const open = p.background.color === 'transparent';
   let light = 0;
   const broken: { kind: string; amount: number }[] = [];
   for (const { item, time: at, next } of list) {
@@ -801,10 +806,12 @@ export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: str
       const { effect, mask } = posed(item, time);
       const before = mask && blank('before', W, H);
       before?.drawImage(ctx.canvas, 0, 0);
-      applyEffect(ctx, effect!.kind, effect!.amount, time - item.at, W, H, effect!.x, effect!.y);
+      applyEffect(ctx, effect!.kind, effect!.amount, time - item.at, W, H, open, effect!.x, effect!.y);
       if (before) { // outside of the shape the picture stays as it was
         applyMask(before, { ...mask, invert: !mask.invert }, W, H);
+        if (open) { applyMask(ctx, mask, W, H); ctx.globalCompositeOperation = 'lighter'; }
         ctx.drawImage(before.canvas, 0, 0);
+        ctx.globalCompositeOperation = 'source-over';
       }
     }
     else {
@@ -836,6 +843,6 @@ export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: str
       if (m.break && m.break.amount > 1) broken.push(m.break);
     }
   }
-  for (const { kind, amount } of broken) applyEffect(ctx, kind, amount, time, W, H);
-  if (light) { ctx.fillStyle = `rgba(255,255,255,${light})`; ctx.fillRect(0, 0, W, H); }
+  for (const { kind, amount } of broken) applyEffect(ctx, kind, amount, time, W, H, open);
+  if (light) { ctx.globalCompositeOperation = open ? 'source-atop' : 'source-over'; ctx.fillStyle = `rgba(255,255,255,${light})`; ctx.fillRect(0, 0, W, H); }
 }

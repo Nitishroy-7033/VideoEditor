@@ -120,12 +120,12 @@ export function movement(a: Grey, b: Grey): Step {
   for (let i = 0; i < found.length; i++) for (let j = i + 1; j < found.length; j++) {
     const way = fit([found[i], found[j]]);
     if (Math.abs(way[2]) > 0.2 || Math.abs(way[3]) > 0.2) continue;
-    const with_ = agrees(way, 0.8);
-    if (with_.length > group.length) group = with_;
+    const same = agrees(way, 0.8);
+    if (same.length > group.length) group = same;
   }
   if (group.length < Math.max(5, found.length * 0.3)) return start.diff > 22 ? { ...still, cut: true } : still;
-  group = agrees(fit(group), 0.5).length >= 5 ? agrees(fit(group), 0.5) : group;
-  const [tx, ty, k, l] = fit(group);
+  const best = agrees(fit(group), 0.5);
+  const [tx, ty, k, l] = fit(best.length >= 5 ? best : group);
   return { x: tx / a.w, y: ty / a.h, turn: Math.atan2(l, 1 + k) * DEG };
 }
 

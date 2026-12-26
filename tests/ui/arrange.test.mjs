@@ -147,6 +147,51 @@ describe('arrange', { concurrency: 2 }, () => {
     await app.healthy();
   });
 
+  test('an effect looks the same after merging, and turned around the clip stays see-through', async () => {
+    const app = await openApp(browser, { files: ['green.mp4', 'photo.png'] });
+    await app.ed((e) => { e.setSettings({ exportShort: 720, exportFps: 30 }); });
+    await app.page.waitForFunction(() => window.editor.settings.exportShort === 720);
+    // Half as large as the scene, everything turned into its negative.
+    await app.ed((e) => e.change((p) => {
+      const [green, photo] = p.items;
+      const effect = p.tracks.find((t) => t.kind === 'effect').id;
+      return { ...p, ratio: '16:9', background: { kind: 'color', color: '#204060' }, items: [{ ...green, scale: 0.5 }, { ...photo, id: 'fx', type: 'effect', media: undefined, name: 'Negative', track: effect, at: 0, end: 3, effect: { kind: 'invert', amount: 100 } }] };
+    }));
+    const merge = async () => {
+      await app.page.getByRole('button', { name: 'Merge into one clip' }).click();
+      await app.page.waitForFunction(() => window.editor.item?.merged, null, { timeout: 120000 });
+      await done(app);
+    };
+    const near = (a, b, note) => a.slice(0, 3).forEach((v, i) => assert.ok(Math.abs(v - b[i]) < 32, `${note}: ${a} is not ${b}`));
+    await go(app, 1);
+    await app.ed((e) => e.select(e.project.items.map((i) => i.id)));
+    const [inside, beside] = [await app.color(0.3, 0.3), await app.color(0.1, 0.1)];
+    near(beside, [223, 191, 159], 'the negative of the scene');
+    await merge();
+    await go(app, 1.02);
+    near(await app.color(0.3, 0.3), inside, 'the clip');
+    near(await app.color(0.1, 0.1), beside, 'the scene beside it');
+    await app.ed((e) => { e.undo(); });
+    // Two clips above a photo, then backwards.
+    await app.ed((e) => e.change((p) => {
+      const [green] = p.items;
+      const [top, low] = p.tracks.filter((t) => t.kind === 'video').map((t) => t.id);
+      const photo = e.library.find((m) => m.name === 'photo.png');
+      return { ...p, items: [{ ...green, scale: 0.3, track: top }, { ...green, id: 'b', at: 3, scale: 0.3, track: top }, { ...green, id: 'low', type: 'image', media: photo.id, source: 3600, end: 6, scale: 1, fit: 'fill', track: low }] };
+    }));
+    await go(app, 1);
+    const photo = await app.color(0.1, 0.2);
+    await app.ed((e) => e.select(e.project.items.filter((i) => i.id !== 'low').map((i) => i.id)));
+    await merge();
+    await app.page.getByRole('button', { name: 'Reverse', exact: true }).click();
+    await app.page.waitForFunction(() => window.editor.item?.forward, null, { timeout: 60000 });
+    await done(app);
+    await go(app, 1.02);
+    near(await app.color(0.1, 0.2), photo, 'the photo below');
+    assert.ok((await app.color(0.5, 0.5))[0] > 200, 'the red square in the middle');
+    await app.healthy();
+  });
+
   test('sounds alone become one sound', async () => {
     const app = await openApp(browser, { files: ['pauses.wav'] });
     await app.ed((e) => e.change((p) => ({ ...p, items: [{ ...p.items[0], end: 1 }, { ...p.items[0], id: 'b', at: 2, start: 2, end: 3 }] })));
@@ -234,6 +279,16 @@ describe('arrange', { concurrency: 2 }, () => {
     const pulled = await app.ed((e) => [e.item.x, e.item.y, e.item.scale]);
     assert.deepEqual(pulled.slice(0, 2), anchor);
     assert.ok(Math.abs(pulled[2] - 0.5) < 0.02, `${pulled[2]}`);
+    // Reset puts the point back too. The picture at another keyframe does not move.
+    await app.ed((e) => { e.engine.seek(2); e.toggleKey(); });
+    await go(app, 2);
+    const later = await frame();
+    await go(app, 0);
+    await app.ed((e) => e.toggleKey());
+    await app.page.locator('.sect', { has: app.page.getByRole('heading', { name: 'Place' }) }).first().getByRole('button', { name: 'Reset' }).first().click();
+    assert.deepEqual(await app.ed((e) => [e.item.ax, e.item.keys[0].x, e.item.keys[0].scale]), [undefined, 0.5, 1]);
+    await go(app, 2);
+    (await frame()).forEach((v, i) => assert.ok(Math.abs(v - later[i]) < 0.6, 'the later keyframe moved'));
     await app.healthy();
   });
 
