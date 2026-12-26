@@ -107,7 +107,7 @@ test('grade: values of the new sliders can have keyframes', () => {
   near(P.posed(lut, lut.at + 1).grade!.lut!.amount, 0.5, 0.01);
 });
 
-test('grade: for several clips, not for locked layers and texts', () => {
+test('grade: for several clips, not for locked layers, and only the simple colors for texts', () => {
   let p = P.placeItem(P.newProject(), video());
   p = P.placeItem(p, P.newItem({ type: 'image', name: 'b', media: 'n', at: 6 }));
   const ids = p.items.map((i) => i.id);
@@ -115,6 +115,9 @@ test('grade: for several clips, not for locked layers and texts', () => {
   assert.deepEqual(G.gradeClips(p, ids, g).items.map((i) => i.adjust.vibrance), [30, 30]);
   const locked = P.updateTrack(p, p.items[0].track, { locked: true });
   assert.equal(G.gradeClips(locked, [ids[0]], g).items[0].adjust.vibrance, undefined);
+  const text = P.placeItem(p, P.newItem({ type: 'text', name: 't', at: 0 }));
+  const [mine] = G.gradeClips(text, text.items.map((i) => i.id), { ...g, grade: { lut: { id: 'x', amount: 1 } }, wheels: P.NO_WHEELS }).items.slice(-1);
+  assert.deepEqual([mine.adjust.vibrance, mine.grade, mine.wheels], [30, undefined, undefined]);
 });
 
 /* ---------- LUT files ---------- */

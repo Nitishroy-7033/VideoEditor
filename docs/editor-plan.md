@@ -141,7 +141,7 @@ The switch in the middle of the top bar (or `Alt + 1` to `Alt + 5`) changes the 
 - Tone and curves are baked into a table of 256 colors with three rows (`bakeTables`). LUTs lie on the graphics card as one flat picture. Both are kept there, so several clips with other colors can be on the screen.
 - "One color only" chooses from the colors of the file, so other changes do not change the choice.
 - `Item.grade` has the curves, the one color and the LUT. `gradeOf` and `gradeChange` take and give all colors of a clip: copy, presets, stills and "Use on all" use them.
-- "Auto color" sets the exposure and the highlights wheel, because that wheel makes each channel stronger or weaker from black to white. With log wheels it uses temperature and tint. "Match to" writes straight lines into the red, green and blue curves.
+- "Auto color" sets the exposure and the highlights wheel, because that wheel makes each channel stronger or weaker from black to white. With log wheels it uses temperature and tint. "Match to" writes straight lines into the red, green and blue curves. For a still it uses `look`, the numbers of the clip alone, so black bars do not count.
 - `Engine.look` is for ways to look only: false colors, split view, the chosen color. They are drawn in `draw`, never in `still` or an export. The scopes and the picker read the picture without them.
 - LUTs, presets and stills belong to the device, not to a project. A removed LUT stays in the storage while a project, a preset or a still uses it. `db.ts` adds missing stores with the next version and keeps all data.
 

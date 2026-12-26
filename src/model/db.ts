@@ -1,13 +1,16 @@
 // Projects and their files, kept on this device in IndexedDB. Also what belongs to no project: LUTs, saved grades and stills.
-import type { FullGrade } from './grade';
+import type { FullGrade, Stats } from './grade';
 import type { Lut } from './lut';
 import type { MediaMeta } from './media';
 import type { Project } from './project';
 
 export interface Saved { id: string; name: string; changed: number; project: Project; media: MediaMeta[] }
 
-/** Colors of a clip that were kept: with a name as a preset, or as a still with its picture. */
-export interface SavedGrade { id: string; kind: 'preset' | 'still'; name: string; made: number; grade: FullGrade; picture?: string }
+/**
+ * Colors of a clip that were kept: with a name as a preset, or as a still with the whole picture of that moment.
+ * `look` is measured from the clip alone, so black bars and other layers do not count when another clip is matched to it.
+ */
+export interface SavedGrade { id: string; kind: 'preset' | 'still'; name: string; made: number; grade: FullGrade; picture?: string; look?: Stats }
 
 const STORES: Record<string, IDBObjectStoreParameters> = { projects: { keyPath: 'id' }, files: {}, luts: { keyPath: 'id' }, grades: { keyPath: 'id' } };
 type Store = 'projects' | 'files' | 'luts' | 'grades';
