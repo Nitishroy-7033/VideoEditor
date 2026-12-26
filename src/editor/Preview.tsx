@@ -112,18 +112,24 @@ export function Preview({ ed, onOpen, onEditText }: { ed: Editor; onOpen(): void
     const { x, y } = spot(e);
     if (!d.moved && Math.hypot(x - d.px, y - d.py) * k < 3) return;
     d.moved = true;
-    const cx = d.item.x * W;
-    const cy = d.item.y * H;
+    // The anchor point stays where it is.
+    let cx = d.item.x * W;
+    let cy = d.item.y * H;
+    const box = boxOf(d.item, mediaOf(d.item.media), W, H)!;
     let patch: Partial<Item>;
     if (d.mode === 'move') {
       let nx = d.item.x + (x - d.px) / W;
       let ny = d.item.y + (y - d.py) / H;
-      const near = { x: previewSnap && Math.abs(nx - 0.5) * size.w < 7, y: previewSnap && Math.abs(ny - 0.5) * size.h < 7 };
-      if (near.x) nx = 0.5;
-      if (near.y) ny = 0.5;
+      // The middle of the picture snaps, also when the anchor point is somewhere else.
+      const [mx, my] = [0.5 - box.x / W + d.item.x, 0.5 - box.y / H + d.item.y];
+      const near = { x: previewSnap && Math.abs(nx - mx) * size.w < 7, y: previewSnap && Math.abs(ny - my) * size.h < 7 };
+      if (near.x) nx = mx;
+      if (near.y) ny = my;
       setGuides(near);
       patch = { x: clamp(nx, -0.5, 1.5), y: clamp(ny, -0.5, 1.5) };
     } else if (d.mode === 'scale') {
+      // A corner that is the anchor point itself has no distance to it. There the opposite corner tells the size.
+      if (Math.hypot(d.px - cx, d.py - cy) < Math.hypot(box.w, box.h) * 0.15) { cx = 2 * box.x - d.px; cy = 2 * box.y - d.py; }
       patch = { scale: clamp((d.item.scale * Math.hypot(x - cx, y - cy)) / Math.max(1, Math.hypot(d.px - cx, d.py - cy)), 0.05, 8) };
     } else {
       const from = Math.atan2(d.py - cy, d.px - cx);
@@ -173,6 +179,7 @@ function Handles({ ed, item: plain, k, W, H, begin }: {
   const b = shown ? boxOf(item, ed.media.find((m) => m.id === item.media), W, H) : null;
   if (!b) return null;
   return (
+    <>
     <div className="handles" style={{ left: b.x * k, top: b.y * k, width: b.w * k, height: b.h * k, transform: `translate(-50%, -50%) rotate(${b.turn}deg)` }}>
       {!isLocked(ed.project, item) && (
         <>
@@ -181,5 +188,7 @@ function Handles({ ed, item: plain, k, W, H, begin }: {
         </>
       )}
     </div>
+    {item.ax !== undefined && <span className="scene__anchor" style={{ left: item.x * W * k, top: item.y * H * k }} aria-hidden />}
+    </>
   );
 }

@@ -81,7 +81,7 @@ export async function exportVideo(p: Project, media: Media[], o: ExportOptions, 
 }
 
 /** The picture of every clip on screen at one time. */
-class Pictures {
+export class Pictures {
   private readers = new Map<string, Promise<PictureReader>>();
   private images = new Map<string, Promise<HTMLImageElement | null>>();
   constructor(private p: Project, private mediaOf: (id?: string) => Media | undefined) {}

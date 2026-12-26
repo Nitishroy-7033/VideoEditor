@@ -196,6 +196,7 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .scene__lines--center::after { top: 50%; left: 0; right: 0; border-top-width: 1px; }
 .scene__lines--safe::before { inset: 5%; border-width: 1px; }
 .scene__lines--safe::after { inset: 10%; border-width: 1px; border-style: dashed; }
+.scene__anchor { position: absolute; width: 14px; height: 14px; translate: -50% -50%; border: 2px solid var(--accent); border-radius: 50%; box-shadow: 0 0 0 1px var(--shade); pointer-events: none; }
 .handles { position: absolute; border: 1.5px solid var(--ink-light); box-shadow: 0 0 0 1px var(--shade); pointer-events: none; }
 .handles span { position: absolute; width: 12px; height: 12px; border-radius: var(--radius-xs); background: var(--ink-light); box-shadow: var(--shadow-thumb); pointer-events: auto; touch-action: none; }
 .handles span::after { content: ''; position: absolute; inset: -9px; }

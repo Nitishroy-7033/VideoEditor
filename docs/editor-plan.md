@@ -20,6 +20,7 @@ Date: 2026-12-27. Goal: every control in the editor does real work on this compu
 | Animate | Keyframes for place, size, turn and opacity, slow moves, repeating moves, text letter by letter |
 | Cutout | One color removed (green screen), masks with a soft edge |
 | Clip tools | Several clips at once, freeze frame, reverse, replace, save the picture |
+| Structure | Merge clips and take them apart, layouts, anchor point, own ratio, cuts at scene changes, steady picture |
 | Captions | From a text or an SRT / VTT file, one look for all, saved as SRT |
 | Sound tools | Noise reduction, equalizer, music gets quieter while others are heard |
 | Later | Share, AI text to video, captions from speech |
@@ -46,6 +47,9 @@ Different: the camera studio joins its main clips without gaps. Here all layers 
 | `src/engine/Engine.ts` | Clock, media elements, sound mixing, playback |
 | `src/engine/exporter.ts`, `files.ts` | Writes the MP4 frame by frame, reads files with `mediabunny` (WebCodecs) |
 | `src/engine/reverse.ts`, `chroma.ts`, `sound.ts`, `stretch.ts`, `public/denoise.js` | Reversed file, green screen, sound chain, speed without another pitch, noise |
+| `src/model/arrange.ts`, `src/engine/merge.ts` | Merged clips, layouts, anchor point, cuts at scene changes |
+| `src/model/steady.ts`, `src/engine/analyze.ts` | Movement between two pictures, the calm way of the camera. `analyze.ts` looks through a file once |
+| `src/editor/editTools.ts`, `editPanels.tsx` | These tools as jobs of the editor and as parts of the panels |
 | `src/model/captions.ts` | SRT, cutting a text, caption look |
 | `src/design/`, `DESIGN.md` | Design system: values, shared controls, rules |
 | `src/editor/useEditor.ts` | Connects the model, the engine and the screen |
@@ -71,6 +75,11 @@ Different: the camera studio joins its main clips without gaps. Here all layers 
 - **Keyframes** hold the whole pose of a clip. Their time counts from the start of the clip. Split, trim and speed move them along.
 - **Reverse** writes a new file and keeps the first one in `forward`, so it can be undone at any time.
 - **Noise reduction** learns the noise in the quietest moment of the last two to four seconds, so the first seconds are cleaned less.
+- **Merge** draws the chosen clips into a new file (VP9 with see-through parts, else MP4) and keeps them in `merged`, so "Take apart" brings them back. `filesOf` names every file a project needs, also those inside merged clips. Changes made to the merged clip itself are gone after taking it apart.
+- **Anchor point** (`ax`, `ay`, normally the middle): `x` and `y` of a clip are the place of this point. `toMiddle` gives the way from it to the middle of the picture. `setAnchor` moves the place and all keyframes too, so the picture stays where it is.
+- **Layouts** only set the crop, size and place of the clips, for the ratio the scene has at that moment.
+- **Scene changes** compare small pictures. A change counts when it is much larger than those around it, and when the picture does not come back, so a flash is no cut.
+- **Steady picture** keeps one correction for each picture of the file in `steady`, in times of the file, so cutting and speed do not matter. Each correction is drawn for the picture that is really shown, else it shakes more while playing. The picture is made up to 1.25 times as large to hide its edges. Bending from fast shaking (rolling shutter) stays.
 
 ## Steps
 

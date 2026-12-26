@@ -20,6 +20,10 @@ const MAKE = {
   'green.mp4': ['-f', 'lavfi', '-i', 'color=0x00B140:s=640x360:r=30:d=3', '-vf', 'drawbox=x=220:y=80:w=200:h=200:color=red:t=fill', '-c:v', 'libx264', '-pix_fmt', 'yuv420p'],
   // One second of tone, one of silence, three times.
   'pauses.wav': ['-f', 'lavfi', '-i', 'sine=300:r=48000:d=6', '-af', "volume='if(lt(mod(t,2),1),0.5,0)':eval=frame", '-ac', '2'],
+  // A picture that shakes and turns a little, on top of a slow pan. The magenta square tells how much.
+  'shaky.mp4': ['-f', 'lavfi', '-i', 'mandelbrot=s=960x600:r=30:start_scale=0.6', '-vf',
+    "trim=end_frame=1,loop=120:1,setpts=N/30/TB,format=gbrp,drawbox=x=500:y=280:w=24:h=24:color=0xFF00FF:t=fill,rotate=a='0.012*sin(n*1.3)':bilinear=1,crop=640:360:x='130+n*0.4+10*sin(n*1.7)+5*sin(n*0.6)':y='120+8*sin(n*2.2+1)+4*sin(n*0.5)',format=yuv420p",
+    '-frames:v', '120', '-c:v', 'libx264', '-crf', '14'],
   'photo.png': ['-f', 'lavfi', '-i', 'testsrc=s=800x600:d=1', '-frames:v', '1'],
 };
 for (const [name, args] of Object.entries(MAKE)) {

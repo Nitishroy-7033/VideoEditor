@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { makeSound, SHAPES, SOUNDS, TEXT, TEXTS, type Template, NEW_COLORS } from '../data/catalog';
 import { Engine } from '../engine/Engine';
+import { filesOf } from '../model/arrange';
 import { addCaptions, captionsOf, cutText, parseSrt, spread, toSrt, type Cue } from '../model/captions';
 import * as db from '../model/db';
 import { readMedia, type Media, type MediaMeta } from '../model/media';
@@ -9,6 +10,7 @@ import * as P from '../model/project';
 import type { Item, Project } from '../model/project';
 import { cleanSettings, DEFAULTS, type Settings } from '../model/settings';
 import { getPlatform } from '../platform';
+import { useEditTools } from './editTools';
 import type { Keyed } from './ui';
 
 const LAST = 'video-editor:last';
@@ -150,7 +152,7 @@ export function useEditor() {
     if (timer.current) await save();
     const found = await db.loadProject(id);
     if (!found) return false;
-    const used = new Set(found.project.items.flatMap((i) => [i.media, i.forward?.media]));
+    const used = new Set(found.project.items.flatMap(filesOf));
     const files = await Promise.all(found.media.filter((m) => !m.removed || used.has(m.id)).map(async (m) => {
       const file = await db.loadFile(m.id).catch(() => undefined);
       return { ...m, url: file ? URL.createObjectURL(file) : '' };
@@ -516,6 +518,8 @@ export function useEditor() {
     if (png) await saveAs(`${history.current.now.name} ${tc(engine.time, false).replace(':', '-')}.png`, png);
   }, [engine, saveAs]);
 
+  const editTools = useEditTools({ engine, history, media, selected, settings, working, setWorking, chosenItems, change, select, importFiles, lockedNote, say });
+
   /* ---------- Captions and keyframes ---------- */
 
   /** Cuts a text into captions, from the playhead to the end of the project. */
@@ -649,7 +653,7 @@ export function useEditor() {
     settings, setSettings, zoom, setZoom, tool, setTool, loop, setLoop, picking, setPicking, pickColor,
     projects, openProject, newProject, duplicateProject, deleteProject,
     importFiles, addMedia, removeMedia, addShape, addSound, addText, addEffect, addTransition, applyTemplate,
-    split, splitOne, link, linked, remove, duplicate, copy, paste, detach, setSpeed, setRamp, toggleStop, marker, record, recording,
+    split, splitOne, link, linked, remove, duplicate, copy, paste, detach, setSpeed, setRamp, toggleStop, marker, record, recording, ...editTools,
   };
 }
 

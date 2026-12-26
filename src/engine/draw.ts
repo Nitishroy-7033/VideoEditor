@@ -1,8 +1,10 @@
 // Draws one moment of a project on a canvas. It knows nothing about playback, so an export can use it too.
 import { lookCss } from '../data/catalog';
 import type { MediaMeta } from '../model/media';
-import { endOf, isVisual, itemBefore, lengthOf, posed, type Item, type Loop, type Mask, type Project, type TextStyle } from '../model/project';
+import { endOf, isVisual, itemBefore, lengthOf, posed, sourceAt, type Item, type Loop, type Mask, type Project, type TextStyle } from '../model/project';
 import { isPlain, recolor } from './chroma';
+import { toMiddle } from '../model/arrange';
+import { steadyAt } from '../model/steady';
 
 type Ctx = CanvasRenderingContext2D;
 export type Source = CanvasImageSource | null;
@@ -14,11 +16,12 @@ function scratch() {
 }
 let layerCtx: Ctx | null = null;
 let copyCtx: Ctx | null = null;
+let steadyCtx: Ctx | null = null;
 let measureCtx: Ctx | null = null;
 
 /** An empty canvas of this size, used again for every frame. */
-function blank(which: 'layer' | 'copy', w: number, h: number): Ctx {
-  const ctx = which === 'layer' ? (layerCtx ??= scratch()) : (copyCtx ??= scratch());
+function blank(which: 'layer' | 'copy' | 'steady', w: number, h: number): Ctx {
+  const ctx = which === 'layer' ? (layerCtx ??= scratch()) : which === 'copy' ? (copyCtx ??= scratch()) : (steadyCtx ??= scratch());
   w = Math.max(1, Math.round(w));
   h = Math.max(1, Math.round(h));
   if (ctx.canvas.width !== w || ctx.canvas.height !== h) {
@@ -137,7 +140,10 @@ export function boxOf(item: Item, media: MediaMeta | undefined, W: number, H: nu
   let h = H;
   if (item.text) ({ w, h } = layoutText(item.text, unit(W, H)));
   else if (media) [w, h] = baseSize(item, media.width, media.height, W, H);
-  return { x: item.x * W, y: item.y * H, w: w * item.scale, h: h * item.scale, turn: item.turn };
+  w *= item.scale;
+  h *= item.scale;
+  const [dx, dy] = toMiddle(item, w, h, item.turn);
+  return { x: item.x * W + dx, y: item.y * H + dy, w, h, turn: item.turn };
 }
 
 /* ---------- Color ---------- */
@@ -290,6 +296,24 @@ function applyMask(layer: Ctx, m: Mask, w: number, h: number) {
 
 /* ---------- One picture ---------- */
 
+/** The picture of a shaky video, moved against the shaking. It keeps its size, so everything after this works as always. */
+function steadied(item: Item, source: Source, sw: number, sh: number, into: number): Source {
+  if (!item.steady || !source) return source;
+  let time = sourceAt(item, into);
+  // While it plays, the element shows a picture a little before or behind the clock. The correction has to be the one of that picture.
+  const own = source instanceof HTMLVideoElement && !source.paused && 'VideoFrame' in window ? new VideoFrame(source) : null;
+  if (own) time = own.timestamp / 1e6;
+  const fix = steadyAt(item.steady, Math.min(time, item.end));
+  if (!fix) { own?.close(); return source; }
+  const ctx = blank('steady', sw, sh);
+  ctx.translate((0.5 + fix.x) * sw, (0.5 + fix.y) * sh);
+  ctx.rotate((fix.turn * Math.PI) / 180);
+  ctx.scale(fix.zoom, fix.zoom);
+  ctx.drawImage(own ?? source, -sw / 2, -sh / 2, sw, sh);
+  own?.close();
+  return ctx.canvas;
+}
+
 function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: Source, m: Motion, W: number, H: number, into = Infinity) {
   if (!item.text && !source) return;
   if (m.alpha <= 0 || m.scale <= 0) return;
@@ -305,7 +329,11 @@ function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: So
   let css = colorCss(item, u);
   if (m.blur) css = `${css === 'none' ? '' : css} blur(${m.blur * u}px)`;
 
+  /** From the anchor point, around which it is turned and sized, to its middle. */
+  const middle = (w: number, h: number) => ctx.translate(...toMiddle(item, w, h, 0));
+
   if (item.text) {
+    if (item.ax !== undefined) { const l = layoutText(item.text, u); middle(l.w * scale, l.h * scale); }
     ctx.scale(item.flipX ? -scale : scale, item.flipY ? -scale : scale);
     ctx.filter = css;
     drawText(ctx, item.text, u, into);
@@ -321,12 +349,14 @@ function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: So
   const [bw, bh] = baseSize(item, sw, sh, W, H);
   const w = bw * scale;
   const h = bh * scale;
+  source = steadied(item, source, sw, sh, into);
   if (item.chroma || !isPlain(item.wheels)) {
     const keyed = recolor(source as TexImageSource, sw, sh, item.chroma, item.wheels);
     if (keyed) { source = keyed; sw = keyed.width; sh = keyed.height; }
   }
   const { l, t, r, b } = item.crop;
   const part = [l * sw, t * sh, Math.max(0.05, 1 - l - r) * sw, Math.max(0.05, 1 - t - b) * sh] as const;
+  middle(w, h);
   ctx.scale(item.flipX ? -1 : 1, item.flipY ? -1 : 1);
 
   const { temperature, tint } = item.adjust;
@@ -609,8 +639,8 @@ export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: str
     const lowest = list.find((d) => (d.item.type === 'video' || d.item.type === 'image') && d.time === time);
     const source = lowest && sourceOf(lowest.item);
     if (lowest && source) {
-      const back: Item = { ...lowest.item, keys: undefined, auto: undefined, mask: undefined, chroma: undefined, fit: 'fill', x: 0.5, y: 0.5, scale: 1.15, turn: 0, opacity: 1, blend: 'source-over', adjust: { ...lowest.item.adjust, blur: 100, sharpness: 0 } };
-      drawItem(ctx, back, mediaOf(back.media), source, STILL, W, H);
+      const back: Item = { ...lowest.item, keys: undefined, auto: undefined, mask: undefined, chroma: undefined, fit: 'fill', x: 0.5, y: 0.5, ax: undefined, ay: undefined, scale: 1.15, turn: 0, opacity: 1, blend: 'source-over', adjust: { ...lowest.item.adjust, blur: 100, sharpness: 0 } };
+      drawItem(ctx, back, mediaOf(back.media), source, STILL, W, H, time - back.at);
       ctx.fillStyle = 'rgba(0,0,0,.25)';
       ctx.fillRect(0, 0, W, H);
     }

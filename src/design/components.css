@@ -158,6 +158,15 @@
 .ratio:hover { background: var(--raised); color: var(--text); }
 .ratio.is-active, .card-btn.is-active { background: var(--raised); border-color: var(--accent); color: var(--text); }
 .ratio.is-active i { color: var(--accent); }
+.ratios__own { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr auto; gap: var(--space-6); }
+.ratios__own .btn { min-height: var(--control-l); }
+.ratios__own .hint { grid-column: 1 / -1; }
+.layouts { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: var(--space-6); }
+.layouts .card-btn { min-height: 74px; justify-content: space-between; font-size: var(--type-small); }
+/* A small drawing of the scene with a box for each picture. */
+.layouts__scene { position: relative; margin: auto; border-radius: var(--radius-xs); overflow: hidden; background: var(--inset); }
+.layouts__scene i { position: absolute; border: 1px solid var(--panel-head); border-radius: var(--radius-xs); background: var(--text-2); }
+.card-btn:hover .layouts__scene i { background: var(--text); }
 .card-btn.is-active > .ico { color: var(--accent); }
 
 /* ---------- Menus ---------- */
