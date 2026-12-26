@@ -6,7 +6,7 @@ import type { Adjust, Chroma, Item, Wheel, Wheels } from '../model/project';
 
 const VERTEX = `attribute vec2 p; varying vec2 v; void main() { v = p * .5 + .5; gl_Position = vec4(p, 0., 1.); }`;
 const FRAGMENT = `precision highp float;
-varying vec2 v; uniform sampler2D image; uniform vec3 key; uniform float near; uniform float soft; uniform float spill;
+varying vec2 v; uniform sampler2D image; uniform vec3 key; uniform float near; uniform float soft; uniform float spill; uniform vec2 trim; uniform float shadow;
 uniform float keyed; uniform vec3 lift; uniform vec3 gamma; uniform vec3 gain; uniform vec3 offset; uniform float logged;
 uniform sampler2D table; uniform float baked; uniform float vibrance; uniform float grey;
 uniform float only; uniform vec4 which; uniform vec4 range; uniform vec3 to;
@@ -14,6 +14,20 @@ uniform sampler2D cube; uniform float lut; uniform float size; uniform vec2 tile
 const vec3 LIGHT = vec3(.2126, .7152, .0722);
 // Only the color counts, not how bright it is, so shadows on the green go away too.
 vec2 tone(vec3 c) { return vec2(dot(c, vec3(-.169, -.331, .5)), dot(c, vec3(.5, -.419, -.081))); }
+// How much of a pixel belongs to the picture, and in y how dark the shadow is that falls on the key color there.
+vec2 matte(vec2 place) {
+  vec4 c = texture2D(image, place);
+  vec2 t = tone(c.rgb); vec2 k = tone(key);
+  float a = smoothstep(near, near + soft, distance(t, k));
+  if (shadow <= 0.) return vec2(a * c.a, 0.);
+  // The key color with less light: the same tone, only weaker, and as much darker.
+  float size = max(.0001, dot(k, k));
+  float light = dot(t, k) / size;
+  float other = length(t - k * light) / sqrt(size);
+  float even = abs(dot(c.rgb, LIGHT) / max(.01, dot(key, LIGHT)) - light);
+  float back = smoothstep(.1, .25, light) * (1. - smoothstep(.12, .3, other)) * (1. - smoothstep(.15, .4, even));
+  return vec2(a * (1. - back), max(0., .92 - light) / .92 * back * shadow) * c.a;
+}
 vec4 read(float x, float row) { return texture2D(table, vec2((clamp(x, 0., 1.) * ${TABLE - 1}. + .5) / ${TABLE}., (row + .5) / 3.)); }
 vec3 curve(vec3 c, float row) { return vec3(read(c.r, row).r, read(c.g, row).g, read(c.b, row).b); }
 vec3 toHsl(vec3 c) {
@@ -53,14 +67,20 @@ vec3 look(vec3 c) {
 void main() {
   vec4 c = texture2D(image, v);
   float a = c.a;
+  float dark = 0.;
   if (keyed > .5) {
-  a *= smoothstep(near, near + soft, distance(tone(c.rgb), tone(key)));
+  vec2 own = matte(v);
+  a = own.x; dark = own.y;
+  if (trim.x > 0.) for (int i = 0; i < 8; i++) { // the edge moves in: a pixel is as clear as the clearest one near it
+    vec2 way = vec2(cos(float(i) * .7854), sin(float(i) * .7854)) * trim;
+    a = min(a, min(matte(v + way).x, matte(v + way * .5).x));
+  }
   if (key.g > key.r && key.g > key.b) c.g = min(c.g, mix(c.g, max(c.r, c.b), spill));
   else if (key.b > key.r && key.b > key.g) c.b = min(c.b, mix(c.b, max(c.r, c.g), spill));
   }
   // Chosen from the colors of the file, so a change of the others does not change the choice.
   float part = only > .5 ? chosen(c.rgb) : 0.;
-  if (only > 1.5) { gl_FragColor = vec4(mix(vec3(dot(c.rgb, LIGHT) * .3 + .08), c.rgb, part) * a, a); return; }
+  if (only > 1.5) { gl_FragColor = vec4(mix(vec3(dot(c.rgb, LIGHT) * .3 + .08), c.rgb, part) * a, a + (1. - a) * dark); return; }
   if (grey > .5) c.rgb = vec3(dot(c.rgb, LIGHT));
   if (baked > .5) c.rgb = curve(c.rgb, 0.);
   c.rgb = clamp(c.rgb + offset, 0., 1.);
@@ -92,7 +112,7 @@ void main() {
     c.rgb = fromHsl(h);
   }
   if (lut > .5) c.rgb = mix(c.rgb, look(c.rgb), amount);
-  gl_FragColor = vec4(c.rgb * a, a);
+  gl_FragColor = vec4(c.rgb * a, a + (1. - a) * dark); // the shadow is black
 }`;
 const LARGEST = 1920;
 const LARGEST_GRADED = 4096;
@@ -123,7 +143,7 @@ function start(): WebGLRenderingContext | null {
   g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW);
   g.enableVertexAttribArray(0);
   g.vertexAttribPointer(0, 2, g.FLOAT, false, 0, 0);
-  const names = ['key', 'near', 'soft', 'spill', 'keyed', 'lift', 'gamma', 'gain', 'offset', 'logged', 'table', 'baked', 'vibrance', 'grey', 'only', 'which', 'range', 'to', 'cube', 'lut', 'size', 'tiles', 'amount', 'low', 'high'];
+  const names = ['key', 'near', 'soft', 'spill', 'trim', 'shadow', 'keyed', 'lift', 'gamma', 'gain', 'offset', 'logged', 'table', 'baked', 'vibrance', 'grey', 'only', 'which', 'range', 'to', 'cube', 'lut', 'size', 'tiles', 'amount', 'low', 'high'];
   at = Object.fromEntries(names.map((n) => [n, g.getUniformLocation(program, n)]));
   g.uniform1i(at.table, 1);
   g.uniform1i(at.cube, 2);
@@ -221,6 +241,9 @@ export function recolor(source: TexImageSource, w: number, h: number, c?: Chroma
     g.uniform1f(at.near, (c.amount / 100) * 0.45);
     g.uniform1f(at.soft, 0.005 + (c.soft / 100) * 0.25);
     g.uniform1f(at.spill, c.spill / 100);
+    const edge = ((c.trim ?? 0) / 100) * 0.012 * Math.min(cw, ch);
+    g.uniform2f(at.trim, edge / cw, edge / ch);
+    g.uniform1f(at.shadow, (c.shadow ?? 0) / 100);
   }
   const set = (name: string, wheel: Wheel | undefined, make: (color: number, light: number) => number) => {
     const [r, green, b] = wheel ? wheelColor(wheel) : [0, 0, 0];

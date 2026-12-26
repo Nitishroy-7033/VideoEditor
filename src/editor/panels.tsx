@@ -12,7 +12,7 @@ import { AdjustPanel } from './colorPanels';
 import { AnchorSection, CornerRow, LayoutSection, MergeSection, OwnRatio, resetPlace, ScenesSection, SteadySection } from './editPanels';
 import { CutoutPanel, EffectPanel, FollowSection } from './effectPanels';
 import { Button, ColorField, CurveBox, IconButton, MenuItem, NumField, Pop, Row, Section, Segmented, Select, SliderRow, SwitchRow } from './ui';
-import { CHROMA, keyedOf, tc, useTimeIf, type Editor, type Tab, type View } from './useEditor';
+import { keyedOf, tc, useTimeIf, type Editor, type Tab, type View } from './useEditor';
 
 /** What each screen is for. Its panel shows only these tabs. A clip that has none of them shows all of its own. */
 const TABS_OF: Record<View, readonly Tab[]> = {

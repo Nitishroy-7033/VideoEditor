@@ -79,7 +79,8 @@ export interface Stop { at: number; value: number; ease: Ease; curve?: Curve }
 /** Place, size, turn and opacity at one moment. `at` is in timeline seconds from the start of the clip. */
 export interface Key { at: number; x: number; y: number; scale: number; turn: number; opacity: number; ease: Ease; curve?: Curve }
 export interface Loop { kind: string; amount: number; seconds: number } // amount 0 to 100, seconds for one round
-export interface Chroma { color: string; amount: number; soft: number; spill: number } // 0 to 100
+/** The numbers go from 0 to 100. `trim` moves the edge in, `shadow` keeps shadows that fall on the color. */
+export interface Chroma { color: string; amount: number; soft: number; spill: number; trim?: number; shadow?: number }
 /** Place and size are parts of the picture: 0.5, 0.5, 1, 1 covers all of it. */
 export interface Mask {
   shape: string; x: number; y: number; w: number; h: number; turn: number; feather: number; invert: boolean;

@@ -57,7 +57,9 @@ export function CutoutPanel({ ed, item }: { ed: Editor; item: Item }) {
             {picking && <p className="hint">Click the background in the picture.</p>}
             <SliderRow label="Strength" min={0} max={100} value={chroma.amount} onChange={(amount) => ed.edit({ chroma: { ...chroma, amount } }, 'chroma-amount')} />
             <SliderRow label="Soft edge" min={0} max={100} value={chroma.soft} onChange={(soft) => ed.edit({ chroma: { ...chroma, soft } }, 'chroma-soft')} />
-            <SliderRow label="Color on edges" min={0} max={100} value={chroma.spill} onChange={(spill) => ed.edit({ chroma: { ...chroma, spill } }, 'chroma-spill')} />
+            <SliderRow label="Cut the edge" min={0} max={100} value={chroma.trim ?? 0} onChange={(trim) => ed.edit({ chroma: { ...chroma, trim: trim || undefined } }, 'chroma-trim')} />
+            <SliderRow label="Edge color" min={0} max={100} value={chroma.spill} onChange={(spill) => ed.edit({ chroma: { ...chroma, spill } }, 'chroma-spill')} />
+            <SliderRow label="Keep shadows" min={0} max={100} value={chroma.shadow ?? 0} onChange={(shadow) => ed.edit({ chroma: { ...chroma, shadow: shadow || undefined } }, 'chroma-shadow')} />
           </>
         )}
       </Section>

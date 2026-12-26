@@ -18,6 +18,8 @@ const MAKE = {
     '-filter_complex', '[1:v]trim=0:3,setpts=PTS-STARTPTS[b];[0:v][b]concat=n=2:v=1[v]', '-map', '[v]', '-map', '2:a', '-t', '6', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-g', '30', '-c:a', 'aac'],
   // Something red on green, for the green screen.
   'green.mp4': ['-f', 'lavfi', '-i', 'color=0x00B140:s=640x360:r=30:d=3', '-vf', 'drawbox=x=220:y=80:w=200:h=200:color=red:t=fill', '-c:v', 'libx264', '-pix_fmt', 'yuv420p'],
+  // The same with a darker part on the green at the right, like a shadow.
+  'shadow.png': ['-f', 'lavfi', '-i', 'color=0x00B140:s=640x360', '-vf', 'format=gbrp,drawbox=x=420:y=80:w=100:h=200:color=0x006324:t=fill,drawbox=x=220:y=80:w=200:h=200:color=red:t=fill', '-frames:v', '1'],
   // A colorful square of 90 pixels that moves over grey from 80, 120 to 380, 180 in 3 seconds.
   'mover.mp4': ['-f', 'lavfi', '-i', 'color=0x606060:s=640x360:r=30:d=3', '-f', 'lavfi', '-i', 'testsrc2=s=90x90:r=1:d=1', '-filter_complex', '[1:v]trim=end_frame=1,loop=-1:1,setpts=N/30/TB[s];[0:v][s]overlay=x=80+100*t:y=120+20*t:shortest=0:eof_action=repeat', '-t', '3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p'],
   // One second of tone, one of silence, three times.

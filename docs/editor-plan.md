@@ -18,7 +18,7 @@ Date: 2026-12-27. Goal: every control in the editor does real work on this compu
 | Projects | Saved automatically on this device. New, open, rename, duplicate, delete |
 | Export | MP4, MOV, MKV and WebM with H.264, H.265, VP9 or AV1, as far as the device can write them. Ready-made choices, own size, frames and bits, a range or single clips, a queue in the background, loudness goal, WebM without a background |
 | Animate | Keyframes for place, size, turn and opacity with an own speed curve, a way drawn in the picture, motion blur, slow moves, repeating moves, text letter by letter |
-| Cutout | People without a green screen (MediaPipe on this device, `src/engine/vision.ts`), one color removed, masks as a ready or drawn shape |
+| Cutout | People without a green screen (MediaPipe on this device, `src/engine/vision.ts`), one color removed with its edge cut and shadows kept, masks as a ready or drawn shape |
 | Follow | A clip or a mask moves with a thing or a face (`src/engine/track.ts`). The result are normal keyframes (`src/model/follow.ts`) |
 | Color | Wheels, curves, one color only, LUTs (`.cube` or ready-made), presets, automatic color, match to another picture |
 | Clip tools | Several clips at once, freeze frame, reverse, replace, save the picture |
