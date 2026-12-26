@@ -2,28 +2,41 @@
 // so the picture stays visible while something is changed.
 import { useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
-import { PlayButton, ProjectName, toggleFullscreen, WindowButtons } from './DesktopEditor';
+import { PlayButton, ProjectName, toggleFullscreen, useSubject, WindowButtons } from './DesktopEditor';
 import {
   BrandPanel, CaptionPanel, EffectLibrary, MediaPanel, ProjectsPanel, ShapePanel, SoundLibrary, TemplatePanel, TextLibrary, TransitionLibrary,
 } from './library';
 import { Inspector, RatioPicker, ScenePanel, tabsFor } from './panels';
 import { Preview } from './Preview';
+import { ColorWheels, ExportPanel, Mixer, Scopes } from './screens';
 import { SettingsPage } from './SettingsPage';
 import { Timeline } from './Timeline';
 import { IconButton, Pop } from './ui';
-import { tc, useTime, type Editor, type Tab } from './useEditor';
+import { tc, useTime, VIEWS, type Editor, type Tab, type View } from './useEditor';
 
-const TOOLS = [
-  ['film', 'Media'], ['text', 'Text'], ['music', 'Audio'], ['captions', 'Captions'], ['sparkles', 'Effects'], ['shapes', 'Shapes'],
-  ['templates', 'Templates'], ['ratio', 'Scene'], ['brand', 'Brand'], ['folder', 'Projects'], ['settings', 'Settings'],
-] as const;
+type Entry = readonly [icon: string, name: string];
+/** What each screen offers while no clip is selected. */
+const TOOLS: Record<View, readonly Entry[]> = {
+  edit: [['film', 'Media'], ['text', 'Text'], ['captions', 'Captions'], ['shapes', 'Shapes'], ['templates', 'Templates'], ['ratio', 'Scene'], ['brand', 'Brand'], ['folder', 'Projects'], ['settings', 'Settings']],
+  audio: [['music', 'Sounds'], ['sliders', 'Mixer']],
+  color: [['wheels', 'Wheels'], ['sound', 'Scopes']],
+  effects: [['sparkles', 'Effects'], ['film', 'Media'], ['shapes', 'Shapes']],
+  export: [['export', 'Export']],
+};
+/** These stay useful with a selected clip, so they follow its own tools. */
+const ALSO: Partial<Record<View, readonly Entry[]>> = { audio: [['sliders', 'Mixer']], color: TOOLS.color, effects: [['sparkles', 'Effects']] };
+const WIDE = ['Mixer', 'Wheels', 'Scopes', 'Export'];
 
 export function MobileEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
   const [sheet, setSheet] = useState<string | null>(null);
   const stage = useRef<HTMLDivElement>(null);
-  const tabs = tabsFor(ed.item);
+  const { view, item } = ed;
+  useSubject(ed);
+  // Another screen has other tools. The export screen is only its form, so that opens at once.
+  const go = (next: View) => { ed.setView(next); setSheet(next === 'export' ? 'Export' : null); };
+  const tabs = tabsFor(item, view);
   const tab = tabs.find(([, id]) => id === sheet)?.[1];
-  const known = tab || sheet === 'Transition' || TOOLS.some(([, n]) => n === sheet);
+  const known = tab || sheet === 'Transition' || Object.values(TOOLS).flat().some(([, n]) => n === sheet);
 
   return (
     <div className="mb">
@@ -31,7 +44,6 @@ export function MobileEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
         <IconButton icon="back" label="All projects" variant="round" size={16} onClick={() => setSheet('Projects')} />
         <ProjectName ed={ed} />
         <span className="grow" />
-        <button type="button" className="mb__export" disabled={!ed.total} title="Export" onClick={() => ed.setExporting(true)}>Export <Icon name="export" size={14} /></button>
         <WindowButtons />
       </header>
 
@@ -54,21 +66,27 @@ export function MobileEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
 
       <Timeline ed={ed} variant="mobile" />
 
-      <nav className="mb__tools" aria-label="Tools">
-        {ed.item ? (
+      <nav key={view} className="mb__tools" aria-label="Tools">
+        {item && view !== 'export' ? (
           <>
             <Tool icon="down" name="Done" onClick={() => { ed.setSelected(null); setSheet(null); }} />
             {tabs.map(([icon, id, name]) => <Tool key={id} icon={icon} name={name} onClick={() => setSheet(id)} />)}
+            {ALSO[view]?.map(([icon, name]) => <Tool key={name} icon={icon} name={name} onClick={() => setSheet(name)} />)}
             <Tool icon="split" name="Split" onClick={ed.split} />
-            {ed.item.type !== 'audio' && ed.item.type !== 'effect' && <Tool icon="transitions" name="Transition" onClick={() => setSheet('Transition')} />}
-            <Tool icon="copy" name="Duplicate" onClick={ed.duplicate} />
-            {ed.item.type === 'video' && <Tool icon="detach" name="Take sound" onClick={ed.detach} />}
+            {view === 'edit' && item.type !== 'audio' && item.type !== 'effect' && <Tool icon="transitions" name="Transition" onClick={() => setSheet('Transition')} />}
+            {view !== 'color' && <Tool icon="copy" name="Duplicate" onClick={ed.duplicate} />}
+            {(view === 'edit' || view === 'audio') && item.type === 'video' && <Tool icon="detach" name="Take sound" onClick={ed.detach} />}
             <Tool icon="trash" name="Delete" onClick={() => { ed.remove(); setSheet(null); }} />
           </>
         ) : (
-          TOOLS.map(([icon, name]) => <Tool key={name} icon={icon} name={name} onClick={() => (name === 'Settings' ? ed.setAdjusting(true) : setSheet(name))} />)
+          TOOLS[view].map(([icon, name]) => <Tool key={name} icon={icon} name={name} onClick={() => (name === 'Settings' ? ed.setAdjusting(true) : setSheet(name))} />)
         )}
       </nav>
+      <div className="mb__views" role="radiogroup" aria-label="Screen">
+        {VIEWS.map(([id, name, icon]) => (
+          <button key={id} type="button" role="radio" aria-checked={view === id} aria-label={name} onClick={() => go(id)}><Icon name={icon} size={18} /><span>{name}</span></button>
+        ))}
+      </div>
 
       {ed.adjusting && <SettingsPage ed={ed} />}
       {known && (
@@ -78,12 +96,16 @@ export function MobileEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
             <span className="grow" />
             <IconButton icon="x" label="Close" size={16} onClick={() => setSheet(null)} />
           </div>
-          <div className="sheet__body">
+          <div className={`sheet__body ${WIDE.includes(sheet!) ? 'sheet__body--panel' : ''}`}>
+            {sheet === 'Mixer' && <Mixer ed={ed} />}
+            {sheet === 'Wheels' && <ColorWheels ed={ed} />}
+            {sheet === 'Scopes' && <Scopes ed={ed} />}
+            {sheet === 'Export' && <ExportPanel ed={ed} />}
             {tab && <Inspector ed={ed} tab={tab as Tab} />}
             {sheet === 'Transition' && <TransitionLibrary ed={ed} />}
             {sheet === 'Media' && <MediaPanel ed={ed} onOpen={onOpen} />}
             {sheet === 'Text' && <TextLibrary ed={ed} />}
-            {sheet === 'Audio' && <SoundLibrary ed={ed} onOpen={onOpen} />}
+            {sheet === 'Sounds' && <SoundLibrary ed={ed} onOpen={onOpen} />}
             {sheet === 'Captions' && <CaptionPanel ed={ed} onOpen={onOpen} />}
             {sheet === 'Effects' && <EffectLibrary ed={ed} />}
             {sheet === 'Shapes' && <ShapePanel ed={ed} />}

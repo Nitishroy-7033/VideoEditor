@@ -46,9 +46,31 @@ test('J, K and L play backwards, stop and play', async () => {
   await app.healthy();
 });
 
-test('phone: the editor opens and fits', async () => {
+test('phone: every screen and every tool opens and fits', async () => {
   const app = await openApp(browser, { size: PHONE, files: ['scenes.mp4'] });
+  await app.page.waitForFunction(() => { const c = document.querySelector('.scene canvas'); return c.getContext('2d').getImageData(c.width * 0.08, c.height / 2, 1, 1).data[0] > 128; }, null, { timeout: 15000 });
   await app.shot('phone-edit');
+  const id = await app.ed((e) => e.project.items[0].id);
+  for (const name of ['Edit', 'Audio', 'Color', 'Effects', 'Export']) {
+    await app.ed((e) => e.setSelected(e.project.items[0].id));
+    await app.view(name);
+    assert.equal(await app.ed((e) => e.selected), id, `${name} keeps the selection`);
+    await app.shot(`phone-${name.toLowerCase()}-clip`);
+    const tools = await app.page.locator('.mb__tool span').allTextContents();
+    for (const tool of tools.filter((t) => !['Done', 'Split', 'Duplicate', 'Take sound', 'Delete'].includes(t))) {
+      const sheet = app.page.locator('.sheet');
+      if (await sheet.count()) await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+      await app.page.locator('.mb__tool', { hasText: new RegExp(`^${tool}$`) }).click();
+      await sheet.waitFor();
+      assert.ok((await sheet.locator('.sheet__body').innerHTML()).length > 50, `${name} / ${tool} is empty`);
+      const wide = await sheet.locator('.sheet__body').evaluate((b) => b.scrollWidth - b.clientWidth);
+      assert.ok(wide <= 0, `${name} / ${tool} is ${wide} pixels too wide`);
+      await app.page.waitForTimeout(250); // the sheet slides in
+      await app.shot(`phone-${name}-${tool}`.toLowerCase().replaceAll(' ', '-'));
+    }
+    const sheet = app.page.locator('.sheet');
+    if (await sheet.count()) await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+  }
   await app.healthy();
 });
 });

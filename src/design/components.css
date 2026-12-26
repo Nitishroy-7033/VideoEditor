@@ -211,6 +211,7 @@
   .ibtn { width: var(--touch); height: var(--touch); }
   .btn, .seg__opt, .pop > button { min-height: var(--control-xl); }
   .select, .chipbtn { height: var(--control-xl); }
+  .srow { grid-template-columns: 104px minmax(0, 1fr) 46px; }
   .srow__num, .pop__row button { height: var(--control-l); }
   .dots { gap: var(--space-12); }
   .dots button { width: 32px; height: 32px; }

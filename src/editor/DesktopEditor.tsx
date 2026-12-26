@@ -34,6 +34,20 @@ interface Shared {
 const Context = createContext<Shared | null>(null);
 const useShared = () => useContext(Context)!;
 
+/** Audio, Color and Effects need something to work on: the clip at the playhead, when nothing fitting is selected. */
+export function useSubject(ed: Editor) {
+  const { view, item } = ed;
+  useEffect(() => {
+    const wanted: ItemType[] = view === 'audio' ? ['audio', 'video'] : view === 'color' || view === 'effects' ? ['video', 'image'] : [];
+    if (!wanted.length || (item && (wanted.includes(item.type) || view === 'effects'))) return;
+    const { project, engine } = ed;
+    const time = Math.min(engine.time, totalLength(project) - 1e-3);
+    const here = project.tracks.flatMap((t) => (view !== 'audio' && t.hidden ? [] : project.items.filter((i) => i.track === t.id && i.at <= time && endOf(i) > time)));
+    const found = wanted.map((type) => here.find((i) => i.type === type)).find(Boolean);
+    if (found) ed.setSelected(found.id);
+  }, [view]);
+}
+
 export function DesktopEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
   const [lefts, setLefts] = useState<Partial<Record<View, string>>>({});
   const left = lefts[ed.view] ?? FIRST[ed.view][0];
@@ -45,16 +59,7 @@ export function DesktopEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
   const tabs = tabsFor(item, view);
   const wish = item && chosen[`${view}:${item.type}`];
   const tab = (tabs.find(([, t]) => t === wish) ?? tabs[0])?.[1];
-  useEffect(() => {
-    const wanted: ItemType[] = view === 'audio' ? ['audio', 'video'] : view === 'color' || view === 'effects' ? ['video', 'image'] : [];
-    if (!wanted.length || (item && (wanted.includes(item.type) || view === 'effects'))) return;
-    // Something to work on: the clip at the playhead.
-    const { project, engine } = ed;
-    const time = Math.min(engine.time, totalLength(project) - 1e-3);
-    const here = project.tracks.flatMap((t) => (view !== 'audio' && t.hidden ? [] : project.items.filter((i) => i.track === t.id && i.at <= time && endOf(i) > time)));
-    const found = wanted.map((type) => here.find((i) => i.type === type)).find(Boolean);
-    if (found) ed.setSelected(found.id);
-  }, [view]);
+  useSubject(ed);
   const show = (type: ItemType, t: Tab) => {
     setChosen((c) => ({ ...c, [`${view}:${type}`]: t }));
     dock.show('inspector');

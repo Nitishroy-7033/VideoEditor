@@ -397,8 +397,6 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .mb__top, .mb__controls { flex-shrink: 0; display: flex; align-items: center; gap: var(--space-8); padding: 0 var(--space-12); }
 .mb__top { -webkit-app-region: drag; }
 .mb .pname__input { max-width: 38vw; }
-.mb__export { display: inline-flex; align-items: center; gap: var(--space-6); height: var(--control-xl); padding: 0 var(--space-16); border: 0; border-radius: var(--radius-l); background: var(--primary); color: var(--ink); font-weight: 600; }
-.mb__export:disabled { opacity: .45; }
 .mb__stage { flex: 0 0 40dvh; display: flex; padding: 0 var(--space-12); }
 .mb__stage .room { border-radius: var(--radius-l); }
 .mb__controls { gap: var(--space-4); }
@@ -413,12 +411,25 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .tl--mobile .clip.is-selected { touch-action: none; }
 .tl--mobile .clip__handle { width: 18px; }
 .tl--mobile .tl__head .ibtn { width: 40px; height: 40px; color: var(--kind); }
-.mb__tools { flex-shrink: 0; display: flex; gap: var(--space-2); padding: var(--space-6) var(--space-8) calc(var(--space-6) + env(safe-area-inset-bottom)); overflow-x: auto; scrollbar-width: none; border-top: 1px solid var(--line); background: var(--panel-head); }
-.mb__tool { flex: 1 0 68px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-4); min-height: 54px; border: 0; border-radius: var(--radius); background: none; color: var(--text-2); font-size: var(--type-caption); white-space: nowrap; }
+.mb__tools { flex-shrink: 0; display: flex; gap: var(--space-2); padding: var(--space-4) var(--space-8); overflow-x: auto; scrollbar-width: none; border-top: 1px solid var(--line); background: var(--panel-head); }
+.mb__tool { flex: 0 0 68px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-4); min-height: 54px; border: 0; border-radius: var(--radius); background: none; color: var(--text-2); font-size: var(--type-caption); white-space: nowrap; }
 .mb__tool:active { background: var(--raised); color: var(--text); }
+.mb__views { flex-shrink: 0; display: flex; margin-top: calc(-1 * var(--space-8)); padding: 0 var(--space-8) calc(var(--space-2) + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--panel); }
+.mb__views button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); min-height: 48px; border: 0; background: none; color: var(--text-3); font-size: var(--type-caption); }
+.mb__views button[aria-checked='true'] { color: var(--text); font-weight: 600; }
+.mb__views button[aria-checked='true'] .ico { color: var(--accent); }
 .sheet { position: fixed; z-index: 40; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; height: calc(60dvh - 64px - env(safe-area-inset-top)); border-top: 1px solid var(--line); border-radius: var(--radius-xl) var(--radius-xl) 0 0; background: var(--panel); animation: up var(--normal) var(--ease); }
 .sheet__head { display: flex; align-items: center; padding: var(--space-6) var(--space-8) 0 var(--space-16); font-size: var(--type-title); }
 .sheet__body { flex: 1; min-height: 0; padding-bottom: env(safe-area-inset-bottom); overflow-y: auto; }
+.sheet__body--panel { display: flex; flex-direction: column; }
+/* The sheet has the title already. */
+.sheet .panel-head:not(:has(button)) { display: none; }
+.sheet .panel-head h2, .sheet .screen__head h2 { visibility: hidden; }
+.sheet .panel-head { min-height: 0; margin-top: calc(-1 * var(--space-8)); }
+.sheet .screen__head { padding-right: var(--space-12); background: none; }
+/* Two wheels in a row, the others below. */
+.sheet .wheels { display: grid; grid-template-columns: 1fr 1fr; justify-items: center; }
+.sheet .wheel { width: 100%; min-height: 220px; }
 .sheet .media__tools { padding-top: var(--space-6); }
 @media (min-width: 640px) and (max-width: 1023px) {
   .sheet { left: 50%; right: auto; width: 600px; translate: -50% 0; }
@@ -429,6 +440,6 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
   .mb__stage { grid-column: 1; grid-row: 2 / 4; }
   .mb__controls { grid-column: 2; grid-row: 3; }
   .tl--mobile { grid-column: 2; grid-row: 2; --row: 36px; }
-  .mb__tools { grid-column: 1 / -1; }
+  .mb__tools, .mb__views { grid-column: 1 / -1; }
   .sheet { left: 45%; right: 0; width: auto; translate: none; height: calc(100dvh - 56px); }
 }

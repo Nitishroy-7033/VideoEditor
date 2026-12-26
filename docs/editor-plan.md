@@ -90,7 +90,7 @@ Every area is a panel of [dockview](https://dockview.dev) (`dockview-react`, MIT
 - **Layout menu:** four ready-made layouts, own layouts, show or hide panels, lock.
 - **Storage:** `video-editor:layout` (now), `video-editor:layouts` (own ones), `video-editor:layout-prefs` in localStorage. A damaged layout falls back to Standard.
 - **Own windows:** they load `public/popout.html` and are drawn by the main window. So menus use the document of their button, and shortcuts are attached to every window through `src/editor/windows.ts`. `electron/main.cjs` allows only this page to open.
-- The phone layout does not use panels.
+- The phone has the same screens as a bar at the bottom. `TOOLS` in `MobileEditor.tsx` says what each one offers, and a tool opens the same panel in a sheet.
 - **Top bar:** the window has no frame. One slim bar holds the menu, saved time, project name, Layout, Shortcut, Settings, Share, Export and the window buttons. Its empty parts move the window.
 - **Ratio change:** the preview goes from the old to the new shape in 450 ms. Every step draws the scene in its own size, so nothing is stretched.
 - **One copy at a time:** a second copy could not save, because the storage is locked by the first. Starting the app again brings the open window to the front.
