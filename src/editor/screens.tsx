@@ -1,7 +1,6 @@
-// The special panels of the Audio, Color and Export screens. The wheels and curves are in colorPanels.tsx.
+// The special panels of the Audio and Color screens. The wheels and curves are in colorPanels.tsx, the Export screen in exportPanels.tsx.
 import { useEffect, useRef, useState } from 'react';
 import { updateTrack, type Track } from '../model/project';
-import { ExportForm } from './ExportDialog';
 import { token } from './look';
 import { LoudnessNumbers } from './meters';
 import { Button, Range, Select } from './ui';
@@ -156,38 +155,6 @@ export function Scopes({ ed }: { ed: Editor }) {
     <div className="screen">
       <header className="screen__head"><h2>Scopes</h2><Select label="Scope" value={kind} options={SCOPES} onChange={setKind} /></header>
       <div className="scopes"><canvas ref={canvas} width={W} height={H} aria-label="Color measurement of the picture" style={{ objectFit: kind === 'vector' ? 'contain' : 'fill' }} /></div>
-    </div>
-  );
-}
-
-/* ---------- Export ---------- */
-
-const READY = [
-  { name: 'YouTube', set: { exportShort: 1080, exportFps: 30, exportQuality: 'good' } },
-  { name: '4K', set: { exportShort: 2160, exportFps: 30, exportQuality: 'good' } },
-  { name: 'Smooth', set: { exportShort: 1080, exportFps: 60, exportQuality: 'best' } },
-  { name: 'Chat, small', set: { exportShort: 720, exportFps: 30, exportQuality: 'small' } },
-] as const;
-
-export function ExportPanel({ ed }: { ed: Editor }) {
-  const { settings: s } = ed;
-  return (
-    <div className="screen">
-      <header className="screen__head"><h2>Export video</h2></header>
-      <div className="exportpanel">
-        <h3 className="caption">Ready-made</h3>
-        <div className="grid2">
-          {READY.map((r) => (
-            <Button key={r.name} className={Object.entries(r.set).every(([k, v]) => s[k as keyof typeof s] === v) ? 'is-on' : ''} onClick={() => ed.setSettings(r.set)}>{r.name}</Button>
-          ))}
-        </div>
-        <ExportForm ed={ed} onStart={() => ed.setExporting('run')} />
-        <h3 className="caption">Also save</h3>
-        <div className="grid2">
-          <Button icon="camera" disabled={!ed.total} onClick={() => void ed.snapshot()}>This picture</Button>
-          <Button icon="captions" disabled={!ed.project.items.some((i) => i.caption)} onClick={ed.saveCaptions}>Captions</Button>
-        </div>
-      </div>
     </div>
   );
 }

@@ -26,7 +26,7 @@ async function exported(app, fps = 30) {
   await app.ed((e, r) => e.setSettings({ exportShort: 720, exportFps: r }), fps);
   await app.page.waitForFunction((r) => window.editor.settings.exportFps === r && window.editor.settings.exportShort === 720, fps);
   await app.view('Export');
-  const path = await saved(app, () => app.page.getByRole('button', { name: 'Choose where to save' }).click(), 180000);
+  const path = await saved(app, () => app.page.getByRole('button', { name: 'Export now' }).click(), 180000);
   await app.ed((e) => e.setExporting(false));
   return path;
 }

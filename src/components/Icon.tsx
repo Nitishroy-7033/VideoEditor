@@ -1,10 +1,10 @@
 // The icons of the app: Lucide (ISC license). Only the ones in this list end up in the build.
 // Their movement is in design/motion.css, which finds them by the class `ico--<name>`.
 import {
-  ArrowDownLeft, ArrowDownRight, ArrowUpLeft, ArrowUpRight, AudioLines, Blend, Bookmark, Camera, Captions, ChevronDown, ChevronLeft, ChevronsLeft, ChevronUp, CircleQuestionMark, Clapperboard, Cloud, Contrast, Copy, Crop,
+  ArrowDownLeft, ArrowDownRight, ArrowRightFromLine, ArrowRightToLine, ArrowUpLeft, ArrowUpRight, AudioLines, Blend, Bookmark, Camera, Captions, ChevronDown, ChevronLeft, ChevronsLeft, ChevronUp, CircleQuestionMark, Clapperboard, Cloud, Contrast, Copy, Crop,
   Diamond, Ellipsis, ExternalLink, Eye, EyeOff, Film, FlipHorizontal2, FlipVertical2, FolderOpen, Funnel, Gauge, House, Image, Keyboard, LayoutDashboard,
   Group, LayoutTemplate, Link2, Link2Off, Lock, LockOpen, Magnet, Maximize2, Mic, Minimize2, Minus, MousePointer2, MoveHorizontal, Music, Palette, PanelBottom, PanelRight,
-  Pause, Pencil, PenTool, PictureInPicture2, Pipette, Play, Plus, RectangleHorizontal, Redo2, Replace, Rewind, RotateCw, Scissors, Search, Settings, Shapes, Share2, SkipBack,
+  Pause, Pencil, PenTool, PictureInPicture2, Pipette, Play, Plus, RectangleHorizontal, Redo2, Replace, Rewind, RotateCw, Scissors, ScrollText, Search, Settings, Shapes, Share2, SkipBack,
   ScanFace, SkipForward, SlidersHorizontal, Snowflake, Sparkles, Square, SquareDashed, SquareSplitHorizontal, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart,
   Columns2, Images, ImagePlus, Paintbrush, PaintRoller, Rainbow, Spline,
   Target, Trash2, Type, UserRound, Undo2, UnfoldVertical, Ungroup, Upload, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut, FileMusic, type LucideIcon,
@@ -21,7 +21,7 @@ const ICONS: Record<string, LucideIcon> = {
   ratio: RectangleHorizontal, stop: Square, square: Square, restore: Copy, copy: Copy, scissors: Scissors, magnet: Magnet, detach: FileMusic, flipX: FlipHorizontal2,
   flipY: FlipVertical2, dock: PanelBottom, float: PictureInPicture2, popout: ExternalLink, keyboard: Keyboard, layout: LayoutDashboard, shapes: Shapes, key: Diamond,
   freeze: Snowflake, reverse: Rewind, replace: Replace, camera: Camera, mask: SquareDashed, more: Ellipsis, link: Link2, unlink: Link2Off, height: UnfoldVertical,
-  fitWidth: MoveHorizontal, pen: PenTool, face: ScanFace, target: Target, person: UserRound, play: Play, pause: Pause,
+  fitWidth: MoveHorizontal, pen: PenTool, face: ScanFace, target: Target, person: UserRound, play: Play, pause: Pause, rangeIn: ArrowRightFromLine, rangeOut: ArrowRightToLine, log: ScrollText,
   cornerTL: ArrowUpLeft, cornerTR: ArrowUpRight, cornerBL: ArrowDownLeft, cornerBR: ArrowDownRight, merge: Group, unmerge: Ungroup,
   curve: Spline, compare: Columns2, falseColors: Rainbow, still: ImagePlus, stills: Images, copyGrade: Paintbrush, pasteGrade: PaintRoller,
 };

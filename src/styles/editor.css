@@ -257,6 +257,15 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .tl__marker { position: absolute; top: 2px; width: 10px; height: 12px; margin-left: -5px; padding: 0; border: 0; background: none; }
 .tl__marker::before { content: ''; position: absolute; inset: 0; background: var(--warn); clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%); }
 .tl__marker:focus-visible { outline-offset: 0; }
+/* The part to export, on the ruler of the Export screen. */
+.tl__range { position: absolute; top: 0; bottom: 0; z-index: 1; border-top: 2px solid var(--value); background: color-mix(in srgb, var(--value) 22%, transparent); pointer-events: none; }
+/* Wide enough to be caught next to the playhead, which is often at the same place. */
+.tl__rangeend { position: absolute; top: -2px; bottom: 0; width: min(26px, 50%); pointer-events: auto; cursor: ew-resize; touch-action: none; }
+.tl__rangeend::after { content: ''; position: absolute; top: 0; bottom: 0; width: 4px; background: var(--value); }
+.tl__rangeend.is-from { left: 0; }
+.tl__rangeend.is-to { right: 0; }
+.tl__rangeend.is-from::after { left: 0; border-radius: 0 var(--radius-xs) var(--radius-xs) 0; }
+.tl__rangeend.is-to::after { right: 0; border-radius: var(--radius-xs) 0 0 var(--radius-xs); }
 .tl__row { display: flex; height: var(--row); margin-top: var(--gap); --kind: var(--kind-video); }
 .tl__row--audio { --kind: var(--kind-audio); }
 .tl__row--text { --kind: var(--kind-text); }
@@ -418,8 +427,36 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .scopes canvas { display: block; width: 100%; height: 100%; border-radius: var(--radius); background: var(--stage); }
 .exportpanel { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-12); padding: 0 var(--space-12) var(--space-16); overflow-y: auto; }
 .exportpanel > * { flex-shrink: 0; }
-.exportpanel .frow { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
-.exportpanel .frow__label { padding: 0; }
+.exportform { min-width: 0; display: flex; flex-direction: column; gap: var(--space-12); }
+.exportform .frow { grid-template-columns: minmax(0, 1fr); gap: var(--space-4); }
+.exportform .frow__label { padding: 0; }
+.exportform .grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.exportform .hint, .exportform .note { margin: 0; }
+.exportform__fit { display: grid; gap: var(--space-8); }
+.exportform__fit .btn { justify-self: start; }
+.exportform__range { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-4); }
+/* The two buttons are always there, however long the form is. */
+.exportform__end { position: sticky; bottom: 0; z-index: 1; display: grid; gap: var(--space-8); padding: var(--space-8) 0; background: var(--panel); }
+.exportpanel .exportform__end { bottom: calc(-1 * var(--space-16)); }
+
+/* ---------- Queue of exports ---------- */
+.jobs { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); margin: 0; padding: 0; list-style: none; }
+.dialog .jobs { max-height: 176px; overflow-y: auto; }
+.job { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); padding: var(--space-6) var(--space-6) var(--space-8) var(--space-10); border-radius: var(--radius); background: var(--panel-head); }
+.job__head { display: flex; align-items: center; min-height: var(--control-s); }
+.job__head b { flex: 1; min-width: 0; font-weight: 500; }
+.job__head .ibtn { width: var(--control-s); height: var(--control-s); }
+@media (pointer: coarse) { .job__head .ibtn { width: var(--control-xl); height: var(--control-xl); } }
+.job .hint { margin: 0; }
+.job__warn { color: var(--warn); }
+.job .is-bad { color: var(--bad); }
+.job__log { display: grid; justify-items: start; gap: var(--space-6); }
+.job__log pre { box-sizing: border-box; width: 100%; max-height: 180px; margin: 0; padding: var(--space-8); border-radius: var(--radius); background: var(--inset); color: var(--text-2); font: var(--type-small)/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; overflow-y: auto; user-select: text; }
+.exportchip { display: inline-flex; align-items: center; gap: var(--space-6); height: var(--control); padding: 0 var(--space-10); border: 0; border-radius: var(--radius); background: var(--inset); color: var(--text); white-space: nowrap; }
+.exportchip:hover { background: var(--raised); }
+.exportchip b { min-width: 28px; font: 500 var(--type-small) var(--font-mono); text-align: right; }
+.exportchip .dialog__bar { width: 48px; }
+.mb .exportchip .dialog__bar { display: none; }
 
 /* ---------- Settings page ---------- */
 .setpage { width: min(920px, calc(100vw - 32px)); height: min(660px, calc(100dvh - 96px)); max-width: none; max-height: none; overflow: hidden; -webkit-app-region: no-drag; }
@@ -499,7 +536,7 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .sheet .soundmeters__sides { flex-basis: 34%; }
 .sheet .soundmeters__marks span:nth-child(even) { display: none; }
 /* The sheet has the title already. */
-.sheet .panel-head:not(:has(button)) { display: none; }
+.sheet .panel-head:not(:has(button)), .sheet .screen__head:not(:has(button, select, input)) { display: none; }
 .sheet .panel-head h2, .sheet .screen__head h2 { visibility: hidden; }
 .sheet .panel-head { min-height: 0; margin-top: calc(-1 * var(--space-8)); }
 .sheet .screen__head { padding-right: var(--space-12); background: none; }

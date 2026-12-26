@@ -12,7 +12,8 @@ import { Preview } from './Preview';
 import { SettingsPage } from './SettingsPage';
 import { MAX_ZOOM, MIN_ZOOM, Timeline } from './Timeline';
 import { ColorWheels, CurvesPanel, LookTools } from './colorPanels';
-import { ExportPanel, Mixer, Scopes } from './screens';
+import { ExportChip, ExportPanel, QueuePanel } from './exportPanels';
+import { Mixer, Scopes } from './screens';
 import { Meters } from './meters';
 import { Button, IconButton, MenuItem, Pop, Range, Tabs } from './ui';
 import { tc, usePlaying, useTime, VIEWS, type Editor, type Tab, type View } from './useEditor';
@@ -170,11 +171,11 @@ export function toggleFullscreen(el: HTMLElement | null) {
   void (el.ownerDocument.fullscreenElement ? el.ownerDocument.exitFullscreen() : el.requestFullscreen());
 }
 
-type Tool = 'split' | 'copy' | 'delete' | 'marker' | 'key' | 'link' | 'mute' | 'detach' | 'clips' | 'record' | 'copyGrade' | 'pasteGrade';
+type Tool = 'split' | 'copy' | 'delete' | 'marker' | 'key' | 'link' | 'mute' | 'detach' | 'clips' | 'record' | 'copyGrade' | 'pasteGrade' | 'in' | 'out';
 /** The buttons over the timeline of each screen, in this order. Everything else is under "More tools". */
 const TOOLS: Record<View, readonly Tool[]> = {
   edit: ['split', 'copy', 'delete', 'marker', 'key', 'link', 'record'], audio: ['split', 'copy', 'delete', 'marker', 'mute', 'detach', 'record'],
-  color: ['copyGrade', 'pasteGrade', 'clips', 'split', 'marker'], effects: ['key', 'clips', 'split', 'copy', 'delete'], export: ['marker', 'clips'],
+  color: ['copyGrade', 'pasteGrade', 'clips', 'split', 'marker'], effects: ['key', 'clips', 'split', 'copy', 'delete'], export: ['in', 'out', 'marker', 'clips'],
 };
 
 function TimelineTool({ ed, tool }: { ed: Editor; tool: Tool }) {
@@ -201,6 +202,8 @@ function TimelineTool({ ed, tool }: { ed: Editor; tool: Tool }) {
     );
     case 'copyGrade': return <IconButton icon="copyGrade" label="Copy the colors (Ctrl + Alt + C)" variant="soft" size={15} disabled={!item} onClick={ed.color.copyGrade} />;
     case 'pasteGrade': return <IconButton icon="pasteGrade" label="Paste the colors (Ctrl + Alt + V)" variant="soft" size={15} disabled={!item || !ed.color.hasCopy} onClick={ed.color.pasteGrade} />;
+    case 'in': return <IconButton icon="rangeIn" label="Export from here (I)" variant="soft" size={15} disabled={!ed.total} onClick={() => ed.markRange('from')} />;
+    case 'out': return <IconButton icon="rangeOut" label="Export up to here (O)" variant="soft" size={15} disabled={!ed.total} onClick={() => ed.markRange('to')} />;
     case 'record': return (
       <>
         <IconButton icon="mic" label={ed.recording ? 'Stop recording' : 'Record voice'} variant="soft" className={ed.recording ? 'is-recording' : ''} size={15} onClick={() => void ed.record()} />
@@ -251,8 +254,9 @@ const WheelsPanel = () => <ColorWheels ed={useShared().ed} />;
 const Curves = () => <CurvesPanel ed={useShared().ed} />;
 const ScopesPanel = () => <Scopes ed={useShared().ed} />;
 const ExportScreen = () => <ExportPanel ed={useShared().ed} />;
+const QueueScreen = () => <QueuePanel />;
 
-const PANELS = { library: LibraryPanel, preview: PreviewPanel, inspector: InspectorPanel, timeline: TimelinePanel, page: PagePanel, mixer: MixerPanel, meters: MetersPanel, wheels: WheelsPanel, curves: Curves, scopes: ScopesPanel, export: ExportScreen };
+const PANELS = { library: LibraryPanel, preview: PreviewPanel, inspector: InspectorPanel, timeline: TimelinePanel, page: PagePanel, mixer: MixerPanel, meters: MetersPanel, wheels: WheelsPanel, curves: Curves, scopes: ScopesPanel, export: ExportScreen, queue: QueueScreen };
 
 /** Changes the whole work area for one kind of work. */
 function ViewSwitch({ ed }: { ed: Editor }) {
@@ -295,6 +299,7 @@ function TopBar({ ed, dock, onOpen, go }: { ed: Editor; dock: Dock; onOpen(): vo
       <button type="button" className="topbar__btn topbar__btn--line" title="Shortcuts" onClick={() => go('Help')}><Icon name="keyboard" size={14} /> <span>Shortcut</span></button>
       <IconButton icon="settings" label="Settings" size={15} onClick={() => ed.setAdjusting(true)} />
       <IconButton icon="share" label="Share comes in a later version" size={15} disabled />
+      {ed.view !== 'export' && <ExportChip onOpen={() => ed.setView('export')} />}
       {ed.view !== 'export' && <button type="button" className="topbar__btn topbar__btn--main" disabled={!ed.total} title="Export (Ctrl + E)" onClick={() => ed.setExporting(true)}><Icon name="export" size={14} /> <span>Export</span></button>}
       <WindowButtons />
       </div>

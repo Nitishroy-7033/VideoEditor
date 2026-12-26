@@ -16,7 +16,7 @@ Date: 2026-12-27. Goal: every control in the editor does real work on this compu
 | Transitions | At the start and the end of a clip. Two clips that touch are blended |
 | Sound | Volume up to 200%, fades, speed, sound taken out of a video, voice recording |
 | Projects | Saved automatically on this device. New, open, rename, duplicate, delete |
-| Export | MP4 (H.264, AAC): HD to 4K, 24, 30 or 60 frames a second, three qualities, cancel |
+| Export | MP4, MOV, MKV and WebM with H.264, H.265, VP9 or AV1, as far as the device can write them. Ready-made choices, own size, frames and bits, a range or single clips, a queue in the background, loudness goal, WebM without a background |
 | Animate | Keyframes for place, size, turn and opacity with an own speed curve, a way drawn in the picture, motion blur, slow moves, repeating moves, text letter by letter |
 | Cutout | People without a green screen (MediaPipe on this device, `src/engine/vision.ts`), one color removed, masks as a ready or drawn shape |
 | Follow | A clip or a mask moves with a thing or a face (`src/engine/track.ts`). The result are normal keyframes (`src/model/follow.ts`) |
@@ -48,14 +48,15 @@ Different: the camera studio joins its main clips without gaps. Here all layers 
 | `src/data/catalog.ts` | Filters, effects, transitions, fonts, templates, shapes, sounds |
 | `src/engine/draw.ts` | Draws one moment of the project on a canvas |
 | `src/engine/Engine.ts` | Clock, media elements, sound mixing, playback |
-| `src/engine/exporter.ts`, `files.ts` | Writes the MP4 frame by frame, reads files with `mediabunny` (WebCodecs) |
+| `src/engine/exporter.ts`, `files.ts` | Writes the video frame by frame, reads files with `mediabunny` (WebCodecs) |
+| `src/model/output.ts`, `src/engine/queue.ts` | Choices of an export and its parts, the queue of exports |
 | `src/engine/reverse.ts`, `chroma.ts`, `sound.ts`, `stretch.ts`, `public/denoise.js` | Reversed file, green screen and all colors on the graphics card, sound chain, speed without another pitch, noise |
 | `src/model/arrange.ts`, `src/engine/merge.ts` | Merged clips, layouts, anchor point, cuts at scene changes |
 | `src/model/steady.ts`, `src/engine/analyze.ts` | Movement between two pictures, the calm way of the camera. `analyze.ts` looks through a file once |
 | `src/editor/editTools.ts`, `editPanels.tsx` | These tools as jobs of the editor and as parts of the panels |
 | `src/engine/effects.ts`, `public/effects.js` | Every sound effect as a stage of the chain, and those that need their own code on the audio thread |
 | `src/engine/listen.ts`, `meter.ts` | Listens without playing (pauses, match, loudness, sound files), and the meters while playing |
-| `src/model/audio.ts`, `loudness.ts`, `match.ts` | Sound edits, LUFS (BS.1770), finding the same sound in two recordings |
+| `src/model/audio.ts`, `loudness.ts`, `match.ts` | Sound edits, LUFS (BS.1770) and the limiter, finding the same sound in two recordings |
 | `src/editor/audioPanels.tsx`, `audioTools.ts`, `VolumeLine.tsx`, `meters.tsx` | Sound properties, the work behind their buttons, the line on the clips, the Meters panel |
 | `src/model/captions.ts` | SRT, cutting a text, caption look |
 | `src/design/`, `DESIGN.md` | Design system: values, shared controls, rules |
@@ -76,6 +77,11 @@ Different: the camera studio joins its main clips without gaps. Here all layers 
 2. Each frame is drawn with the same `draw.ts` as the preview, so the result matches.
 3. The sound is mixed in parts of a few seconds, with the same chain as in playback.
 4. The data goes to `<name>.part`. Only a finished file gets the real name, so cancel or an error leaves an older file as it was.
+5. The Export screen and the window of `Ctrl + E` add jobs to the same queue (`queue.ts`). It asks for the place when a job is added. A job keeps the project and its files as they were, so editing goes on. One job runs at a time.
+6. `Project.range` is the part between the in and the out point (`I` and `O`). `partsOf` in `output.ts` makes the list of files: everything, the range, or each chosen clip.
+7. If a codec or an encoder does not work for a size, the next best one is used and the log of the job says so.
+8. With a loudness goal the sound is made twice: first to measure it, then to write it through the limiter.
+9. The queue lives only while the app is open. Closing the window asks first when an export is not finished.
 
 ## Rules for the newer tools
 
@@ -126,9 +132,9 @@ The switch in the middle of the top bar (or `Alt + 1` to `Alt + 5`) changes the 
 | Audio | Mixer: volume, left/right, mute and solo for each layer, volume of everything, live meters, loudness. Meters: frequencies, left against right. Volume line and fade grips on the clips |
 | Color | Color wheels for shadows, midtones, highlights and everything (normal or log), curves, scopes (brightness, RGB, histogram, color circle), "Before", split view, false colors, stills |
 | Effects | Effect library, animation, cutout and masks |
-| Export | Ready-made choices, size, frames, quality, save one picture or the captions |
+| Export | Ready-made choices, what to export, kind of file, size, frames, quality, Advanced, queue with progress and history, the range on the ruler, save one picture or the captions |
 
-- `src/editor/screens.tsx` has the special panels, `OTHERS` in `Dock.tsx` their order.
+- `src/editor/screens.tsx` and `exportPanels.tsx` have the special panels, `OTHERS` in `Dock.tsx` their order.
 - What a screen shows is chosen in three lists: `FIRST` (library tabs) and `TOOLS` (buttons over the timeline) in `DesktopEditor.tsx`, `TABS_OF` (properties) in `panels.tsx`.
 - `J`, `K`, `L` play backwards, stop and play. Pressing `J` or `L` again plays twice and four times as fast (`shuttle` in `Engine.ts`).
 - `npm run test:ui` tests the running app in Chrome (`tests/ui`). It needs Chrome and ffmpeg.

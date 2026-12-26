@@ -115,7 +115,7 @@ describe('text', { concurrency: true }, () => {
     }
     await app.ed((e) => e.edit({ tIn: { kind: 'flash', seconds: 1 } }));
     await app.ed((e) => e.setExporting(true));
-    const file = await saved(app, () => app.page.getByRole('dialog').getByRole('button', { name: 'Choose where to save' }).click());
+    const file = await saved(app, () => app.page.getByRole('dialog').getByRole('button', { name: 'Export now' }).click());
     assert.ok(pixel(file, at + 0.42, 0.5, 0.5).every((v) => v > 215), 'white in the middle of the flash');
     await app.healthy();
   });

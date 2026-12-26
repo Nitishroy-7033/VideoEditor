@@ -6,12 +6,13 @@ import { PlayButton, ProjectName, toggleFullscreen, useSubject, WindowButtons } 
 import {
   BrandPanel, CaptionPanel, EffectLibrary, MediaPanel, ProjectsPanel, ShapePanel, SoundLibrary, TemplatePanel, TextLibrary, TransitionLibrary,
 } from './library';
+import { ExportChip, ExportPanel, QueuePanel } from './exportPanels';
 import { Inspector, RatioPicker, ScenePanel, tabsFor } from './panels';
 import { Preview } from './Preview';
 import { WholeSoundPanel } from './audioPanels';
 import { Meters } from './meters';
 import { ColorWheels, CurvesPanel, LookTools } from './colorPanels';
-import { ExportPanel, Mixer, Scopes } from './screens';
+import { Mixer, Scopes } from './screens';
 import { SettingsPage } from './SettingsPage';
 import { Timeline } from './Timeline';
 import { IconButton, Pop } from './ui';
@@ -24,11 +25,11 @@ const TOOLS: Record<View, readonly Entry[]> = {
   audio: [['music', 'Sounds'], ['sliders', 'Mixer'], ['sound', 'Meters'], ['volume', 'Loudness']],
   color: [['wheels', 'Wheels'], ['curve', 'Curves'], ['sound', 'Scopes']],
   effects: [['sparkles', 'Effects'], ['film', 'Media'], ['shapes', 'Shapes']],
-  export: [['export', 'Export']],
+  export: [['export', 'Export'], ['log', 'Queue']],
 };
 /** These stay useful with a selected clip, so they follow its own tools. */
 const ALSO: Partial<Record<View, readonly Entry[]>> = { audio: [['sliders', 'Mixer'], ['sound', 'Meters']], color: TOOLS.color, effects: [['sparkles', 'Effects']] };
-const WIDE = ['Mixer', 'Meters', 'Wheels', 'Curves', 'Scopes', 'Export'];
+const WIDE = ['Mixer', 'Meters', 'Wheels', 'Curves', 'Scopes', 'Export', 'Queue'];
 
 export function MobileEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
   const [sheet, setSheet] = useState<string | null>(null);
@@ -47,6 +48,7 @@ export function MobileEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
         <IconButton icon="back" label="All projects" variant="round" size={16} onClick={() => setSheet('Projects')} />
         <ProjectName ed={ed} />
         <span className="grow" />
+        <ExportChip onOpen={() => setSheet('Queue')} />
         <WindowButtons />
       </header>
 
@@ -108,7 +110,8 @@ export function MobileEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
             {sheet === 'Wheels' && <ColorWheels ed={ed} />}
             {sheet === 'Curves' && <CurvesPanel ed={ed} />}
             {sheet === 'Scopes' && <><LookTools ed={ed} /><Scopes ed={ed} /></>}
-            {sheet === 'Export' && <ExportPanel ed={ed} />}
+            {sheet === 'Export' && <ExportPanel ed={ed} onNow={() => setSheet('Queue')} />}
+            {sheet === 'Queue' && <QueuePanel />}
             {tab && <Inspector ed={ed} tab={tab as Tab} />}
             {sheet === 'Transition' && <TransitionLibrary ed={ed} />}
             {sheet === 'Media' && <MediaPanel ed={ed} onOpen={onOpen} />}

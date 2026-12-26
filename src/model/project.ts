@@ -188,6 +188,8 @@ export interface Project {
   items: Item[];
   markers: number[];
   volume?: number; // of everything, 0 to 2
+  /** The part between the in and the out point, for an export. */
+  range?: { from: number; to: number };
 }
 
 export const RATIOS = ['16:9', '9:16', '1:1', '4:5', '4:3', '3:2', '21:9'];

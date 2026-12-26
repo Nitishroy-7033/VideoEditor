@@ -4,6 +4,7 @@ import { DesktopEditor } from './editor/DesktopEditor';
 import { ExportDialog } from './editor/ExportDialog';
 import { MobileEditor } from './editor/MobileEditor';
 import { MAX_ZOOM, MIN_ZOOM } from './editor/Timeline';
+import { useExportNotes } from './editor/exports';
 import { useEditor } from './editor/useEditor';
 import { applyLook } from './editor/look';
 import { onEachWindow } from './editor/windows';
@@ -42,6 +43,7 @@ export default function App() {
   // The browser tests look at the project itself, not only at the screen.
   if (import.meta.env.DEV) (window as { editor?: typeof ed }).editor = ed;
 
+  useExportNotes(ed);
   const { settings } = ed;
   useLayoutEffect(() => applyLook(settings), [settings]);
   useLayoutEffect(() => window.desktop?.zoom(settings.size / 100), [settings.size]);
@@ -66,7 +68,7 @@ export default function App() {
         split: now.split, delete: () => now.remove(), deleteGap: () => now.remove(true),
         copyGrade: now.color.copyGrade, pasteGrade: now.color.pasteGrade,
         copy: now.copy, paste: now.paste, duplicate: now.duplicate, undo: now.undo, redo: now.redo,
-        all: () => now.select(now.project.items.map((i) => i.id)), link: now.link, marker: now.marker, keyframe: now.toggleKey,
+        all: () => now.select(now.project.items.map((i) => i.id)), link: now.link, marker: now.marker, rangeIn: () => now.markRange('from'), rangeOut: () => now.markRange('to'), keyframe: now.toggleKey,
         freeze: () => void now.freeze(), select: () => now.setTool('select'), cut: () => now.setTool('cut'),
         viewEdit: () => now.setView('edit'), viewAudio: () => now.setView('audio'), viewColor: () => now.setView('color'), viewEffects: () => now.setView('effects'), viewExport: () => now.setView('export'),
         snap: () => now.setSettings({ snap: !settings.snap }),

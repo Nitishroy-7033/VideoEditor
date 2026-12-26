@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer, webFrame } = require('electron');
 contextBridge.exposeInMainWorld('desktop', {
   // The page never names a path: it gets a number for the file that the user chose.
   saveOpen: (name) => ipcRenderer.invoke('save-open', name),
+  saveFolder: (names) => ipcRenderer.invoke('save-folder', names),
   saveWrite: (id, data, position) => ipcRenderer.invoke('save-write', id, data, position),
   saveEnd: (id, keep) => ipcRenderer.invoke('save-end', id, keep),
   reveal: (id) => ipcRenderer.send('save-reveal', id),

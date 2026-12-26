@@ -13,7 +13,7 @@ function toBase64(bytes: Uint8Array): string {
 export const androidAdapter: PlatformAdapter = {
   name: 'android',
   async save(name) {
-    const path = name.replace(/(\.\w+)$/, `_${Date.now()}$1`);
+    const path = name.replace(/[<>:"/\\|?*]/g, '_').replace(/(\.\w+)$/, `_${Date.now()}$1`);
     return memoryFile(async (data) => (await Filesystem.writeFile({ path, data: toBase64(data), directory: Directory.Documents })).uri);
   },
 };

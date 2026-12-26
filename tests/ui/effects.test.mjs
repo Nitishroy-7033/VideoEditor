@@ -35,7 +35,7 @@ async function drag(app, points) {
 const button = (app, name) => app.page.getByRole('button', { name, exact: true });
 const export_ = (app) => saved(app, async () => {
   await app.page.locator('.topbar, header').getByRole('button', { name: 'Export', exact: true }).last().click();
-  await app.page.getByRole('button', { name: 'Choose where to save' }).click();
+  await app.page.getByRole('button', { name: 'Export now' }).click();
 });
 
 describe('effects', { concurrency: 3 }, () => {

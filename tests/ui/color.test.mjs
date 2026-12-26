@@ -482,7 +482,7 @@ describe('color', { concurrency: 2 }, () => {
     assert.equal(new Set([preview[0], preview[5], preview[10]].map(String)).size, 3, 'each clip has its own colors');
     await app.shot('color-many');
     await app.view('Export');
-    const path = await saved(app, () => app.page.getByRole('button', { name: 'Choose where to save' }).click(), 300000);
+    const path = await saved(app, () => app.page.getByRole('button', { name: 'Export now' }).click(), 300000);
     assert.ok(probe(path).video);
     places.forEach(([x, y, name], i) => near(pixelHd(path, 0.5, x, y), preview[i], 5, `${name} at ${x.toFixed(2)}, ${y.toFixed(2)}`));
     await app.healthy();
