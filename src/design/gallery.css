@@ -1,0 +1,8 @@
+/* Only for the page that shows the design system. */
+.gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); align-items: start; gap: var(--space-8); height: 100%; padding: var(--space-16); overflow-y: auto; }
+.gal__head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-12); }
+.gal__head h1 { flex: 1; font-size: var(--type-large); }
+.gal__card { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--panel); }
+.gal__colors { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-8); }
+.gal__colors div { display: flex; align-items: center; gap: var(--space-8); font-size: var(--type-small); }
+.gal__colors i { flex-shrink: 0; width: 28px; height: 28px; border-radius: var(--radius); box-shadow: 0 0 0 1px var(--line-strong); }

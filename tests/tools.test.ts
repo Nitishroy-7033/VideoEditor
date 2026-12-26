@@ -1,0 +1,176 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { stretch } from '../src/engine/stretch.ts';
+import { addCaptions, captionsOf, cutText, parseSrt, spread, styleCaptions, toSrt } from '../src/model/captions.ts';
+import * as P from '../src/model/project.ts';
+
+const clip = (over: Partial<P.Item> = {}) => P.placeItem(P.newProject(), P.newItem({ type: 'video', name: 'v', media: 'm', at: 2, end: 10, source: 10, ...over }));
+const near = (a: number, b: number, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${a} is not ${b}`);
+const twoKeys = () => {
+  let i = clip().items[0];
+  i = P.setKey(i, 2, { x: 0, ease: 'linear' });
+  return P.setKey(i, 12, { x: 1, ease: 'linear' });
+};
+
+test('a clip moves between two keyframes and stays still outside them', () => {
+  const i = twoKeys();
+  near(P.posed(i, 7).x, 0.5);
+  near(P.posed(i, 0).x, 0);
+  near(P.posed(i, 99).x, 1);
+  near(P.posed(P.setKey(i, 2, { x: 0, ease: 'hold' }), 11).x, 0);
+});
+test('a change goes into the keyframe at the playhead', () => {
+  let p = clip();
+  const id = p.items[0].id;
+  p = P.updateItem(p, id, { keys: twoKeys().keys });
+  p = P.editItem(p, id, { scale: 2 }, 7);
+  assert.equal(p.items[0].keys!.length, 3);
+  near(P.posed(p.items[0], 7).scale, 2);
+  near(P.posed(p.items[0], 7).x, 0.5); // the rest stays as it was
+  p = P.editItem(p, id, { scale: 3 }, 7.01);
+  assert.equal(p.items[0].keys!.length, 3);
+  assert.equal(P.editItem(p, id, { volume: 0 }, 7).items[0].keys!.length, 3);
+});
+test('removing the last keyframe keeps the look', () => {
+  const i = P.removeKey(P.setKey(clip().items[0], 5, { x: 0.2 }), 5);
+  assert.equal(i.keys, undefined);
+  assert.equal(i.x, 0.2);
+});
+test('split, trim and speed keep the movement at the same place of the video', () => {
+  const p = { ...clip(), items: [{ ...twoKeys() }] };
+  const id = p.items[0].id;
+  const [cut] = P.splitItem(p, id, 5)!;
+  for (const t of [2, 4, 4.9]) near(P.posed(cut.items[0], t).x, (t - 2) / 10);
+  for (const t of [5, 8, 11]) near(P.posed(cut.items[1], t).x, (t - 2) / 10);
+  const trimmed = P.trimItem(p, id, 'l', 6);
+  near(P.posed(trimmed.items[0], 7).x, 0.5);
+  near(P.posed(P.trimItem(trimmed, id, 'l', 2).items[0], 3).x, 0.1);
+  const fast = P.setSpeed(p, id, 2).items[0];
+  near(P.posed(fast, fast.at + 2.5).x, 0.5);
+});
+test('several clips move together and stop at 0', () => {
+  let p = clip();
+  p = P.placeItem(p, P.newItem({ type: 'text', name: 't', at: 5 }));
+  const ids = p.items.map((i) => i.id);
+  assert.deepEqual(P.moveItems(p, ids, 3).items.map((i) => i.at).sort(), [5, 8]);
+  assert.deepEqual(P.moveItems(p, ids, -9).items.map((i) => i.at).sort(), [0, 3]);
+  const [copied, made] = P.copyItems(p, p.items, 20);
+  assert.deepEqual(copied.items.filter((i) => made.includes(i.id)).map((i) => i.at), [20, 23]);
+});
+test('a freeze frame goes in between and moves the rest', () => {
+  const p = clip();
+  const lane = p.items[0].track;
+  const q = P.placeItem(p, P.newItem({ type: 'video', name: 'b', at: 12, end: 3, source: 3, track: lane }));
+  const [next, id] = P.freezeItem(q, q.items[0].id, 6, 'pic', 2)!;
+  const on = next.items.filter((i) => i.track === lane).sort((a, b) => a.at - b.at);
+  assert.deepEqual(on.map((i) => [i.at, P.endOf(i)]), [[2, 6], [6, 8], [8, 14], [14, 17]]);
+  assert.equal(on[1].id, id);
+  assert.equal(on[1].type, 'image');
+  // At the very start there is nothing to cut.
+  const first = P.freezeItem(p, p.items[0].id, 2, 'pic', 2)![0].items.sort((a, b) => a.at - b.at);
+  assert.deepEqual(first.map((i) => [i.type, i.at]), [['image', 2], ['video', 4]]);
+});
+test('a reversed clip can be cut and still goes back to the right part', () => {
+  let p = clip({ start: 1, end: 9 });
+  const id = p.items[0].id;
+  p = P.reverseItem(p, id, 'back');
+  assert.deepEqual([p.items[0].start, p.items[0].end, p.items[0].media], [0, 8, 'back']);
+  const [cut] = P.splitItem(p, id, 5)!; // 3 seconds of the file 9..6, then 6..1
+  assert.deepEqual([P.forwardItem(cut, id).items[0].start, P.forwardItem(cut, id).items[0].end], [6, 9]);
+  const b = P.forwardItem(cut, cut.items[1].id).items[1];
+  assert.deepEqual([b.start, b.end, b.media, b.source], [1, 6, 'm', 10]);
+});
+test('replace keeps place and look, and is not longer than the new file', () => {
+  const p = clip({ opacity: 0.5 });
+  const r = P.replaceMedia(p, p.items[0].id, { id: 'n', name: 'n.mp4', kind: 'video', duration: 4 }).items[0];
+  assert.deepEqual([r.at, P.endOf(r), r.opacity, r.media], [2, 6, 0.5, 'n']);
+  const still = P.replaceMedia(p, p.items[0].id, { id: 'n', name: 'n.png', kind: 'image', duration: 0 }).items[0];
+  assert.deepEqual([still.type, P.endOf(still)], ['image', 12]);
+});
+
+test('SRT is read and written', () => {
+  const cues = parseSrt('\uFEFF1\r\n00:00:01,500 --> 00:00:03,000\r\n<i>Hello</i>\r\nthere\r\n\r\n2\r\n01:00:00,000 --> 01:00:02,250\r\nEnd\r\n');
+  assert.deepEqual(cues, [{ at: 1.5, end: 3, text: 'Hello\nthere' }, { at: 3600, end: 3602.25, text: 'End' }]);
+  assert.deepEqual(parseSrt(toSrt(cues)), cues);
+  assert.deepEqual(parseSrt('WEBVTT\n\n00:01.000 --> 00:02.000 align:start\nHi'), [{ at: 1, end: 2, text: 'Hi' }]);
+  assert.deepEqual(parseSrt('nothing'), []);
+});
+test('a text is cut into short captions that fill the time', () => {
+  const pieces = cutText('Hello there. This is a rather long sentence that needs a cut!\nNew line', 20);
+  assert.ok(pieces.every((s) => s.length <= 20), pieces.join('|'));
+  assert.equal(pieces.join(' '), 'Hello there. This is a rather long sentence that needs a cut! New line');
+  const cues = spread(pieces, 3, 13);
+  near(cues[0].at, 3);
+  near(cues.at(-1)!.end, 13);
+});
+test('new captions replace older ones at the same time, and share a look', () => {
+  const style = { content: '', size: 10 } as P.TextStyle;
+  let p = addCaptions(P.newProject(), [{ at: 0, end: 2, text: 'a' }, { at: 1.5, end: 4, text: 'b' }], style, 0.8);
+  assert.deepEqual(captionsOf(p).map((i) => [i.at, P.endOf(i)]), [[0, 1.5], [1.5, 4]]);
+  p = addCaptions(p, [{ at: 2, end: 3, text: 'c' }], style, 0.8);
+  assert.deepEqual(captionsOf(p).map((i) => i.text!.content), ['a', 'c']);
+  assert.equal(p.tracks.filter((t) => t.name === 'Captions').length, 1);
+  p = P.updateItem(p, captionsOf(p)[0].id, { y: 0.3, text: { ...style, content: 'a', size: 99 } });
+  assert.deepEqual(captionsOf(styleCaptions(p, captionsOf(p)[0])).map((i) => [i.y, i.text!.size, i.text!.content]), [[0.3, 99, 'a'], [0.3, 99, 'c']]);
+});
+
+test('another speed changes the length but not the pitch', () => {
+  const rate = 48000;
+  const tone = Float32Array.from({ length: rate * 2 }, (_, i) => Math.sin((2 * Math.PI * 440 * i) / rate));
+  for (const speed of [0.5, 1.5, 2, 4]) {
+    const [out] = stretch([tone], rate, speed);
+    near(out.length, tone.length / speed, 2);
+    const mid = out.subarray(4800, out.length - 4800);
+    let ups = 0;
+    for (let i = 1; i < mid.length; i++) if (mid[i - 1] < 0 && mid[i] >= 0) ups++;
+    near(ups / (mid.length / rate), 440, 6);
+    near(Math.sqrt(mid.reduce((n, v) => n + v * v, 0) / mid.length), Math.SQRT1_2, 0.05); // as loud as before
+  }
+});
+
+const pair = () => {
+  const p = clip({ start: 1, end: 9 });
+  return P.detachAudio(p, p.items[0].id)![0];
+};
+const times = (p: P.Project) => p.items.map((i) => [i.type, i.at, P.endOf(i), i.start]);
+
+test('sound taken out of a video stays linked: move, trim and cut change both', () => {
+  const p = pair();
+  const ids = p.items.map((i) => i.id);
+  assert.deepEqual(P.withLinks(p, [ids[0]]), ids);
+  assert.deepEqual(times(P.trimLinked(p, ids[0], 'l', 4)), [['video', 4, 10, 3], ['audio', 4, 10, 3]]);
+  const [cut, made] = P.splitItems(p, [ids[1]], 5);
+  assert.equal(made.length, 2);
+  assert.ok(P.isLinked(cut, made) && P.isLinked(cut, ids) && !P.isLinked(cut, [ids[0], made[0]]));
+  const free = P.unlinkItems(p, [ids[0]]);
+  assert.deepEqual(P.withLinks(free, [ids[0]]), [ids[0]]);
+  assert.deepEqual(times(P.trimLinked(free, ids[0], 'r', 6)), [['video', 2, 6, 1], ['audio', 2, 10, 1]]);
+});
+test('linked clips stop together when one of them has to stop', () => {
+  let p = pair();
+  const [video, audio] = p.items;
+  p = P.placeItem(p, P.newItem({ type: 'audio', name: 'x', at: 10.5, end: 1, track: audio.track }));
+  assert.deepEqual(times(P.trimLinked(p, video.id, 'r', 11)).slice(0, 2), [['video', 2, 10.5, 1], ['audio', 2, 10.5, 1]]);
+});
+test('copies of linked clips have their own link', () => {
+  const p = pair();
+  const [next, ids] = P.copyItems(p, p.items, 20);
+  assert.ok(P.isLinked(next, ids));
+  assert.equal(P.withLinks(next, ids).length, 2);
+});
+test('gaps are closed: one, or all of a layer', () => {
+  let p = P.newProject();
+  for (const at of [1, 7, 20]) p = P.placeItem(p, P.newItem({ type: 'text', name: 't', at, track: p.items[0]?.track }));
+  const { track } = p.items[0];
+  assert.deepEqual(P.closeGapAt(p, track, 6).items.map((i) => i.at), [1, 5, 18]);
+  assert.equal(P.closeGapAt(p, track, 2), p);
+  assert.equal(P.closeGapAt(p, track, 60), p);
+  assert.deepEqual(P.closeGaps(p, track).items.map((i) => i.at), [0, 4, 8]);
+});
+test('show only one layer, and all again', () => {
+  const p = P.newProject();
+  const { id } = p.tracks[2];
+  const one = P.onlyTrack(p, id);
+  assert.deepEqual(one.tracks.map((t) => t.hidden && t.muted), [true, true, false, true, true]);
+  assert.deepEqual(P.onlyTrack(one, id).tracks, p.tracks);
+});

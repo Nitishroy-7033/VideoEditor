@@ -1,0 +1,45 @@
+{
+  "name": "video-editor",
+  "version": "0.2.0",
+  "description": "Cross-platform video editor: one React UI for desktop (Electron) and Android (Capacitor)",
+  "main": "electron/main.cjs",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "check:design": "node scripts/check-design.mjs",
+    "build": "npm run check:design && tsc --noEmit && vite build",
+    "desktop": "concurrently -k \"vite --strictPort\" \"wait-on tcp:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .\"",
+    "desktop:prod": "npm run build && electron .",
+    "android:sync": "npm run build && cap sync android",
+    "android:open": "cap open android",
+    "android:run": "npm run android:sync && cap run android",
+    "test": "node --test tests/*.test.ts"
+  },
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/filesystem": "^7.0.0",
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "dockview-react": "^8.11.1",
+    "lucide-react": "^1.96.0",
+    "mediabunny": "^1.66.8",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^7.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "concurrently": "^9.0.0",
+    "cross-env": "^10.0.0",
+    "electron": "^39.0.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.0.0",
+    "wait-on": "^9.0.0"
+  },
+  "allowScripts": {
+    "electron@39.8.10": true
+  }
+}

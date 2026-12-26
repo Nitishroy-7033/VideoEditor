@@ -1,0 +1,30 @@
+// The icons of the app: Lucide (ISC license). Only the ones in this list end up in the build.
+// Their movement is in design/motion.css, which finds them by the class `ico--<name>`.
+import {
+  AudioLines, Blend, Bookmark, Camera, Captions, ChevronDown, ChevronLeft, ChevronsLeft, ChevronUp, CircleQuestionMark, Clapperboard, Cloud, Contrast, Copy, Crop,
+  Diamond, Ellipsis, ExternalLink, Eye, EyeOff, Film, FlipHorizontal2, FlipVertical2, FolderOpen, Funnel, Gauge, House, Image, Keyboard, LayoutDashboard,
+  LayoutTemplate, Link2, Link2Off, Lock, LockOpen, Magnet, Maximize2, Mic, Minimize2, Minus, MousePointer2, MoveHorizontal, Music, Palette, PanelBottom, PanelRight,
+  Pause, Pencil, PictureInPicture2, Pipette, Play, Plus, RectangleHorizontal, Redo2, Replace, Rewind, RotateCw, Scissors, Search, Settings, Shapes, Share2, SkipBack,
+  SkipForward, SlidersHorizontal, Snowflake, Sparkles, Square, SquareDashed, SquareSplitHorizontal, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart,
+  Trash2, Type, Undo2, UnfoldVertical, Upload, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut, FileMusic, type LucideIcon,
+} from 'lucide-react';
+
+const ICONS: Record<string, LucideIcon> = {
+  home: House, folder: FolderOpen, templates: LayoutTemplate, brand: Palette, sparkles: Sparkles, music: Music, sound: AudioLines, help: CircleQuestionMark,
+  settings: Settings, back: ChevronLeft, pencil: Pencil, cloud: Cloud, share: Share2, export: Upload, panel: PanelRight, image: Image, text: Type, transitions: Blend,
+  search: Search, filter: Funnel, down: ChevronDown, up: ChevronUp, crop: Crop, expand: Maximize2, shrink: Minimize2, undo: Undo2, redo: Redo2,
+  split: SquareSplitHorizontal, trash: Trash2, bookmark: Bookmark, mic: Mic, cursor: MousePointer2, zoomIn: ZoomIn, zoomOut: ZoomOut, lock: Lock, unlock: LockOpen,
+  eye: Eye, eyeOff: EyeOff, volume: Volume2, mute: VolumeX, plus: Plus, minus: Minus, x: X, sliders: SlidersHorizontal, skipBack: SkipBack, skipFwd: SkipForward,
+  film: Film, logo: Clapperboard, wand: WandSparkles, alignLeft: TextAlignStart, alignCenter: TextAlignCenter, alignRight: TextAlignEnd, justify: TextAlignJustify,
+  dropper: Pipette, rotate: RotateCw, speed: Gauge, captions: Captions, fade: Blend, adjust: Contrast, wheels: Palette, chevronsLeft: ChevronsLeft,
+  ratio: RectangleHorizontal, stop: Square, square: Square, restore: Copy, copy: Copy, scissors: Scissors, magnet: Magnet, detach: FileMusic, flipX: FlipHorizontal2,
+  flipY: FlipVertical2, dock: PanelBottom, float: PictureInPicture2, popout: ExternalLink, keyboard: Keyboard, layout: LayoutDashboard, shapes: Shapes, key: Diamond,
+  freeze: Snowflake, reverse: Rewind, replace: Replace, camera: Camera, mask: SquareDashed, more: Ellipsis, link: Link2, unlink: Link2Off, height: UnfoldVertical,
+  fitWidth: MoveHorizontal, play: Play, pause: Pause,
+};
+const FILLED = new Set(['play', 'pause', 'skipBack', 'skipFwd']);
+
+export function Icon({ name, size = 18, className = '' }: { name: string; size?: number; className?: string }) {
+  const Shape = ICONS[name] ?? Square;
+  return <Shape size={size} strokeWidth={size < 14 ? 2.25 : 2} fill={FILLED.has(name) ? 'currentColor' : 'none'} className={`ico ico--${name} ${className}`} aria-hidden />;
+}

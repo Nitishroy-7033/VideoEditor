@@ -1,0 +1,232 @@
+// The settings page. Every change works at once, so the editor behind it shows the result.
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Icon } from '../components/Icon';
+import { ACCENTS, FONTS } from '../data/catalog';
+import {
+  ACTIONS, CHOICES, cleanSettings, comboOf, DEFAULTS, keyOf, RANGES, setActionKey, type Settings,
+} from '../model/settings';
+import type { Dock } from './Dock';
+import { QUALITIES, QUALITY_NAME, RATES, SIZES, SIZE_NAME } from './ExportDialog';
+import { Button, ColorField, IconButton, Range, Search, Segmented, Select, Switch } from './ui';
+import type { Editor } from './useEditor';
+
+const PAGES = [['wand', 'Look'], ['layout', 'Layout'], ['height', 'Timeline'], ['play', 'Preview'], ['plus', 'New clips'], ['export', 'Export'], ['keyboard', 'Shortcuts'], ['folder', 'Storage']] as const;
+type Page = (typeof PAGES)[number][1];
+let lastPage: Page = 'Look'; // opens where it was closed
+
+interface Setting { page: Page; title: string; hint?: string; words?: string; keys?: (keyof Settings)[]; control: ReactNode }
+
+const MB = 1e6;
+const bytes = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / MB)} MB`);
+
+export function SettingsPage({ ed, dock }: { ed: Editor; dock?: Dock }) {
+  const { settings: s, setSettings: set } = ed;
+  const [page, setPageState] = useState<Page>(PAGES.some(([, p]) => p === lastPage && (dock || p !== 'Layout')) ? lastPage : 'Look');
+  const [find, setFind] = useState('');
+  const [sure, setSure] = useState(false); // the first of two clicks that reset everything
+  const box = useRef<HTMLDialogElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const setPage = (p: Page) => { lastPage = p; setPageState(p); setFind(''); setSure(false); body.current?.scrollTo(0, 0); };
+  const close = () => ed.setAdjusting(false);
+
+  useEffect(() => {
+    const el = box.current!;
+    el.showModal();
+    el.focus(); // not the search field, which would open the keyboard of a phone
+    return () => el.close();
+  }, []);
+
+  /* Small makers, so that the list below stays readable. */
+  const on = (key: { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings], label: string) => (
+    <Switch label={label} on={s[key]} onChange={(v) => set({ [key]: v })} />
+  );
+  const pick = <K extends keyof typeof CHOICES>(key: K, label: string, names: Record<string, string>) => (
+    <Segmented label={label} options={CHOICES[key].map(String)} value={String(s[key])} render={(v) => names[v] ?? v}
+      onChange={(v) => set({ [key]: CHOICES[key].find((c) => String(c) === v) })} />
+  );
+  const slide = (key: keyof typeof RANGES, label: string, show: (v: number) => string, step = 1) => {
+    const [min, max] = RANGES[key];
+    return (
+      <span className="setnum">
+        <Range label={label} min={min} max={max} step={step} value={s[key]} onChange={(v) => set({ [key]: v })} />
+        <output>{show(s[key])}</output>
+      </span>
+    );
+  };
+  const seconds = (v: number) => `${Math.round(v * 10) / 10} s`;
+
+  const list: Setting[] = [
+    { page: 'Look', title: 'Main color', hint: 'For the playhead, the selection and highlights.', words: 'accent theme', keys: ['accent'], control: (
+      <div className="dots">
+        {ACCENTS.map(([color, name]) => <button key={color} type="button" title={name} aria-label={name} aria-pressed={s.accent.toUpperCase() === color} style={{ background: color }} onClick={() => set({ accent: color })} />)}
+      </div>
+    ) },
+    { page: 'Look', title: 'Own color', words: 'accent theme hex', control: <ColorField label="Own color" value={s.accent.toUpperCase()} onChange={(accent) => set({ accent })} /> },
+    { page: 'Look', title: 'Background', words: 'theme dark black', keys: ['tone'], control: pick('tone', 'Background', { dark: 'Dark', black: 'Black', grey: 'Grey', blue: 'Blue' }) },
+    ...(window.desktop ? [{ page: 'Look', title: 'Size of everything', hint: 'Makes text and buttons smaller or larger. In a small window a large size shows the phone layout.', words: 'zoom scale text font', keys: ['size'],
+      control: <Select label="Size of everything" value={String(s.size)} options={CHOICES.size.map((v) => [String(v), `${v}%`] as const)} onChange={(v) => set({ size: Number(v) })} /> } satisfies Setting] : []),
+    { page: 'Look', title: 'Animations', hint: 'For example the moving frame when the ratio changes.', words: 'motion', keys: ['motion'], control: on('motion', 'Animations') },
+    { page: 'Look', title: 'Messages stay for', words: 'toast note', keys: ['noteSeconds'], control: slide('noteSeconds', 'Messages stay for', seconds) },
+
+    ...(dock ? [
+      { page: 'Layout', title: 'Ready-made layout', hint: 'Puts the panels of this screen back in this order.', words: 'panels reset', control: (
+        <Select label="Ready-made layout" value="" options={[['', 'Choose…'], ...dock.presets.map((p) => [p, p] as const)]} onChange={(v) => { if (v) dock.preset(v); }} />
+      ) },
+      { page: 'Layout', title: 'Lock the layout', hint: 'Panels can then not be moved by accident.', control: (
+        <Switch label="Lock the layout" on={dock.prefs.locked} onChange={(locked) => dock.setPrefs({ locked })} />
+      ) },
+    ] satisfies Setting[] : []),
+
+    { page: 'Timeline', title: 'Snapping', hint: 'Clips jump to edges, markers and the playhead.', words: 'magnet', keys: ['snap'], control: on('snap', 'Snapping') },
+    { page: 'Timeline', title: 'Snapping distance', words: 'magnet strength', keys: ['snapPixels'], control: slide('snapPixels', 'Snapping distance', (v) => `${v} px`) },
+    { page: 'Timeline', title: 'Layer height', hint: 'For layers that have no height of their own.', words: 'track row', keys: ['rowHeight'], control: pick('rowHeight', 'Layer height', { 26: 'Small', 0: 'Normal', 52: 'Large' }) },
+    { page: 'Timeline', title: 'While playing', hint: 'How the timeline follows the playhead.', words: 'scroll follow', keys: ['follow'], control: pick('follow', 'While playing', { page: 'Page by page', center: 'Keep in the middle', off: 'Stay' }) },
+    { page: 'Timeline', title: 'Speed at the edge', hint: 'How fast it scrolls when you drag to the side.', words: 'scroll drag', keys: ['edgeSpeed'], control: slide('edgeSpeed', 'Speed at the edge', (v) => `${v}×`, 0.25) },
+    { page: 'Timeline', title: 'Mouse wheel', hint: 'Ctrl and wheel always zooms.', words: 'scroll zoom', keys: ['wheel'], control: pick('wheel', 'Mouse wheel', { scroll: 'Up and down', sideways: 'Sideways', zoom: 'Zoom' }) },
+    { page: 'Timeline', title: 'Pictures on video clips', words: 'thumbnails film', keys: ['film'], control: on('film', 'Pictures on video clips') },
+    { page: 'Timeline', title: 'Sound waves on clips', words: 'audio waveform', keys: ['waves'], control: on('waves', 'Sound waves on clips') },
+    { page: 'Timeline', title: 'Close the gap when deleting', hint: 'The clips behind a deleted clip move up.', words: 'ripple', keys: ['closeGap'], control: on('closeGap', 'Close the gap when deleting') },
+
+    { page: 'Preview', title: 'Preview quality', hint: 'Lower is faster. The exported video does not change.', words: 'resolution performance', keys: ['previewShort'], control: pick('previewShort', 'Preview quality', { 480: 'Fast', 720: 'Normal', 1080: 'Sharp' }) },
+    { page: 'Preview', title: 'Help lines', hint: 'Only on your screen, never in the video.', words: 'guides grid safe', keys: ['guides'], control: pick('guides', 'Help lines', { none: 'None', thirds: 'Thirds', center: 'Middle', safe: 'Safe area' }) },
+    { page: 'Preview', title: 'Snap to the middle', hint: 'When you drag a clip in the picture.', keys: ['previewSnap'], control: on('previewSnap', 'Snap to the middle') },
+    { page: 'Preview', title: 'Listening volume', hint: 'Only how loud you hear it here.', words: 'sound audio', keys: ['volume'], control: slide('volume', 'Listening volume', (v) => `${Math.round(v * 100)}%`, 0.01) },
+    { page: 'Preview', title: 'Loop', hint: 'Start again at the end.', words: 'repeat', keys: ['loop'], control: on('loop', 'Loop') },
+    { page: 'Preview', title: 'Time display', keys: ['time'], words: 'clock timecode', control: pick('time', 'Time display', { frames: 'Frames', tenths: 'Tenths', seconds: 'Seconds' }) },
+    { page: 'Preview', title: 'Small step', hint: 'For the step keys, normally ← and →.', words: 'arrow frame', keys: ['frameStep'], control: slide('frameStep', 'Small step', (v) => `${v} ${v === 1 ? 'frame' : 'frames'}`) },
+    { page: 'Preview', title: 'Large step', hint: 'For the jump keys, normally Shift and ← or →.', words: 'arrow second', keys: ['secondStep'], control: slide('secondStep', 'Large step', seconds, 0.5) },
+
+    { page: 'New clips', title: 'When the app starts', words: 'open last project', keys: ['start'], control: pick('start', 'When the app starts', { last: 'Last project', new: 'New project' }) },
+    { page: 'New clips', title: 'Ratio of a new project', words: 'size format', keys: ['ratio'], control: <Select label="Ratio of a new project" value={s.ratio} options={CHOICES.ratio.map((r) => [r, r] as const)} onChange={(ratio) => set({ ratio })} /> },
+    { page: 'New clips', title: 'Take the ratio of the first video', keys: ['fitRatio'], control: on('fitRatio', 'Take the ratio of the first video') },
+    { page: 'New clips', title: 'Length of a picture', words: 'image photo', keys: ['stillLength'], control: slide('stillLength', 'Length of a picture', seconds, 0.5) },
+    { page: 'New clips', title: 'Length of a text', words: 'title', keys: ['textLength'], control: slide('textLength', 'Length of a text', seconds, 0.5) },
+    { page: 'New clips', title: 'Length of an effect', keys: ['effectLength'], control: slide('effectLength', 'Length of an effect', seconds, 0.5) },
+    { page: 'New clips', title: 'Length of a transition', keys: ['transition'], control: slide('transition', 'Length of a transition', seconds, 0.1) },
+    { page: 'New clips', title: 'Text font', hint: 'Text styles with their own font keep it.', keys: ['font'], control: <Select label="Text font" value={s.font} options={FONTS.map((f) => [f, f] as const)} onChange={(font) => set({ font })} /> },
+    { page: 'New clips', title: 'Text color', keys: ['textColor'], control: <ColorField label="Text color" value={s.textColor.toUpperCase()} onChange={(textColor) => set({ textColor })} /> },
+
+    { page: 'Export', title: 'Size', words: 'resolution 4k', keys: ['exportShort'], control: <Segmented label="Size" options={SIZES} value={String(s.exportShort) as (typeof SIZES)[number]} onChange={(v) => set({ exportShort: Number(v) })} render={(v) => SIZE_NAME[v]} /> },
+    { page: 'Export', title: 'Frames a second', words: 'fps', keys: ['exportFps'], control: <Segmented label="Frames a second" options={RATES} value={String(s.exportFps) as (typeof RATES)[number]} onChange={(v) => set({ exportFps: Number(v) })} /> },
+    { page: 'Export', title: 'Quality', words: 'bitrate file', keys: ['exportQuality'], control: <Segmented label="Quality" options={QUALITIES} value={s.exportQuality} onChange={(v) => set({ exportQuality: v })} render={(v) => QUALITY_NAME[v]} /> },
+    { page: 'Export', title: 'File name', keys: ['exportName'], control: pick('exportName', 'File name', { project: 'Project', date: 'Project and date' }) },
+    ...(window.desktop ? [{ page: 'Export', title: 'Show the file when it is ready', hint: 'Opens the folder with the new video.', keys: ['exportShow'], control: on('exportShow', 'Show the file when it is ready') } satisfies Setting] : []),
+
+    ...ACTIONS.map((a): Setting => ({ page: 'Shortcuts', title: a.name, words: `key ${a.group} ${keyOf(s.keys, a.id)}`, control: (
+      <KeyButton name={a.name} value={keyOf(s.keys, a.id)} normal={a.key} onChange={(combo) => {
+        const [keys, lost] = setActionKey(s.keys, a.id, combo);
+        set({ keys });
+        if (lost) ed.say(`${combo} was used for "${lost}", which has no key now`);
+      }} />
+    ) })),
+    { page: 'Shortcuts', title: 'All shortcuts', hint: 'Gives every action its normal key again.', words: 'reset keys', control: <Button disabled={!Object.keys(s.keys).length} onClick={() => set({ keys: {} })}>Normal keys</Button> },
+
+    { page: 'Storage', title: 'Used on this device', hint: `${ed.projects.length} project${ed.projects.length === 1 ? '' : 's'} with their files.`, words: 'space disk', control: <Used again={ed.toast} /> },
+    { page: 'Storage', title: 'Unused files', hint: 'Removes files that no project uses any more.', words: 'clean space', control: <Button icon="trash" disabled={ed.busy > 0} onClick={() => void ed.cleanStorage()}>Clean up</Button> },
+    { page: 'Storage', title: 'Copy of the settings', hint: 'To use the same settings on another device.', words: 'backup import export file', control: (
+      <>
+        <Button onClick={() => void ed.saveAs('video-editor-settings.json', new Blob([JSON.stringify(s, null, 2)], { type: 'application/json' }))}>Save</Button>
+        <Button onClick={() => file.current?.click()}>Load</Button>
+      </>
+    ) },
+    { page: 'Storage', title: 'Reset all settings', hint: 'Your projects and panels stay as they are.', words: 'normal default', control: (
+      <Button variant={sure ? 'danger' : 'soft'} onClick={() => { if (sure) { set(DEFAULTS); ed.say('All settings are normal again', true); } setSure(!sure); }}>{sure ? 'Click again to reset' : 'Reset'}</Button>
+    ) },
+  ];
+
+  async function load(chosen: File | undefined) {
+    if (!chosen) return;
+    try {
+      const raw = JSON.parse(await chosen.text());
+      if (!raw || typeof raw !== 'object' || !Object.keys(DEFAULTS).some((k) => k in raw)) throw new Error();
+      set(cleanSettings(raw));
+      ed.say('Settings loaded', true);
+    } catch {
+      ed.say('This file has no settings of this app');
+    }
+  }
+
+  const wanted = find.trim().toLowerCase();
+  const shown = list.filter((x) => (wanted ? wanted.split(/\s+/).every((w) => `${x.page} ${x.title} ${x.hint ?? ''} ${x.words ?? ''}`.toLowerCase().includes(w)) : x.page === page));
+  const pages = PAGES.filter(([, p]) => list.some((x) => x.page === p));
+
+  return (
+    <dialog ref={box} className="dialog setpage" tabIndex={-1} aria-label="Settings" onCancel={(e) => { e.preventDefault(); close(); }}
+      onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div className="setpage__box">
+        <header className="setpage__head">
+          <h2>Settings</h2>
+          <Search label="Find a setting" value={find} onChange={setFind} />
+          <IconButton icon="x" label="Close" size={16} onClick={close} />
+        </header>
+        <nav className="setpage__nav" aria-label="Settings pages">
+          {pages.map(([icon, name]) => <button key={name} type="button" aria-current={!wanted && name === page} onClick={() => setPage(name)}><Icon name={icon} size={16} /> {name}</button>)}
+        </nav>
+        <div className="setpage__body" ref={body}>
+          {pages.map(([, name]) => {
+            const rows = shown.filter((x) => x.page === name);
+            return rows.length > 0 && (
+              <section key={name}>
+                {wanted && <h3>{name}</h3>}
+                {rows.map((x) => (
+                  <div key={x.title} className="setrow">
+                    <div className="setrow__text">
+                      <b>{x.title} {x.keys?.some((k) => s[k] !== DEFAULTS[k]) && (
+                        <button type="button" className="setrow__reset" aria-label={`Reset ${x.title}`} onClick={() => set(Object.fromEntries(x.keys!.map((k) => [k, DEFAULTS[k]])))}>Reset</button>
+                      )}</b>
+                      {x.hint && <p>{x.hint}</p>}
+                    </div>
+                    <div className="setrow__ctl">{x.control}</div>
+                  </div>
+                ))}
+              </section>
+            );
+          })}
+          {!shown.length && <p className="setpage__none">No setting found for "{find}"</p>}
+        </div>
+        {ed.toast && <div className="setpage__note" role="status">{ed.toast.text}</div>}
+      </div>
+      <input ref={file} type="file" accept=".json,application/json" aria-label="Settings file" hidden onChange={(e) => { void load(e.target.files?.[0]); e.target.value = ''; }} />
+    </dialog>
+  );
+}
+
+const SHOWN: Record<string, string> = { Left: '←', Right: '→', Up: '↑', Down: '↓' };
+const keyText = (combo: string) => combo.replace(/(Left|Right|Up|Down)$/, (k) => SHOWN[k]).replace(/\+(?=.)/g, ' + ');
+
+/** Click it, then press the new keys. */
+function KeyButton({ name, value, normal, onChange }: { name: string; value: string; normal: string; onChange(combo: string): void }) {
+  const [waiting, setWaiting] = useState(false);
+  return (
+    <>
+      {value && !waiting && <IconButton icon="x" label={`No key for ${name}`} size={12} onClick={() => onChange('')} />}
+      {value !== normal && !waiting && <IconButton icon="undo" label={`Normal key for ${name}`} size={12} onClick={() => onChange(normal)} />}
+      <button type="button" className={`keybtn ${waiting ? 'is-waiting' : ''} ${value ? '' : 'is-empty'}`} aria-label={`Key for ${name}: ${value || 'none'}`}
+        onClick={() => setWaiting(true)} onBlur={() => setWaiting(false)}
+        onKeyDown={(e) => {
+          if (!waiting || e.key === 'Tab') return;
+          e.preventDefault(); // Escape would close the page
+          e.stopPropagation();
+          const combo = comboOf(e);
+          if (!combo) return;
+          setWaiting(false);
+          // These two are needed for buttons and for leaving.
+          if (combo !== 'Escape' && combo !== 'Enter') onChange(combo);
+        }}
+        onKeyUp={(e) => { if (e.key === ' ') e.preventDefault(); /* else Space clicks the button again */ }}>
+        {waiting ? 'Press keys…' : value ? keyText(value) : 'None'}
+      </button>
+    </>
+  );
+}
+
+function Used({ again }: { again: unknown }) {
+  const [text, setText] = useState('…');
+  useEffect(() => {
+    let there = true;
+    void navigator.storage?.estimate?.().then(({ usage = 0 }) => { if (there) setText(bytes(usage)); }).catch(() => { if (there) setText('Unknown'); });
+    return () => { there = false; };
+  }, [again]);
+  return <b>{text}</b>;
+}

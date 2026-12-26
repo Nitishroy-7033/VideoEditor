@@ -1,0 +1,8 @@
+/* The design system in the order it has to load. DESIGN.md explains how to use it. */
+@import '@fontsource-variable/inter/index.css';
+@import '@fontsource-variable/jetbrains-mono/index.css';
+@import './tokens.css';
+@import './base.css';
+@import './components.css';
+@import '../styles/editor.css';
+@import './motion.css';

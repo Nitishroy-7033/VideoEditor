@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { isPlain, wheelColor } from '../src/engine/chroma.ts';
+import * as P from '../src/model/project.ts';
+
+test('mixer: volume, mute and solo of a layer', () => {
+  let p = P.newProject();
+  const [a, b] = p.tracks.filter((t) => t.kind === 'video' || t.kind === 'audio').map((t) => t.id);
+  assert.equal(P.trackLevel(p, a), 1);
+  p = { ...P.updateTrack(p, a, { volume: 0.5 }), volume: 0.5 };
+  assert.equal(P.trackLevel(p, a), 0.25);
+  p = P.updateTrack(p, b, { solo: true });
+  assert.equal(P.trackLevel(p, a), 0);
+  assert.equal(P.trackLevel(p, b), 0.5);
+  assert.equal(P.trackLevel(P.updateTrack(p, b, { muted: true }), b), 0);
+  assert.equal(P.trackLevel(p, 'gone'), 0);
+});
+
+test('color wheel: directions, and no color in the middle', () => {
+  const near = (x: number, y: number, want: number[]) => wheelColor({ x, y }).forEach((v, i) => assert.ok(Math.abs(v - want[i]) < 1e-9, `${v} is not ${want[i]}`));
+  const side = Math.sqrt(3) / 2;
+  near(1, 0, [1, -0.5, -0.5]);
+  near(-0.5, side, [-0.5, -0.5, 1]);
+  near(-0.5, -side, [-0.5, 1, -0.5]);
+  assert.ok(isPlain(undefined) && isPlain(P.NO_WHEELS));
+  assert.ok(!isPlain({ ...P.NO_WHEELS, mid: { x: 0, y: 0, light: 0.1 } }));
+});

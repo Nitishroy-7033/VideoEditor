@@ -1,0 +1,120 @@
+/* Design tokens: the only file with raw colors, font sizes, corners and shadows.
+   Everything else uses var(--name). The meaning of each token is in DESIGN.md. `npm run check:design` guards this. */
+:root {
+  /* ---------- Surfaces, from the back to the front ---------- */
+  --app: #131414;        /* behind the panels */
+  --inset: #1a1b1b;      /* fields, tracks, anything pressed in */
+  --panel: #262727;      /* panels, menus, dialogs */
+  --panel-head: #2c2d2d; /* the head strip of a panel */
+  --raised: #373838;     /* hover, the chosen row or tab */
+  --line: #3a3b3b;       /* borders and dividers */
+  --line-strong: #565757;
+
+  /* ---------- Text ---------- */
+  --text: #f4f4f4;
+  --text-2: #b0b1b1;     /* labels, icons */
+  --text-3: #929393;     /* units, captions, placeholders */
+  --ink: #161616;        /* text on a light or bright color */
+  --ink-light: #ffffff;  /* text on a dark color or on a picture */
+
+  /* ---------- Meaning ---------- */
+  --accent: #e0b65a;     /* gold: playhead, selection, highlights. Set by Settings > Look */
+  --on-accent: #161616;
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --primary: #ffffff;    /* the one main button of a view */
+  --primary-hover: #dcdddd;
+  --value: #2d9cf0;      /* the filled part of sliders and progress */
+  --ok: #34c759;         /* switched on, saved, ready */
+  --warn: #ffb800;       /* notices that need a look */
+  --bad: #ff6a80;        /* errors and deleting, as text or icon */
+  --bad-fill: #d32f50;   /* errors and deleting, as a surface under light text */
+
+  /* ---------- Clips and layers ---------- */
+  --clip-video: #3d4752;
+  --clip-audio: #247a48;
+  --clip-text: #21689f;
+  --clip-effect: #7a4fae;
+  --kind-video: #8fb4d9;
+  --kind-audio: #5fd18b;
+  --kind-text: #62b4f2;
+  --kind-effect: #bd96ee;
+
+  /* ---------- On top of pictures ---------- */
+  --stage: #0b0c0c;
+  --shade: rgba(0, 0, 0, .45);
+  --shade-strong: rgba(0, 0, 0, .7);
+  --tint-1: rgba(255, 255, 255, .04);
+  --tint-2: rgba(255, 255, 255, .12);
+  --tint-3: rgba(255, 255, 255, .5);
+  --wave: rgba(255, 255, 255, .7);
+  --backdrop: rgba(0, 0, 0, .55);
+
+  /* ---------- Color scales of special sliders, wheels and meters ---------- */
+  --scale-temp: linear-gradient(90deg, #3d8bff, #e8e8e8 50%, #ffb340);
+  --scale-tint: linear-gradient(90deg, #3fdc8f, #e8e8e8 50%, #e64fe0);
+  --scale-hue: linear-gradient(90deg, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);
+  --scale-wheel: conic-gradient(from 90deg, #ff4d4d, #ff4dff, #4d4dff, #4dffff, #4dff4d, #ffff4d, #ff4d4d);
+  --scale-level: linear-gradient(to top, #34c759 0 62%, #ffb800 80%, #ff5470 96%);
+
+  /* ---------- Type ---------- */
+  --font: 'Inter Variable', Inter, system-ui, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', Consolas, monospace;
+  --type-caption: 10px;  /* capital captions, clip names, units */
+  --type-small: 11px;    /* hints, values */
+  --type-body: 12px;     /* labels, buttons, menus: the normal size */
+  --type-title: 13px;    /* panel titles */
+  --type-head: 16px;     /* dialog titles */
+  --type-large: 20px;    /* one short message over the whole window */
+  --track-caption: .08em;
+
+  /* ---------- Space ---------- */
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-6: 6px;
+  --space-8: 8px;
+  --space-10: 10px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-48: 48px;
+
+  /* ---------- Heights of controls ---------- */
+  --control-s: 24px;
+  --control: 28px;
+  --control-l: 32px;
+  --control-xl: 40px;
+  --touch: 44px;
+
+  /* ---------- Corners ---------- */
+  --radius-xs: 2px;      /* slider thumbs, markers */
+  --radius-s: 4px;       /* tags, small buttons */
+  --radius: 6px;         /* controls, rows, clips */
+  --radius-l: 10px;      /* panels, menus */
+  --radius-xl: 14px;     /* dialogs, sheets */
+  --radius-pill: 999px;
+
+  /* ---------- Depth ---------- */
+  --shadow-panel: inset 0 1px 0 rgba(255, 255, 255, .04);
+  --shadow-thumb: 0 0 0 1px rgba(0, 0, 0, .55), 0 1px 3px rgba(0, 0, 0, .5);
+  --shadow-pop: inset 0 1px 0 rgba(255, 255, 255, .04), 0 12px 32px rgba(0, 0, 0, .55);
+  --shadow-clip: inset 0 0 0 1px rgba(255, 255, 255, .1);
+
+  /* ---------- Movement ---------- */
+  --fast: .12s;
+  --normal: .2s;
+  --slow: .32s;
+  --ease: cubic-bezier(.3, 0, .2, 1);
+  --ease-pop: cubic-bezier(.3, 1.35, .5, 1);
+
+  color-scheme: dark;
+}
+
+/* The other backgrounds of Settings > Look. Surfaces change, and on grey the texts are lighter so they stay readable. */
+:root[data-tone='black'] { --app: #000000; --inset: #0b0b0b; --panel: #151616; --panel-head: #1b1c1c; --raised: #292a2a; --line: #2b2c2c; --line-strong: #4a4b4b; }
+:root[data-tone='grey'] { --app: #202121; --inset: #262727; --panel: #323333; --panel-head: #383939; --raised: #454646; --line: #484949; --line-strong: #666767; --text-2: #c0c1c1; --text-3: #a9aaaa; --bad: #ff8a9c; }
+:root[data-tone='blue'] { --app: #0c1119; --inset: #121924; --panel: #1b2431; --panel-head: #212b39; --raised: #2d394a; --line: #303d4f; --line-strong: #4c5c73; }
+
+/* The phone layout is held closer to a finger than to a mouse: larger text. */
+:root:has(.mb) { --type-caption: 11px; --type-small: 12px; --type-body: 13px; --type-title: 15px; }

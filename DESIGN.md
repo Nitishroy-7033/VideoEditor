@@ -1,0 +1,119 @@
+# Design system
+
+The look of this app: a calm charcoal studio. Panels are quiet so the video is the brightest thing on the screen.
+Gold marks where you are, blue shows an amount, green means on, white is the one main button.
+
+This file is for people and for AI agents. **Follow it for every change of the screen.**
+`npm run check:design` finds code that does not. It also runs in `npm run build` and `npm test`.
+
+See everything at once: `npm run dev`, then open `http://localhost:5173/design.html`.
+
+## Where things are
+
+| File | Job |
+|---|---|
+| `src/design/tokens.css` | All values: colors, type, space, corners, shadows, speed. The only file with raw values |
+| `src/design/base.css` | Page, headings, `.caption`, `.hint`, `.stack`, `.pad` |
+| `src/design/components.css` | Look of the shared controls |
+| `src/editor/ui.tsx` | The shared controls in React |
+| `src/styles/editor.css` | Where things are: bar, panels, timeline, library, screens, settings, phone |
+| `src/design/motion.css` | All movement |
+| `src/components/Icon.tsx` | All icons (Lucide) |
+| `src/design/gallery.tsx` | The page that shows the system. Development only |
+
+## Before you add something
+
+1. Look in `src/editor/ui.tsx`. If a control exists, use it. Do not make a second one.
+2. If it nearly fits, add a small option to it. Do not copy it.
+3. If it is new, write it in `ui.tsx` and `components.css` with tokens only, and add it to `gallery.tsx`.
+4. A value that is missing becomes a token in `tokens.css` with a comment, and a line in this file.
+5. Run `npm run check:design`, then look at the result in the app. Check the four screens, the settings and the phone layout if they changed.
+
+## Color
+
+Pick a color by its meaning, never by how it looks.
+
+| Use | Token |
+|---|---|
+| Behind the panels | `--app` |
+| Fields, tab strips, lanes: pressed in | `--inset` |
+| Panels, menus, dialogs | `--panel`, head strip `--panel-head` |
+| Hover, chosen row, chosen tab | `--raised` |
+| Borders | `--line`, stronger `--line-strong` |
+| Text | `--text`, labels `--text-2`, units and captions `--text-3` |
+| Playhead, selection, chosen card, focus | `--accent` (text on it: `--on-accent`) |
+| Main button | `--primary` (text on it: `--ink`) |
+| Filled part of a slider, progress | `--value` |
+| Switched on, saved, ready | `--ok` |
+| A notice | `--warn` |
+| Error, delete | `--bad` as text or icon, `--bad-fill` as a surface |
+| Clips and layers | `--clip-video`, `--clip-audio`, `--clip-text`, `--clip-effect`, icons `--kind-...` |
+| On top of a picture | `--shade`, `--shade-strong`, `--tint-1` to `--tint-3`, `--ink-light` |
+
+- People can change `--accent` and the background in the settings. So never write gold or a grey directly, and never use `--accent` for "on", "amount" or a main button.
+- Gold is rare. If more than a few things in a panel are gold, use `--raised` or `--text` for some.
+- Colors that belong to a video (text colors, brand colors, green screen) are content. They live in `src/data/catalog.ts`.
+
+## Type
+
+Inter for words, JetBrains Mono for numbers that change or are compared: time, size, dB, hex, keys.
+
+| Token | Use |
+|---|---|
+| `--type-caption` 10 | `.caption` in capitals above a group, names on clips, units |
+| `--type-small` 11 | Hints, values, file names |
+| `--type-body` 12 | Labels, buttons, menus. The normal size |
+| `--type-title` 13 | Panel titles |
+| `--type-head` 16 | Dialog titles |
+| `--type-large` 20 | One short message over the whole window |
+
+The phone layout makes the small sizes larger by itself. Weights: 400 text, 500 controls, 600 titles and the main button.
+
+## Space, corners, depth
+
+- Space: `--space-2, 4, 6, 8, 10, 12, 16, 20, 24, 32, 48`. Panels have 12 inside, controls in a group have 6 or 8 between them.
+- Heights: `--control-s` 24, `--control` 28, `--control-l` 32 for fields and main buttons, `--control-xl` 40, `--touch` 44.
+- Corners: `--radius-s` tags, `--radius` controls and rows, `--radius-l` panels and menus, `--radius-xl` dialogs. Circles only for color dots, the play button and round phone buttons.
+- Depth comes from surfaces and thin lines. Only things that float have a shadow: `--shadow-pop`. No glow and no gradient on buttons or panels.
+
+## Controls
+
+| Need | Use |
+|---|---|
+| Button with words | `<Button>`: `soft`, `primary` (one for each view), `danger` |
+| Button with an icon | `<IconButton icon label>`. The label is required: it is the tooltip and what a screen reader says |
+| On or off | `<Switch>`, with its label `<SwitchRow>` |
+| One of 2 to 4 | `<Segmented>` |
+| One of many | `<Select>` |
+| An amount | `<SliderRow>` with a number box, `<Range>` alone |
+| An exact number | `<NumField>` |
+| A color | `<ColorField>` |
+| Finding | `<Search>` |
+| A menu | `<Pop>` with `<MenuItem>`, `<hr />` between groups, `pop__title` above a group |
+| Pages in a panel | `<Tabs>` |
+| A group in a panel | `<Section title onReset>`; label and control: `<Row>` |
+| Something visual to choose | `card-btn` in `cards` |
+| A message | `ed.say(text)` yellow notice, `ed.say(text, true)` with a green dot |
+| A message inside a panel | `note`, `note note--bad` |
+
+Every panel has the same build: a head strip (`panel-head`, `screen__head` or tabs), then the content with 12 around it.
+
+States that every control needs: normal, hover, keyboard focus (gold ring, already there), chosen, disabled.
+Chosen is never shown by color alone: the surface changes too.
+
+## Movement
+
+Use `--fast` for hover, `--normal` for sheets, `--slow` for large moves. Put new movement in `motion.css`, so the setting "Animations" and the reduced motion setting of the computer can stop it.
+
+## Words
+
+Short and simple. Say what a button does: "Make captions", not "Submit". Sentence case. No exclamation marks.
+
+## Never
+
+- A raw color, font size, corner or space outside `tokens.css`
+- `<select>`, a range, a checkbox or a color input outside `ui.tsx`
+- Icons from another place than `Icon.tsx`, or emoji as icons
+- A new style file, a UI library or Tailwind
+- Fixed looks in `style={{ }}`. It is only for places and sizes that are calculated
+- Weakening `scripts/check-design.mjs` to make a change pass. Change the design system on purpose, or the code

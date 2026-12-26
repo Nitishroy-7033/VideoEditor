@@ -1,0 +1,271 @@
+// Small building blocks used by every panel, on desktop and in the phone's bottom sheet.
+// This is the React side of the design system: look here before making a new control. See DESIGN.md.
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { Icon } from '../components/Icon';
+
+export function IconButton({ icon, label, onClick, active, disabled, size = 18, variant = 'ghost', className = '' }: {
+  icon: string; label: string; onClick?: () => void; active?: boolean; disabled?: boolean; size?: number;
+  variant?: 'ghost' | 'soft' | 'round'; className?: string;
+}) {
+  return (
+    <button
+      type="button" className={`ibtn ${variant === 'ghost' ? '' : `ibtn--${variant}`} ${active ? 'is-active' : ''} ${className}`} disabled={disabled}
+      aria-label={label} title={label} aria-pressed={active} onClick={onClick}
+    >
+      <Icon name={icon} size={size} />
+    </button>
+  );
+}
+
+export function Button({ children, icon, variant = 'soft', onClick, disabled, title, className = '' }: {
+  children: ReactNode; icon?: string; variant?: 'soft' | 'primary' | 'danger';
+  onClick?: () => void; disabled?: boolean; title?: string; className?: string;
+}) {
+  return (
+    <button type="button" className={`btn btn--${variant} ${className}`} onClick={onClick} disabled={disabled} title={title}>
+      {icon && <Icon name={icon} size={16} />}
+      {children}
+    </button>
+  );
+}
+
+/** A small menu at a place on the screen. It closes after a click on one of its buttons, or outside. */
+export function Menu({ label, at, page, keepOpen, onClose: close, children }: {
+  label: string; at: { left: number; top: number; bottom: number }; page: Document; keepOpen?: boolean; onClose(): void; children: ReactNode;
+}) {
+  const menu = useRef<HTMLDivElement>(null);
+  const latest = useRef(close);
+  latest.current = close;
+  useLayoutEffect(() => {
+    const { style } = menu.current!;
+    const view = page.defaultView!;
+    const { innerWidth, innerHeight } = view;
+    const { width, height } = menu.current!.getBoundingClientRect();
+    style.left = `${Math.max(8, Math.min(at.left, innerWidth - width - 8))}px`;
+    const below = at.bottom + 6 + height < innerHeight - 8;
+    style.top = `${below ? at.bottom + 6 : Math.max(8, at.top - height - 6)}px`;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') latest.current(); };
+    view.addEventListener('keydown', onKey);
+    return () => view.removeEventListener('keydown', onKey);
+  }, [at, page]);
+  return createPortal(
+    <>
+      <div className="pop__scrim" onContextMenu={(e) => { e.preventDefault(); close(); }} onPointerDown={(e) => {
+        // A text field in the menu saves when it loses the focus. That has to happen before it is gone.
+        (e.currentTarget.ownerDocument.activeElement as HTMLElement | null)?.blur();
+        close();
+      }} />
+      <div ref={menu} className="pop" role="menu" aria-label={label}
+        onClick={(e) => { if (!keepOpen && (e.target as HTMLElement).closest('button')) close(); }}>
+        {children}
+      </div>
+    </>, page.body);
+}
+
+/** A button that opens a small menu. */
+export function Pop({ label, className = 'chipbtn', button, keepOpen, children }: {
+  label: string; className?: string; button: ReactNode; keepOpen?: boolean; children: ReactNode;
+}) {
+  const [at, setAt] = useState<DOMRect | null>(null);
+  // The panel around the button may be in another window. The menu has to open in the same one.
+  const anchor = useRef<HTMLButtonElement>(null);
+  return (
+    <>
+      <button ref={anchor} type="button" className={className} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={!!at}
+        onClick={(e) => setAt(e.currentTarget.getBoundingClientRect())}>
+        {button}
+      </button>
+      {at && <Menu label={label} at={at} page={anchor.current!.ownerDocument} keepOpen={keepOpen} onClose={() => setAt(null)}>{children}</Menu>}
+    </>
+  );
+}
+
+export function MenuItem({ icon, children, onClick, active, disabled }: {
+  icon?: string; children: ReactNode; onClick(): void; active?: boolean; disabled?: boolean;
+}) {
+  return (
+    <button type="button" role="menuitem" className={active ? 'is-active' : ''} onClick={onClick} disabled={disabled}>
+      {icon && <Icon name={icon} size={15} />} {children}
+    </button>
+  );
+}
+
+export function Section({ title, onReset, children }: { title: string; onReset?: () => void; children: ReactNode }) {
+  const [open, setOpen] = useState(true);
+  return (
+    <section className="sect">
+      <header className="sect__head">
+        <h3>{title}</h3>
+        <span className="sect__tools">
+          {onReset && <button type="button" className="link" onClick={onReset}>Reset</button>}
+          <button type="button" className="link" aria-label={`${open ? 'Close' : 'Open'} ${title}`} aria-expanded={open} onClick={() => setOpen(!open)}>
+            <Icon name={open ? 'up' : 'down'} size={14} />
+          </button>
+        </span>
+      </header>
+      {open && <div className="sect__body">{children}</div>}
+    </section>
+  );
+}
+
+const tidy = (v: number) => Math.round(v * 100) / 100;
+
+/** A number box that lets you type freely and corrects the value when you leave it. */
+export function NumInput({ value, min = -Infinity, max = Infinity, step = 1, label, className, onChange }: {
+  value: number; min?: number; max?: number; step?: number; label: string; className?: string; onChange(v: number): void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      type="number" className={className} aria-label={label} step={step}
+      min={Number.isFinite(min) ? min : undefined} max={Number.isFinite(max) ? max : undefined}
+      value={draft ?? tidy(value)}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const v = e.target.valueAsNumber;
+        if (Number.isFinite(v) && v >= min && v <= max) onChange(v);
+      }}
+      onBlur={(e) => {
+        const v = e.target.valueAsNumber;
+        if (draft !== null && Number.isFinite(v) && (v < min || v > max)) onChange(Math.max(min, Math.min(max, v)));
+        setDraft(null);
+      }}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+    />
+  );
+}
+
+/** A slider. The blue part starts at zero, so it goes to both sides when the lowest value is below zero. */
+export function Range({ label, value, min = 0, max = 100, step = 1, onChange, onReset, tone, look, title }: {
+  label: string; value: number; min?: number; max?: number; step?: number; onChange(v: number): void;
+  /** Double-click. */
+  onReset?(): void; tone?: 'temp' | 'tint' | 'hue'; look?: 'mini' | 'vertical'; title?: string;
+}) {
+  const at = (v: number) => (Math.max(0, Math.min(1, (v - min) / (max - min))) * 100);
+  const [from, to] = [at(0), at(value)];
+  return (
+    <input
+      type="range" min={min} max={max} step={step} value={value} aria-label={label} title={title}
+      className={`range ${tone ? `range--${tone}` : ''} ${look ? `range--${look}` : ''}`}
+      style={{ ['--a' as string]: `${Math.min(from, to)}%`, ['--b' as string]: `${Math.max(from, to)}%` }}
+      onChange={(e) => onChange(Number(e.target.value))} onDoubleClick={onReset}
+    />
+  );
+}
+
+export function SliderRow({ label, value, min = -100, max = 100, step = 1, onChange, tone }: {
+  label: string; value: number; min?: number; max?: number; step?: number; onChange(v: number): void; tone?: 'temp' | 'tint' | 'hue';
+}) {
+  return (
+    <div className="srow">
+      <span className="srow__label">{label}</span>
+      <Range label={label} value={value} min={min} max={max} step={step} tone={tone} onChange={onChange} />
+      <NumInput className="srow__num" label={`${label} value`} value={value} min={min} max={max} step={step} onChange={onChange} />
+    </div>
+  );
+}
+
+export function Switch({ label, on, onChange }: { label: string; on: boolean; onChange(on: boolean): void }) {
+  return <button type="button" role="switch" className="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} />;
+}
+
+export function SwitchRow({ label, on, onChange }: { label: string; on: boolean; onChange(on: boolean): void }) {
+  return <label className="switchrow"><span>{label}</span><Switch label={label} on={on} onChange={onChange} /></label>;
+}
+
+export function Search({ value, label = 'Search', onChange }: { value: string; label?: string; onChange(v: string): void }) {
+  return (
+    <div className="search">
+      <Icon name="search" size={14} />
+      <input placeholder={label} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />
+      {value && <button type="button" className="link" aria-label="Clear search" onClick={() => onChange('')}><Icon name="x" size={13} /></button>}
+    </div>
+  );
+}
+
+export function Segmented<T extends string>({ options, value, onChange, render, label }: {
+  options: readonly T[]; value: T; onChange: (v: T) => void; render?: (v: T) => ReactNode; label: string;
+}) {
+  return (
+    <div className="seg" role="radiogroup" aria-label={label}>
+      {options.map((o) => {
+        const shown = render ? render(o) : o;
+        return (
+          <button
+            key={o} type="button" role="radio" aria-checked={o === value} aria-label={`${label}: ${typeof shown === 'string' ? shown : o}`}
+            className={`seg__opt ${o === value ? 'is-active' : ''}`} onClick={() => onChange(o)}
+          >
+            {shown}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function Select({ value, options, onChange, label }: {
+  value: string; options: readonly (readonly [string, string])[]; onChange(v: string): void; label: string;
+}) {
+  return (
+    <div className="select">
+      <select value={value} aria-label={label} onChange={(e) => onChange(e.target.value)}>
+        {options.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+      </select>
+      <Icon name="down" size={14} className="select__chev" />
+    </div>
+  );
+}
+
+export function NumField({ value, unit, caption, label, min, max, step, onChange }: {
+  value: number; unit?: string; caption?: string; label: string; min?: number; max?: number; step?: number; onChange(v: number): void;
+}) {
+  return (
+    <div className="nfield">
+      <span className="nfield__box">
+        <NumInput label={label} value={value} min={min} max={max} step={step} onChange={onChange} />
+        {unit && <em>{unit}</em>}
+      </span>
+      {caption && <span className="nfield__cap">{caption}</span>}
+    </div>
+  );
+}
+
+export function ColorField({ value, label, onChange }: { value: string; label: string; onChange(v: string): void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <div className="swatchbox">
+      <span className="swatch" style={{ background: value }}>
+        <input type="color" aria-label={label} value={value} onChange={(e) => onChange(e.target.value.toUpperCase())} />
+      </span>
+      <input
+        className="mono swatchbox__hex" aria-label={`${label} hex`} value={draft ?? value} spellCheck={false}
+        onChange={(e) => { setDraft(e.target.value); if (/^#[0-9a-f]{6}$/i.test(e.target.value)) onChange(e.target.value.toUpperCase()); }}
+        onBlur={() => setDraft(null)}
+      />
+      <em>hex</em>
+    </div>
+  );
+}
+
+export function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="frow">
+      <span className="frow__label">{label}</span>
+      <div className="frow__ctl">{children}</div>
+    </div>
+  );
+}
+
+export function Tabs({ tabs, value, onChange }: { tabs: readonly (readonly [icon: string, id: string, name?: string])[]; value: string; onChange(v: string): void }) {
+  return (
+    <div className="tabs" role="tablist">
+      {tabs.map(([icon, id, name]) => (
+        <button key={id} type="button" role="tab" aria-selected={value === id}
+          className={`tabs__tab ${value === id ? 'is-active' : ''}`} onClick={() => onChange(id)}>
+          <Icon name={icon} size={14} /> <span>{name ?? id}</span>
+        </button>
+      ))}
+    </div>
+  );
+}

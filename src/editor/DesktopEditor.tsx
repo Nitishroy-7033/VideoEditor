@@ -1,0 +1,326 @@
+// Desktop layout: a top bar above a work area of panels. See Dock.tsx for moving the panels.
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { Icon } from '../components/Icon';
+import { endOf, isVisual, totalLength, type ItemType } from '../model/project';
+import type { Settings } from '../model/settings';
+import { DockArea, LayoutMenu, PAGE, useDock, type Dock } from './Dock';
+import {
+  BrandPanel, CaptionPanel, EffectLibrary, HelpPanel, MediaPanel, ProjectsPanel, ShapePanel, SoundLibrary, TemplatePanel, TextLibrary, TransitionLibrary,
+} from './library';
+import { Inspector, tabsFor } from './panels';
+import { Preview } from './Preview';
+import { SettingsPage } from './SettingsPage';
+import { MAX_ZOOM, MIN_ZOOM, Timeline } from './Timeline';
+import { ColorWheels, ExportPanel, Mixer, Scopes } from './screens';
+import { Button, IconButton, MenuItem, Pop, Range, Tabs } from './ui';
+import { tc, usePlaying, useTime, VIEWS, type Editor, type Tab } from './useEditor';
+
+const LEFT_TABS = [['image', 'Media'], ['text', 'Text'], ['sparkles', 'Effects'], ['transitions', 'Transitions']] as const;
+const MORE = [['folder', 'Projects'], ['templates', 'Templates'], ['brand', 'Brand Kit'], ['shapes', 'Assets'], ['music', 'Audio'], ['captions', 'Captions']] as const;
+
+interface Shared {
+  ed: Editor;
+  onOpen(): void;
+  left: string;
+  setLeft(tab: string): void;
+  tab: Tab | undefined;
+  /** Opens the properties of this kind of clip on this tab. */
+  show(type: ItemType, tab: Tab): void;
+}
+// Panels are drawn by the dock, so they get their data from here and not from props.
+const Context = createContext<Shared | null>(null);
+const useShared = () => useContext(Context)!;
+
+export function DesktopEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
+  const [left, setLeft] = useState('Media');
+  // Each kind of clip remembers its own tab, so a new text opens with Typography.
+  const [chosen, setChosen] = useState<Record<string, Tab>>({});
+  const dock = useDock(ed.say, ed.view);
+  const { view, item } = ed;
+  // The audio and color screens open the tab that belongs to their work.
+  const usual: Tab | undefined = view === 'audio' ? 'audio' : view === 'color' ? 'adjust' : undefined;
+  const tabs = tabsFor(item);
+  const tab = (item && chosen[`${view}:${item.type}`]) ?? (tabs.find(([, t]) => t === usual) ?? tabs[0])?.[1];
+  useEffect(() => {
+    const wanted: ItemType[] = view === 'audio' ? ['audio', 'video'] : view === 'color' ? ['video', 'image'] : [];
+    if (!wanted.length || (item && wanted.includes(item.type))) return;
+    // Something to work on: the clip at the playhead.
+    const { project, engine } = ed;
+    const time = Math.min(engine.time, totalLength(project) - 1e-3);
+    const here = project.tracks.flatMap((t) => (view === 'color' && t.hidden ? [] : project.items.filter((i) => i.track === t.id && i.at <= time && endOf(i) > time)));
+    const found = wanted.map((type) => here.find((i) => i.type === type)).find(Boolean);
+    if (found) ed.setSelected(found.id);
+  }, [view]);
+  const show = (type: ItemType, t: Tab) => {
+    setChosen((c) => ({ ...c, [`${view}:${type}`]: t }));
+    dock.show('inspector');
+  };
+  const go = (name: string) => {
+    if (dock.open.includes(PAGE + name)) return dock.show(PAGE + name);
+    setLeft(name);
+    dock.show('library');
+  };
+
+  return (
+    <Context.Provider value={{ ed, onOpen, left, setLeft, tab, show }}>
+      <div className="dk">
+        <TopBar ed={ed} dock={dock} onOpen={onOpen} go={go} />
+        <div className="dk__body">
+          <div className="dk__main"><DockArea dock={dock} components={PANELS} /></div>
+        </div>
+      </div>
+      {ed.adjusting && <SettingsPage ed={ed} dock={dock} />}
+    </Context.Provider>
+  );
+}
+
+/* ---------- Panels ---------- */
+
+function Page({ name }: { name: string }) {
+  const { ed, onOpen } = useShared();
+  switch (name) {
+    case 'Text': return <TextLibrary ed={ed} />;
+    case 'Effects': return <EffectLibrary ed={ed} />;
+    case 'Transitions': return <TransitionLibrary ed={ed} />;
+    case 'Projects': return <ProjectsPanel ed={ed} />;
+    case 'Templates': return <TemplatePanel ed={ed} />;
+    case 'Brand Kit': return <BrandPanel ed={ed} />;
+    case 'Assets': return <ShapePanel ed={ed} />;
+    case 'Audio': return <SoundLibrary ed={ed} onOpen={onOpen} />;
+    case 'Captions': return <CaptionPanel ed={ed} onOpen={onOpen} />;
+    case 'Help': return <HelpPanel ed={ed} />;
+    case 'Settings': return <div className="pad stack"><Button icon="settings" onClick={() => ed.setAdjusting(true)}>Open settings</Button></div>; // in layouts saved before there was a page
+    default: return <MediaPanel ed={ed} onOpen={onOpen} />;
+  }
+}
+
+function PagePanel({ params }: { params: { page?: string } }) {
+  return <div className="media"><h2 className="media__title">{params.page}</h2><div className="media__scroll"><Page name={params.page ?? 'Media'} /></div></div>;
+}
+
+function LibraryPanel() {
+  const { left, setLeft } = useShared();
+  const more = MORE.find(([, name]) => name === left);
+  return (
+    <div className="media">
+      <div className="tabs" role="tablist">
+        {LEFT_TABS.map(([icon, name]) => (
+          <button key={name} type="button" role="tab" aria-selected={left === name} className={`tabs__tab ${left === name ? 'is-active' : ''}`} onClick={() => setLeft(name)}><Icon name={icon} size={14} /> <span>{name}</span></button>
+        ))}
+        <Pop label="More of the library" className={`tabs__tab tabs__more ${more ? 'is-active' : ''}`} button={<><Icon name={more ? more[0] : 'more'} size={14} /> <span>{more ? more[1] : 'More'}</span> <Icon name="down" size={10} /></>}>
+          {MORE.map(([icon, name]) => <MenuItem key={name} icon={icon} active={left === name} onClick={() => setLeft(name)}>{name}</MenuItem>)}
+        </Pop>
+      </div>
+      <div className="media__scroll"><Page name={left} /></div>
+    </div>
+  );
+}
+
+function InspectorPanel() {
+  const { ed, tab, show } = useShared();
+  return (
+    <div className="inspector">
+      {ed.item && tab && ed.selection.length < 2 && <Tabs tabs={tabsFor(ed.item)} value={tab} onChange={(t) => show(ed.item!.type, t as Tab)} />}
+      <div className="inspector__scroll"><Inspector ed={ed} tab={tab ?? 'clip'} /></div>
+    </div>
+  );
+}
+
+function PreviewPanel() {
+  const { ed, onOpen, show } = useShared();
+  const stage = useRef<HTMLDivElement>(null);
+  return (
+    <div className="stagecard" ref={stage}>
+      <Preview ed={ed} onOpen={onOpen} onEditText={() => show('text', 'text')} />
+      <div className="transport">
+        <div className="transport__side"><Timecode ed={ed} /></div>
+        <IconButton icon="skipBack" label="Go to start" size={15} onClick={() => ed.engine.seek(0)} />
+        <PlayButton ed={ed} variant="soft" />
+        <IconButton icon="skipFwd" label="Go to end" size={15} onClick={() => ed.engine.seek(totalLength(ed.project))} />
+        <div className="transport__side transport__side--end">
+          <IconButton icon="rotate" label={ed.loop ? 'Loop is on' : 'Loop'} active={ed.loop} onClick={() => ed.setLoop(!ed.loop)} />
+          <IconButton icon="crop" label="Crop and place the clip" onClick={() => {
+            if (ed.item?.type === 'video' || ed.item?.type === 'image') show(ed.item.type, 'clip');
+            else ed.say('Select a video or picture first');
+          }} />
+          <IconButton icon="camera" label="Save this picture" disabled={!ed.total} onClick={() => void ed.snapshot()} />
+          <IconButton icon="expand" label="Full screen" onClick={() => toggleFullscreen(stage.current)} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The part may be in another window, so its own document is asked. */
+export function toggleFullscreen(el: HTMLElement | null) {
+  if (!el) return;
+  void (el.ownerDocument.fullscreenElement ? el.ownerDocument.exitFullscreen() : el.requestFullscreen());
+}
+
+function TimelinePanel() {
+  const { ed } = useShared();
+  return (
+    <div className="tlcard">
+      <div className="tlbar">
+        <Pop label="Tool" button={<><Icon name={ed.tool === 'cut' ? 'scissors' : 'cursor'} size={14} /><Icon name="down" size={12} /></>}>
+          <MenuItem icon="cursor" active={ed.tool === 'select'} onClick={() => ed.setTool('select')}>Select (V)</MenuItem>
+          <MenuItem icon="scissors" active={ed.tool === 'cut'} onClick={() => ed.setTool('cut')}>Cut (C)</MenuItem>
+        </Pop>
+        <span className="tlbar__sep" />
+        <IconButton icon="undo" label="Undo" variant="soft" size={15} disabled={!ed.canUndo} onClick={ed.undo} />
+        <IconButton icon="redo" label="Redo" variant="soft" size={15} disabled={!ed.canRedo} onClick={ed.redo} />
+        <IconButton icon="split" label="Split" variant="soft" size={15} onClick={ed.split} />
+        <IconButton icon="copy" label="Duplicate" variant="soft" size={15} disabled={!ed.item} onClick={ed.duplicate} />
+        <IconButton icon="trash" label="Delete" variant="soft" size={15} disabled={!ed.item} onClick={() => ed.remove()} />
+        <IconButton icon="bookmark" label="Marker" variant="soft" size={15} onClick={ed.marker} />
+        <IconButton icon="key" label="Keyframe" variant="soft" size={15} disabled={!ed.item || !isVisual(ed.item)} onClick={ed.toggleKey} />
+        <IconButton icon={ed.linked ? 'unlink' : 'link'} label={ed.linked ? 'Unlink clips' : 'Link clips'} variant="soft" size={15} disabled={!ed.linked && ed.selection.length < 2} onClick={ed.link} />
+        <Pop label="More tools" className="ibtn ibtn--soft" button={<Icon name="more" size={15} />}>
+          <MenuItem icon="freeze" disabled={ed.item?.type !== 'video'} onClick={() => void ed.freeze()}>Freeze frame (F)</MenuItem>
+          <MenuItem icon="reverse" disabled={!!ed.working || (ed.item?.type !== 'video' && ed.item?.type !== 'audio')} onClick={() => void ed.reverse()}>{ed.item?.forward ? 'Play forward' : 'Reverse'}</MenuItem>
+          <MenuItem icon="detach" disabled={ed.item?.type !== 'video'} onClick={ed.detach}>Put sound on its own layer</MenuItem>
+          <hr />
+          <MenuItem icon="copy" disabled={!ed.item} onClick={ed.copy}>Copy (Ctrl + C)</MenuItem>
+          <MenuItem icon="plus" onClick={ed.paste}>Paste (Ctrl + V)</MenuItem>
+          <MenuItem icon="cursor" disabled={!ed.total} onClick={() => ed.select(ed.project.items.map((i) => i.id))}>Select all (Ctrl + A)</MenuItem>
+        </Pop>
+        <span className="grow" />
+        <IconButton icon="mic" label={ed.recording ? 'Stop recording' : 'Record voice'} variant="soft" className={ed.recording ? 'is-recording' : ''} size={15} onClick={() => void ed.record()} />
+        {ed.recording && <span className="rec">Recording</span>}
+        <span className="grow" />
+        <IconButton icon="magnet" label={ed.settings.snap ? 'Snapping is on' : 'Snapping is off'} variant="soft" active={ed.settings.snap} size={15} onClick={() => ed.setSettings({ snap: !ed.settings.snap })} />
+        <span className="tlbar__sep" />
+        <ZoomControl ed={ed} />
+      </div>
+      <Timeline ed={ed} variant="desktop" />
+    </div>
+  );
+}
+
+const MixerPanel = () => <Mixer ed={useShared().ed} />;
+const WheelsPanel = () => <ColorWheels ed={useShared().ed} />;
+const ScopesPanel = () => <Scopes ed={useShared().ed} />;
+const ExportScreen = () => <ExportPanel ed={useShared().ed} />;
+
+const PANELS = { library: LibraryPanel, preview: PreviewPanel, inspector: InspectorPanel, timeline: TimelinePanel, page: PagePanel, mixer: MixerPanel, wheels: WheelsPanel, scopes: ScopesPanel, export: ExportScreen };
+
+/** Changes the whole work area for one kind of work. */
+function ViewSwitch({ ed }: { ed: Editor }) {
+  return (
+    <div className="views" role="radiogroup" aria-label="Screen">
+      {VIEWS.map(([id, name, icon], i) => (
+        <button key={id} type="button" role="radio" aria-checked={ed.view === id} aria-label={name} title={`${name} (Alt + ${i + 1})`} onClick={() => ed.setView(id)}>
+          <Icon name={icon} size={14} /> <span>{name}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** One slim bar in place of the title bar and the menu of the window. Its empty parts move the window. */
+function TopBar({ ed, dock, onOpen, go }: { ed: Editor; dock: Dock; onOpen(): void; go(page: string): void }) {
+  return (
+    <header className="topbar">
+      <div className="topbar__side">
+      <span className="topbar__logo"><Icon name="logo" size={18} /></span>
+      <Pop label="Menu" className="topbar__btn" button={<>Menu <Icon name="down" size={12} /></>}>
+        <MenuItem icon="plus" onClick={() => void ed.newProject()}>New project</MenuItem>
+        <MenuItem icon="folder" onClick={() => go('Projects')}>All projects</MenuItem>
+        <MenuItem icon="image" onClick={onOpen}>Import files</MenuItem>
+        <MenuItem icon="export" disabled={!ed.total} onClick={() => ed.setExporting(true)}>Export video</MenuItem>
+        <hr />
+        <MenuItem icon="undo" disabled={!ed.canUndo} onClick={ed.undo}>Undo</MenuItem>
+        <MenuItem icon="redo" disabled={!ed.canRedo} onClick={ed.redo}>Redo</MenuItem>
+        <hr />
+        <MenuItem icon="help" onClick={() => go('Help')}>Help and shortcuts</MenuItem>
+        <MenuItem icon="settings" onClick={() => ed.setAdjusting(true)}>Settings</MenuItem>
+        {window.desktop && <MenuItem icon="x" onClick={() => window.desktop!.windowDo('close')}>Close</MenuItem>}
+      </Pop>
+      <div className="topbar__name"><ProjectName ed={ed} /></div>
+      <SavedNote ed={ed} />
+      </div>
+      <ViewSwitch ed={ed} />
+      <div className="topbar__side topbar__side--end">
+      <LayoutMenu dock={dock} />
+      <button type="button" className="topbar__btn topbar__btn--line" title="Shortcuts" onClick={() => go('Help')}><Icon name="keyboard" size={14} /> <span>Shortcut</span></button>
+      <IconButton icon="settings" label="Settings" size={15} onClick={() => ed.setAdjusting(true)} />
+      <IconButton icon="share" label="Share comes in a later version" size={15} disabled />
+      {ed.view !== 'export' && <button type="button" className="topbar__btn topbar__btn--main" disabled={!ed.total} title="Export (Ctrl + E)" onClick={() => ed.setExporting(true)}><Icon name="export" size={14} /> <span>Export</span></button>}
+      <WindowButtons />
+      </div>
+    </header>
+  );
+}
+
+/** The window has no title bar, so its buttons are part of the page. A browser has its own. */
+export function WindowButtons() {
+  const [large, setLarge] = useState(false);
+  const app = window.desktop;
+  useEffect(() => app?.onLarge(setLarge), [app]);
+  if (!app) return null;
+  return (
+    <div className="winbtns">
+      <button type="button" aria-label="Minimize" title="Minimize" onClick={() => app.windowDo('minimize')}><Icon name="minus" size={12} /></button>
+      <button type="button" aria-label={large ? 'Restore' : 'Maximize'} title={large ? 'Restore' : 'Maximize'} onClick={() => app.windowDo('large')}><Icon name={large ? 'restore' : 'square'} size={12} /></button>
+      <button type="button" className="winbtns__close" aria-label="Close" title="Close" onClick={() => app.windowDo('close')}><Icon name="x" size={12} /></button>
+    </div>
+  );
+}
+
+export function ProjectName({ ed }: { ed: Editor }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const { name } = ed.project;
+  const done = () => {
+    const next = draft?.trim();
+    if (next && next !== name) ed.change((p) => ({ ...p, name: next }));
+    setDraft(null);
+  };
+  return (
+    <span className="pname">
+      <input ref={input} className="pname__input" aria-label="Project name" value={draft ?? name} size={Math.max(6, (draft ?? name).length)} spellCheck={false}
+        onChange={(e) => setDraft(e.target.value)} onBlur={done}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { setDraft(null); } }} />
+      <IconButton icon="pencil" label="Rename" size={14} onClick={() => { input.current?.focus(); input.current?.select(); }} />
+    </span>
+  );
+}
+
+function SavedNote({ ed }: { ed: Editor }) {
+  if (!ed.saved) return null;
+  if (ed.saved.failed) return <button type="button" className="savednote is-bad" title="Try to save again" onClick={() => void ed.save()}><Icon name="cloud" size={13} /> Not saved. Try again</button>;
+  return <span className="savednote"><i /> <span>Auto saved: {new Date(ed.saved.at).toLocaleTimeString('en-GB')}</span></span>;
+}
+
+const clockText = (s: number, kind: Settings['time']) =>
+  (kind === 'frames' ? tc(s) : kind === 'seconds' ? tc(s, false) : `${tc(s, false)}.${Math.floor((s + 1e-6) * 10) % 10}`);
+
+function Timecode({ ed }: { ed: Editor }) {
+  const time = useTime(ed.engine);
+  const show = (s: number) => clockText(s, ed.settings.time);
+  return <span className="timecode"><b>{show(time)}</b> <i>/</i> <span className="timecode__dur">{show(ed.total)}</span></span>;
+}
+
+export function PlayButton({ ed, variant, size = 18, className }: { ed: Editor; variant: 'soft' | 'round'; size?: number; className?: string }) {
+  const playing = usePlaying(ed.engine);
+  return <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause' : 'Play'} variant={variant} size={size} className={className} disabled={!ed.total} onClick={() => ed.engine.toggle()} />;
+}
+
+function ZoomControl({ ed }: { ed: Editor }) {
+  const own = useRef<HTMLSpanElement>(null);
+  const span = Math.log(MAX_ZOOM / MIN_ZOOM);
+  const value = (Math.log(ed.zoom / MIN_ZOOM) / span) * 100;
+  const to = (v: number) => ed.setZoom(MIN_ZOOM * Math.exp((Math.max(0, Math.min(100, v)) / 100) * span));
+  return (
+    <span className="tlbar__zoom" ref={own}>
+      <IconButton icon="zoomOut" label="Zoom out" size={15} onClick={() => to(value - 8)} />
+      <Range look="mini" label="Timeline zoom" step={0.5} value={value} onChange={to} />
+      <IconButton icon="zoomIn" label="Zoom in" size={15} onClick={() => to(value + 8)} />
+      <IconButton icon="fitWidth" label="Show the whole project" size={15} onClick={() => {
+        const tl = own.current?.closest('.tlcard')?.querySelector('.tl');
+        ed.setZoom(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, ((tl?.clientWidth ?? 1000) - 160) / Math.max(1, ed.total))));
+        requestAnimationFrame(() => { if (tl) tl.scrollLeft = 0; });
+      }} />
+    </span>
+  );
+}

@@ -1,0 +1,563 @@
+/** The project and every change that can be made to it. Plain functions only: no screen code, no storage. */
+
+export type TrackKind = 'video' | 'audio' | 'text' | 'effect';
+export type ItemType = 'video' | 'image' | 'audio' | 'text' | 'effect';
+
+export interface Track {
+  id: string;
+  kind: TrackKind;
+  name: string;
+  locked: boolean;
+  hidden: boolean;
+  muted: boolean;
+  /** Set in the mixer. Without them: normal volume, in the middle. */
+  volume?: number; // 0 to 2
+  pan?: number; // -1 is left, 1 is right
+  /** While a layer has this, only such layers are heard. */
+  solo?: boolean;
+  /** Height on the timeline in pixels. Without it: the normal height. */
+  height?: number;
+}
+
+export const LOWEST = 24;
+export const HIGHEST = 200;
+
+export const NO_ADJUST = {
+  temperature: 0, tint: 0, brightness: 0, contrast: 0, saturation: 0, exposure: 0, hue: 0, sharpness: 0, blur: 0,
+};
+export type Adjust = typeof NO_ADJUST;
+
+/** One color wheel: where the dot is, and how much lighter. All from -1 to 1. */
+export interface Wheel { x: number; y: number; light: number }
+/** Color of the dark, middle and light parts of a picture. */
+export interface Wheels { low: Wheel; mid: Wheel; high: Wheel }
+export const NO_WHEEL: Wheel = { x: 0, y: 0, light: 0 };
+export const NO_WHEELS: Wheels = { low: NO_WHEEL, mid: NO_WHEEL, high: NO_WHEEL };
+
+export interface TextStyle {
+  content: string;
+  font: string;
+  size: number; // for a scene whose short side is 1080
+  spacing: number;
+  height: number;
+  weight: number;
+  align: 'left' | 'center' | 'right';
+  textCase: 'none' | 'uppercase' | 'lowercase' | 'capitalize';
+  color: string;
+  colorAlpha: number; // 0 to 100
+  back: string | null;
+  border: string | null;
+  borderWidth: number;
+  shadow: string;
+  shadowAlpha: number; // 0 to 100
+  /** How the letters appear at the start. */
+  reveal?: { kind: 'letters' | 'words' | 'lines'; seconds: number };
+}
+
+export interface Transition { kind: string; seconds: number }
+
+export type Ease = 'smooth' | 'linear' | 'hold';
+/** Place, size, turn and opacity at one moment. `at` is in timeline seconds from the start of the clip. */
+export interface Key { at: number; x: number; y: number; scale: number; turn: number; opacity: number; ease: Ease }
+export interface Loop { kind: string; amount: number; seconds: number } // amount 0 to 100, seconds for one round
+export interface Chroma { color: string; amount: number; soft: number; spill: number } // 0 to 100
+/** Place and size are parts of the picture: 0.5, 0.5, 1, 1 covers all of it. */
+export interface Mask { shape: string; x: number; y: number; w: number; h: number; turn: number; feather: number; invert: boolean }
+export interface Eq { low: number; mid: number; high: number } // decibel, -12 to 12
+
+export interface Item {
+  id: string;
+  track: string;
+  type: ItemType;
+  name: string;
+  media?: string;
+  at: number; // seconds on the timeline
+  /** The used part of the file, in seconds. */
+  start: number;
+  end: number;
+  /** Length of the whole file. Images, texts and effects have none, so they get MAX_STILL. */
+  source: number;
+  speed: number;
+  volume: number; // 0 to 2
+  fadeIn: number;
+  fadeOut: number;
+  x: number; // middle of the picture in the scene, 0 to 1
+  y: number;
+  scale: number;
+  turn: number; // degrees, clockwise
+  fit: 'fit' | 'fill';
+  flipX: boolean;
+  flipY: boolean;
+  crop: { l: number; t: number; r: number; b: number }; // parts cut off, 0 to 0.9
+  blend: string;
+  opacity: number; // 0 to 1
+  adjust: Adjust;
+  wheels?: Wheels;
+  filter: string;
+  filterAmount: number; // 0 to 1
+  tIn: Transition | null;
+  tOut: Transition | null;
+  text?: TextStyle;
+  effect?: { kind: string; amount: number };
+  keys?: Key[]; // sorted by time; may lie outside the clip after a trim, so a longer clip has them again
+  loop?: Loop;
+  chroma?: Chroma;
+  mask?: Mask;
+  eq?: Eq;
+  denoise?: number; // 0 to 100
+  duck?: number; // 0 to 100: how much quieter it gets while another clip can be heard
+  caption?: boolean;
+  /** Clips with the same value are moved, trimmed, cut and deleted together. */
+  link?: string;
+  /** The file before "Reverse", so it can be taken back. */
+  forward?: { media: string; start: number; end: number; source: number };
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  created: number;
+  changed: number;
+  ratio: string;
+  background: { kind: 'color' | 'blur'; color: string };
+  /** From the top layer to the lowest one. */
+  tracks: Track[];
+  items: Item[];
+  markers: number[];
+  volume?: number; // of everything, 0 to 2
+}
+
+export const RATIOS = ['16:9', '9:16', '1:1', '4:5', '4:3', '3:2', '21:9'];
+export const SHORTEST = 0.1;
+export const MAX_STILL = 3600;
+export const STILL_LENGTH = 4;
+const MOST_STEPS = 50;
+
+let count = 0;
+export const newId = () => `${Date.now().toString(36)}${(count++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+export const clamp = (v: number, low: number, high: number) => Math.max(low, Math.min(Math.max(low, high), v));
+
+export const ratioValue = (ratio: string) => {
+  const [w, h] = ratio.split(':').map(Number);
+  return w / h;
+};
+
+/** Size of the scene in pixels. The short side is always `short`. */
+export function sceneSize(ratio: string | number, short = 720): [number, number] {
+  const r = typeof ratio === 'number' ? ratio : ratioValue(ratio);
+  const even = (n: number) => Math.round(n / 2) * 2;
+  return r >= 1 ? [even(short * r), short] : [short, even(short / r)];
+}
+
+export function ratioFor(width: number, height: number): string {
+  if (!width || !height) return '16:9';
+  const far = (r: string) => Math.abs(Math.log(ratioValue(r)) - Math.log(width / height));
+  return RATIOS.reduce((best, r) => (far(r) < far(best) ? r : best));
+}
+
+const KIND_NAME: Record<TrackKind, string> = { video: 'Video', audio: 'Audio', text: 'Text', effect: 'Effects' };
+
+export function newTrack(kind: TrackKind, tracks: Track[] = []): Track {
+  const used = new Set(tracks.map((t) => t.name));
+  let n = 1;
+  while (used.has(`${KIND_NAME[kind]} ${n}`)) n++;
+  return { id: newId(), kind, name: `${KIND_NAME[kind]} ${n}`, locked: false, hidden: false, muted: false };
+}
+
+export function newProject(name = 'Untitled project', ratio = '16:9'): Project {
+  const now = Date.now();
+  const tracks: Track[] = [];
+  for (const kind of ['audio', 'video', 'video', 'text', 'effect'] as TrackKind[]) tracks.unshift(newTrack(kind, tracks));
+  return { id: newId(), name, created: now, changed: now, ratio, background: { kind: 'color', color: '#000000' }, tracks, items: [], markers: [] };
+}
+
+export const kindFor = (type: ItemType): TrackKind => (type === 'image' ? 'video' : type);
+export const lengthOf = (i: Item) => (i.end - i.start) / i.speed;
+export const endOf = (i: Item) => i.at + lengthOf(i);
+export const totalLength = (p: Project) => p.items.reduce((m, i) => Math.max(m, endOf(i)), 0);
+export const itemById = (p: Project, id: string | null) => p.items.find((i) => i.id === id);
+export const isVisual = (i: Item) => i.type === 'video' || i.type === 'image' || i.type === 'text';
+
+export function newItem(from: Partial<Item> & { type: ItemType; name: string }): Item {
+  const still = from.type !== 'video' && from.type !== 'audio';
+  return {
+    id: newId(), track: '', at: 0, start: 0, end: still ? STILL_LENGTH : 1, source: still ? MAX_STILL : 1,
+    speed: 1, volume: 1, fadeIn: 0, fadeOut: 0, x: 0.5, y: 0.5, scale: 1, turn: 0, fit: 'fit', flipX: false, flipY: false,
+    crop: { l: 0, t: 0, r: 0, b: 0 }, blend: 'source-over', opacity: 1, adjust: NO_ADJUST, filter: 'none', filterAmount: 1,
+    tIn: null, tOut: null, ...from,
+  };
+}
+
+const overlaps = (a: Item, b: Item) => a.at < endOf(b) - 1e-4 && b.at < endOf(a) - 1e-4;
+export const isFree = (p: Project, track: string, item: Item) => p.items.every((o) => o.id === item.id || o.track !== track || !overlaps(o, item));
+
+/**
+ * Puts a new or changed item on its layer. When that place is taken it goes to the nearest free layer
+ * of the same kind above it, then below it, or to a new layer.
+ */
+export function placeItem(p: Project, item: Item): Project {
+  const kind = kindFor(item.type);
+  const same = p.tracks.filter((t) => t.kind === kind);
+  // Without a wish: the lowest video layer, else the top one.
+  const own = same.find((t) => t.id === item.track) ?? (kind === 'video' ? same[same.length - 1] : same[0]);
+  const from = own ? same.indexOf(own) : -1;
+  const order = own ? [own, ...same.slice(0, from).reverse(), ...same.slice(from + 1)] : [];
+  let track = order.find((t) => !t.locked && isFree(p, t.id, item));
+  let tracks = p.tracks;
+  if (!track) {
+    track = newTrack(kind, p.tracks);
+    const index = own ? p.tracks.indexOf(own) : kind === 'audio' ? p.tracks.length : 0;
+    // A new sound layer goes below, every other kind above, so it is not hidden.
+    const place = own && kind === 'audio' ? index + 1 : index;
+    tracks = [...p.tracks.slice(0, place), track, ...p.tracks.slice(place)];
+  }
+  const put = { ...item, track: track.id };
+  const known = p.items.some((i) => i.id === item.id);
+  return { ...p, tracks, items: known ? p.items.map((i) => (i.id === item.id ? put : i)) : [...p.items, put] };
+}
+
+export const isLocked = (p: Project, item: Item) => !!p.tracks.find((t) => t.id === item.track)?.locked;
+
+/** Changes that do not move the item in time. */
+export function updateItem(p: Project, id: string, change: Partial<Item>): Project {
+  return { ...p, items: p.items.map((i) => (i.id === id && !isLocked(p, i) ? { ...i, ...change } : i)) };
+}
+
+/* ---------- Keyframes ---------- */
+
+const POSE = ['x', 'y', 'scale', 'turn', 'opacity'] as const;
+export const KEY_NEAR = 0.04; // seconds; closer than this is the same keyframe
+const EASE: Record<Ease, (k: number) => number> = { smooth: (k) => k * k * (3 - 2 * k), linear: (k) => k, hold: () => 0 };
+
+/** The item with the place, size, turn and opacity it has at this time. */
+export function posed(item: Item, time: number): Item {
+  const { keys } = item;
+  if (!keys?.length) return item;
+  const t = time - item.at;
+  const next = keys.findIndex((k) => k.at > t);
+  const a = keys[next < 0 ? keys.length - 1 : Math.max(0, next - 1)];
+  const b = next < 0 ? a : keys[next];
+  const k = b.at > a.at ? EASE[a.ease](clamp((t - a.at) / (b.at - a.at), 0, 1)) : 0;
+  const out = { ...item };
+  for (const p of POSE) out[p] = a[p] + (b[p] - a[p]) * k;
+  return out;
+}
+
+export const keyAt = (item: Item, time: number) => item.keys?.find((k) => Math.abs(k.at - (time - item.at)) < KEY_NEAR);
+
+/** Sets a keyframe with what the item shows at this time, and with this change. */
+export function setKey(item: Item, time: number, change: Partial<Key> = {}): Item {
+  const at = clamp(time - item.at, 0, lengthOf(item));
+  const old = keyAt(item, item.at + at);
+  const now = posed(item, item.at + at);
+  const key: Key = { at, x: now.x, y: now.y, scale: now.scale, turn: now.turn, opacity: now.opacity, ease: old?.ease ?? 'smooth', ...change };
+  if (old) key.at = change.at ?? old.at;
+  return { ...item, keys: [...(item.keys ?? []).filter((k) => k !== old), key].sort((a, b) => a.at - b.at) };
+}
+
+export function removeKey(item: Item, time: number): Item {
+  const key = keyAt(item, time);
+  if (!key) return item;
+  const keys = item.keys!.filter((k) => k !== key);
+  // Without any keyframe left, the item stays as it looks now.
+  return keys.length ? { ...item, keys } : { ...posed(item, time), keys: undefined };
+}
+
+/** A change made in the editor. With keyframes, place, size, turn and opacity go into the one at this time. */
+export function editItem(p: Project, id: string, change: Partial<Item>, time: number): Project {
+  const item = itemById(p, id);
+  if (!item) return p;
+  const pose = Object.fromEntries(POSE.filter((k) => k in change).map((k) => [k, change[k]])) as Partial<Key>;
+  if (!item.keys?.length || 'keys' in change || !Object.keys(pose).length) return updateItem(p, id, change);
+  return updateItem(p, id, { ...change, keys: setKey(item, time, pose).keys });
+}
+
+const moveKeys = (item: Item, by: number) => item.keys?.map((k) => ({ ...k, at: k.at + by }));
+
+/** Moves one side of an item. It stops at the file's own length and at the next item on the layer. */
+export function trimItem(p: Project, id: string, side: 'l' | 'r', time: number): Project {
+  const item = itemById(p, id);
+  if (!item || isLocked(p, item)) return p;
+  const others = p.items.filter((o) => o.track === item.track && o.id !== id);
+  const still = item.source === MAX_STILL;
+  if (side === 'l') {
+    const wall = Math.max(0, ...others.filter((o) => endOf(o) <= item.at + 1e-4).map(endOf));
+    const first = still ? 0 : item.at - item.start / item.speed;
+    const end = endOf(item);
+    const at = clamp(time, Math.max(wall, first), end - SHORTEST);
+    const keys = moveKeys(item, item.at - at); // they stay at the same place of the picture
+    if (still) return updateItem(p, id, { at, start: 0, end: (end - at) * item.speed, keys });
+    return updateItem(p, id, { at, keys, start: Math.max(0, item.start + (at - item.at) * item.speed) });
+  }
+  const wall = Math.min(Infinity, ...others.filter((o) => o.at >= endOf(item) - 1e-4).map((o) => o.at));
+  const last = item.at + (item.source - item.start) / item.speed;
+  const end = clamp(time, item.at + SHORTEST, Math.min(wall, last));
+  return updateItem(p, id, { end: Math.min(item.source, item.start + (end - item.at) * item.speed) });
+}
+
+/** A new speed changes the length, so the item may need another layer. */
+export function setSpeed(p: Project, id: string, speed: number): Project {
+  const item = itemById(p, id);
+  if (!item || isLocked(p, item)) return p;
+  const next = clamp(speed, 0.25, 4);
+  return placeItem(p, { ...item, speed: next, keys: item.keys?.map((k) => ({ ...k, at: (k.at * item.speed) / next })) });
+}
+
+/** Cuts an item in two. Null when a piece would be too short. */
+export function splitItem(p: Project, id: string, time: number): [Project, string] | null {
+  const item = itemById(p, id);
+  if (!item || isLocked(p, item) || time - item.at < SHORTEST || endOf(item) - time < SHORTEST) return null;
+  const cut = item.start + (time - item.at) * item.speed;
+  const second: Item = { ...item, id: newId(), at: time, start: cut, tIn: null, fadeIn: 0, keys: moveKeys(item, item.at - time) };
+  if (second.text?.reveal) second.text = { ...second.text, reveal: undefined };
+  if (item.source === MAX_STILL) { second.start = 0; second.end = item.end - cut; }
+  const first: Item = { ...item, end: cut, tOut: null, fadeOut: 0 };
+  return [{ ...p, items: p.items.flatMap((i) => (i.id === id ? [first, second] : [i])) }, second.id];
+}
+
+export function removeItem(p: Project, id: string, closeGap = false): Project {
+  const item = itemById(p, id);
+  if (!item || isLocked(p, item)) return p;
+  const gap = lengthOf(item);
+  return {
+    ...p,
+    items: p.items.filter((i) => i.id !== id)
+      .map((i) => (closeGap && i.track === item.track && i.at >= item.at ? { ...i, at: Math.max(0, i.at - gap) } : i)),
+  };
+}
+
+/* ---------- Linked clips ---------- */
+
+/** These items and everything that is linked to them. */
+export function withLinks(p: Project, ids: string[]): string[] {
+  const links = new Set(p.items.filter((i) => i.link && ids.includes(i.id)).map((i) => i.link));
+  return links.size ? p.items.filter((i) => ids.includes(i.id) || (i.link && links.has(i.link))).map((i) => i.id) : ids;
+}
+
+/** Do these items all belong to one link? */
+export function isLinked(p: Project, ids: string[]): boolean {
+  const link = itemById(p, ids[0] ?? null)?.link;
+  return !!link && ids.every((id) => itemById(p, id)?.link === link);
+}
+
+export function linkItems(p: Project, ids: string[]): Project {
+  const link = newId();
+  const all = withLinks(p, ids);
+  return { ...p, items: p.items.map((i) => (all.includes(i.id) ? { ...i, link } : i)) };
+}
+
+export function unlinkItems(p: Project, ids: string[]): Project {
+  const all = withLinks(p, ids);
+  return { ...p, items: p.items.map((i) => (all.includes(i.id) ? { ...i, link: undefined } : i)) };
+}
+
+/** New links for new clips: they belong together, but not to the clips they were made from. */
+function relink(p: Project, made: string[]): Project {
+  const fresh = new Map<string, string>();
+  const old = p.items.filter((i) => made.includes(i.id) && i.link).map((i) => i.link!);
+  for (const l of old) if (old.filter((x) => x === l).length > 1) fresh.set(l, newId());
+  return { ...p, items: p.items.map((i) => (made.includes(i.id) && i.link ? { ...i, link: fresh.get(i.link) } : i)) };
+}
+
+/** Trims a clip, and the linked ones that start or end at the same time. All stop where the first of them has to stop. */
+export function trimLinked(p: Project, id: string, side: 'l' | 'r', time: number): Project {
+  const item = itemById(p, id);
+  if (!item) return p;
+  const edge = (i: Item) => (side === 'l' ? i.at : endOf(i));
+  const ids = withLinks(p, [id]).filter((x) => { const i = itemById(p, x)!; return !isLocked(p, i) && Math.abs(edge(i) - edge(item)) < 0.02; });
+  if (ids.length < 2) return trimItem(p, id, side, time);
+  const run = (to: number) => ids.reduce((q, x) => trimItem(q, x, side, to), p);
+  const edges = ids.map((x) => edge(itemById(run(time), x)!));
+  return run(side === 'l' ? Math.max(...edges) : Math.min(...edges));
+}
+
+/** Cuts these items and the linked ones at this time. Gives the ids of the second parts. */
+export function splitItems(p: Project, ids: string[], time: number): [Project, string[]] {
+  const made: string[] = [];
+  for (const id of withLinks(p, ids)) {
+    const cut = splitItem(p, id, time);
+    if (cut) { p = cut[0]; made.push(cut[1]); }
+  }
+  return [relink(p, made), made];
+}
+
+/** Moves the clips of a layer together, so there is no empty space between them. */
+export function closeGaps(p: Project, track: string): Project {
+  if (p.tracks.find((t) => t.id === track)?.locked) return p;
+  let end = 0;
+  const to = new Map<string, number>();
+  for (const i of p.items.filter((x) => x.track === track).sort((a, b) => a.at - b.at)) { to.set(i.id, end); end += lengthOf(i); }
+  return { ...p, items: p.items.map((i) => (to.has(i.id) ? { ...i, at: to.get(i.id)! } : i)) };
+}
+
+/** Takes away the empty space at this time. What follows on the layer moves forward. */
+export function closeGapAt(p: Project, track: string, time: number): Project {
+  if (p.tracks.find((t) => t.id === track)?.locked) return p;
+  const own = p.items.filter((i) => i.track === track);
+  const next = Math.min(...own.filter((i) => i.at > time).map((i) => i.at));
+  const before = Math.max(0, ...own.filter((i) => endOf(i) <= time + 1e-4).map(endOf));
+  if (!Number.isFinite(next) || own.some((i) => i.at <= time && endOf(i) > time)) return p;
+  return { ...p, items: p.items.map((i) => (i.track === track && i.at >= next ? { ...i, at: i.at - (next - before) } : i)) };
+}
+
+/** Moves several items by the same time. One that does not fit any more goes to another layer. */
+export function moveItems(p: Project, ids: string[], by: number, to?: { id: string; track: string }): Project {
+  const moving = p.items.filter((i) => ids.includes(i.id) && !isLocked(p, i));
+  if (!moving.length) return p;
+  const dt = Math.max(by, -Math.min(...moving.map((i) => i.at)));
+  let next: Project = { ...p, items: p.items.filter((i) => !moving.includes(i)) };
+  for (const i of moving) next = placeItem(next, { ...i, at: i.at + dt, track: to?.id === i.id ? to.track : i.track });
+  return next;
+}
+
+/** Copies of several items, with the first one at this time. */
+export function copyItems(p: Project, items: Item[], at: number): [Project, string[]] {
+  const first = Math.min(...items.map((i) => i.at));
+  const ids: string[] = [];
+  for (const i of items) {
+    const [next, id] = copyItem(p, i, at + i.at - first);
+    p = next;
+    ids.push(id);
+  }
+  return [relink(p, ids), ids];
+}
+
+/** Cuts a video at this time and puts a still picture of it in between. What follows on the layer moves back. */
+export function freezeItem(p: Project, id: string, time: number, media: string, seconds: number): [Project, string] | null {
+  const item = itemById(p, id);
+  if (!item || item.type !== 'video' || isLocked(p, item) || time < item.at - 1e-6 || time > endOf(item) + 1e-6) return null;
+  const still: Item = {
+    ...posed(item, time), id: newId(), type: 'image', name: `Freeze of ${item.name}`, media, at: time, start: 0, end: seconds, source: MAX_STILL,
+    speed: 1, tIn: null, tOut: null, keys: undefined, forward: undefined,
+  };
+  const cut = splitItem(p, id, time);
+  // Too close to an end for a cut: the still picture goes to that end.
+  if (!cut) still.at = time - item.at < SHORTEST ? item.at : endOf(item);
+  const after = (cut?.[0] ?? p).items.map((i) => (i.track === item.track && i.at >= still.at - 1e-4 ? { ...i, at: i.at + seconds } : i));
+  return [{ ...(cut?.[0] ?? p), items: [...after, still] }, still.id];
+}
+
+/** Another file in the same place, with the same look. */
+export function replaceMedia(p: Project, id: string, file: { id: string; name: string; kind: 'video' | 'image' | 'audio'; duration: number }): Project {
+  const item = itemById(p, id);
+  if (!item || isLocked(p, item)) return p;
+  const still = file.kind === 'image';
+  const seconds = lengthOf(item);
+  const speed = still ? 1 : item.speed;
+  const source = still ? MAX_STILL : file.duration;
+  return updateItem(p, id, {
+    type: file.kind, name: file.name, media: file.id, source, speed, start: 0, end: Math.min(source, seconds * speed),
+    crop: { l: 0, t: 0, r: 0, b: 0 }, forward: undefined,
+  });
+}
+
+/** Swaps the file for one that plays backwards. `media` is the used part of the old file, turned around. */
+export function reverseItem(p: Project, id: string, media: string): Project {
+  const item = itemById(p, id);
+  if (!item?.media) return p;
+  const seconds = item.end - item.start;
+  return updateItem(p, id, { media, start: 0, end: seconds, source: seconds, forward: { media: item.media, start: item.start, end: item.end, source: item.source } });
+}
+
+export function forwardItem(p: Project, id: string): Project {
+  const item = itemById(p, id);
+  const f = item?.forward;
+  if (!item || !f) return p;
+  // The clip may have been cut since then.
+  return updateItem(p, id, { media: f.media, source: f.source, start: Math.max(0, f.end - item.end), end: f.end - item.start, forward: undefined });
+}
+
+/** Puts a copy of an item at this time, by default right behind it. */
+export function copyItem(p: Project, item: Item, at = endOf(item)): [Project, string] {
+  const id = newId();
+  return [placeItem(p, { ...item, id, at }), id];
+}
+
+/** Puts the sound of a video on its own layer and mutes the video. */
+export function detachAudio(p: Project, id: string): [Project, string] | null {
+  const item = itemById(p, id);
+  if (!item || item.type !== 'video' || isLocked(p, item)) return null;
+  const sound = newItem({
+    type: 'audio', name: `Sound of ${item.name}`, media: item.media, at: item.at, start: item.start, end: item.end, source: item.source,
+    speed: item.speed, volume: item.volume || 1, fadeIn: item.fadeIn, fadeOut: item.fadeOut,
+  });
+  return [linkItems(placeItem(updateItem(p, id, { volume: 0 }), sound), [id, sound.id]), sound.id];
+}
+
+export function updateTrack(p: Project, id: string, change: Partial<Track>): Project {
+  return { ...p, tracks: p.tracks.map((t) => (t.id === id ? { ...t, ...change } : t)) };
+}
+
+/** How loud this layer is, 0 when it is not heard at all. */
+export function trackLevel(p: Project, id: string): number {
+  const own = p.tracks.find((t) => t.id === id);
+  if (!own || own.muted || (!own.solo && p.tracks.some((t) => t.solo))) return 0;
+  return (own.volume ?? 1) * (p.volume ?? 1);
+}
+
+export function addTrack(p: Project, kind: TrackKind): Project {
+  const track = newTrack(kind, p.tracks);
+  const first = p.tracks.findIndex((t) => t.kind === kind);
+  const place = kind === 'audio' || first < 0 ? (kind === 'audio' ? p.tracks.length : 0) : first;
+  return { ...p, tracks: [...p.tracks.slice(0, place), track, ...p.tracks.slice(place)] };
+}
+
+export function removeTrack(p: Project, id: string): Project {
+  return { ...p, tracks: p.tracks.filter((t) => t.id !== id), items: p.items.filter((i) => i.track !== id) };
+}
+
+/** Hides and mutes every other layer. When that is already so, all are shown and heard again. */
+export function onlyTrack(p: Project, id: string): Project {
+  const back = isOnly(p, id);
+  return { ...p, tracks: p.tracks.map((t) => (t.id === id ? { ...t, hidden: false, muted: false } : { ...t, hidden: !back, muted: !back })) };
+}
+export const isOnly = (p: Project, id: string) => p.tracks.length > 1 && p.tracks.every((t) => (t.id === id ? !t.hidden && !t.muted : t.hidden && t.muted));
+
+/** A copy of a layer with its clips, right above it. */
+export function copyTrack(p: Project, id: string): Project {
+  const from = p.tracks.findIndex((t) => t.id === id);
+  if (from < 0) return p;
+  const track = { ...p.tracks[from], id: newId(), name: newTrack(p.tracks[from].kind, p.tracks).name, locked: false };
+  const items = p.items.filter((i) => i.track === id).map((i) => ({ ...i, id: newId(), track: track.id, link: undefined }));
+  return { ...p, tracks: [...p.tracks.slice(0, from), track, ...p.tracks.slice(from)], items: [...p.items, ...items] };
+}
+
+export function moveTrack(p: Project, id: string, by: 1 | -1): Project {
+  const from = p.tracks.findIndex((t) => t.id === id);
+  const to = from + by;
+  if (from < 0 || to < 0 || to >= p.tracks.length) return p;
+  const tracks = [...p.tracks];
+  [tracks[from], tracks[to]] = [tracks[to], tracks[from]];
+  return { ...p, tracks };
+}
+
+export function toggleMarker(p: Project, time: number): Project {
+  const near = p.markers.find((m) => Math.abs(m - time) < 0.05);
+  return { ...p, markers: near === undefined ? [...p.markers, time].sort((a, b) => a - b) : p.markers.filter((m) => m !== near) };
+}
+
+/** The item that ends exactly where this one starts, on the same layer. */
+export const itemBefore = (p: Project, item: Item) =>
+  p.items.find((o) => o.track === item.track && o.id !== item.id && Math.abs(endOf(o) - item.at) < 0.05);
+
+export interface History { past: Project[]; now: Project; future: Project[]; group: string | null }
+
+export const startHistory = (now: Project): History => ({ past: [], now, future: [], group: null });
+
+/** Adds a step. Steps with the same group directly after each other count as one. */
+export function step(h: History, next: Project, group: string | null = null): History {
+  if (next === h.now) return h;
+  const now = { ...next, changed: Date.now() };
+  if (group && group === h.group) return { ...h, now, future: [] };
+  return { past: [...h.past, h.now].slice(-MOST_STEPS), now, future: [], group };
+}
+
+export function undo(h: History): History {
+  if (!h.past.length) return h;
+  return { past: h.past.slice(0, -1), now: h.past[h.past.length - 1], future: [h.now, ...h.future], group: null };
+}
+
+export function redo(h: History): History {
+  if (!h.future.length) return h;
+  return { past: [...h.past, h.now], now: h.future[0], future: h.future.slice(1), group: null };
+}

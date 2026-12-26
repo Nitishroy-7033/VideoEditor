@@ -1,0 +1,25 @@
+/* What every page starts with. */
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--raised) transparent; }
+html, body, #root { height: 100%; margin: 0; }
+body {
+  background: var(--app); color: var(--text); font: var(--type-body)/1.45 var(--font); overflow: hidden;
+  -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+h1, h2, h3 { margin: 0; font-size: var(--type-title); font-weight: 600; }
+b { font-weight: 600; }
+::placeholder { color: var(--text-3); opacity: 1; }
+::selection { background: color-mix(in srgb, var(--value) 45%, transparent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+input[type='number'] { -moz-appearance: textfield; }
+input[type='number']::-webkit-inner-spin-button { display: none; }
+
+.grow { flex: 1; }
+.pad { padding: var(--space-4) var(--space-12) var(--space-12); }
+.stack { display: flex; flex-direction: column; gap: var(--space-10); }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.mono { font-family: var(--font-mono); }
+.hint { margin: 0; color: var(--text-2); font-size: var(--type-small); }
+/* Small capital heading above a group, like SCENE TRANSITIONS. */
+.caption, .pop__title { color: var(--text-3); font-size: var(--type-caption); font-weight: 500; letter-spacing: var(--track-caption); text-transform: uppercase; }

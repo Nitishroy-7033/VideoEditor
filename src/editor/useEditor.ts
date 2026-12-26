@@ -1,0 +1,674 @@
+// Connects the project, the engine and the screen. Desktop and phone layouts share this one state.
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { makeSound, SHAPES, SOUNDS, TEXT, TEXTS, type Template, NEW_COLORS } from '../data/catalog';
+import { Engine } from '../engine/Engine';
+import { addCaptions, captionsOf, cutText, parseSrt, spread, toSrt, type Cue } from '../model/captions';
+import * as db from '../model/db';
+import { readMedia, type Media, type MediaMeta } from '../model/media';
+import * as P from '../model/project';
+import type { Item, Project } from '../model/project';
+import { cleanSettings, DEFAULTS, type Settings } from '../model/settings';
+import { getPlatform } from '../platform';
+
+const LAST = 'video-editor:last';
+const SETTINGS = 'video-editor:settings';
+
+export const CHROMA: P.Chroma = { color: NEW_COLORS.screen, amount: 40, soft: 20, spill: 80 };
+
+const toMeta = ({ url: _url, ...meta }: Media): MediaMeta => meta;
+const message = (e: unknown) => (e instanceof Error && e.message ? e.message : 'Something went wrong');
+
+function readSettings(): Settings {
+  try {
+    const stored = JSON.parse(localStorage.getItem(SETTINGS) ?? '{}');
+    // Before there was a settings page, the export window kept its own choices.
+    const old = JSON.parse(localStorage.getItem('video-editor:export') ?? '{}');
+    return cleanSettings({ exportShort: old.short, exportFps: old.fps, exportQuality: old.quality, ...stored });
+  } catch { return DEFAULTS; }
+}
+
+/** The screens of the desktop, each for one kind of work. */
+export const VIEWS = [['edit', 'Edit', 'scissors'], ['audio', 'Audio', 'sound'], ['color', 'Color correction', 'wheels'], ['export', 'Export', 'export']] as const;
+export type View = (typeof VIEWS)[number][0];
+const VIEW = 'video-editor:view';
+
+export type Tab = 'clip' | 'move' | 'cutout' | 'adjust' | 'text' | 'effect' | 'audio';
+
+export function useEditor() {
+  const engine = useMemo(() => new Engine(), []);
+  const [, refresh] = useState(0);
+  // Kept in refs, so two changes in the same moment build on each other.
+  const history = useRef(P.startHistory(P.newProject()));
+  const media = useRef<Media[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  // The last one is the main one: the panels show it.
+  const [selection, select] = useState<string[]>([]);
+  const selected = selection.at(-1) ?? null;
+  const setSelected = useCallback((id: string | null) => select(id ? [id] : []), []);
+  const toggleSelected = useCallback((id: string) => select((all) => (all.includes(id) ? all.filter((x) => x !== id) : [...all, id])), []);
+  const [exporting, setExporting] = useState<boolean | 'run'>(false); // 'run' starts at once
+  const [view, setViewState] = useState<View>(() => VIEWS.find(([v]) => v === localStorage.getItem(VIEW))?.[0] ?? 'edit');
+  const setView = useCallback((v: View) => { localStorage.setItem(VIEW, v); setViewState(v); }, []);
+  const [adjusting, setAdjusting] = useState(false); // the settings page is open
+  const [working, setWorking] = useState<{ text: string; done: number } | null>(null); // a slow job, 0 to 1
+  const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
+  const [saved, setSaved] = useState<{ at: number; failed?: boolean } | null>(null);
+  const [busy, setBusy] = useState(0);
+  const [settings, setSettingsState] = useState(readSettings);
+  const [zoom, setZoom] = useState(60); // pixels for one second
+  const [tool, setTool] = useState<'select' | 'cut'>('select');
+  const [picking, setPicking] = useState<false | 'neutral' | 'chroma'>(false); // choosing a color in the picture
+  const [recording, setRecording] = useState(false);
+  const [projects, setProjects] = useState<db.Saved[]>([]);
+  const clipboard = useRef<Item[]>([]);
+  const recorder = useRef<{ stop(): void } | null>(null);
+
+  const project = history.current.now;
+  const item = P.itemById(project, selected);
+
+  const say = useCallback((text: string, ok = false) => setToast({ text, ok }), []);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), settings.noteSeconds * 1000);
+    return () => clearTimeout(timer);
+  }, [toast, settings.noteSeconds]);
+
+  /* ---------- Saving ---------- */
+
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const save = useCallback(async () => {
+    clearTimeout(timer.current);
+    timer.current = undefined;
+    const now = history.current.now;
+    try {
+      await db.saveProject({ id: now.id, name: now.name, changed: now.changed, project: now, media: media.current.map(toMeta) });
+      localStorage.setItem(LAST, now.id);
+      setSaved({ at: Date.now() });
+    } catch (e) {
+      setSaved({ at: Date.now(), failed: true });
+      say(`Not saved: ${message(e)}`);
+    }
+  }, [say]);
+
+  const touched = useCallback(() => {
+    engine.setProject(history.current.now, media.current);
+    refresh((n) => n + 1);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => void save(), 500);
+  }, [engine, save]);
+
+  useEffect(() => {
+    const flush = () => { if (timer.current) void save(); };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', flush);
+    };
+  }, [save]);
+
+  /* ---------- Changes and undo ---------- */
+
+  const change = useCallback((fn: (p: Project) => Project, group: string | null = null) => {
+    const next = P.step(history.current, fn(history.current.now), group);
+    if (next === history.current) return;
+    history.current = next;
+    touched();
+  }, [touched]);
+  /** Ends a group, so the next drag of the same slider is its own step. */
+  const settle = useCallback(() => { history.current = { ...history.current, group: null }; }, []);
+  const undo = useCallback(() => { history.current = P.undo(history.current); touched(); }, [touched]);
+  const redo = useCallback(() => { history.current = P.redo(history.current); touched(); }, [touched]);
+
+  const edit = useCallback((patch: Partial<Item>, group?: string) => {
+    if (!selected) return;
+    change((p) => P.editItem(p, selected, patch, engine.time), group ? `${selected}:${group}` : null);
+  }, [change, engine, selected]);
+  /** The same change for every selected clip that can take it. */
+  const editAll = useCallback((patch: Partial<Item>, fits: (i: Item) => boolean, group?: string) => {
+    change((p) => selection.reduce((q, id) => { const i = P.itemById(q, id); return i && fits(i) ? P.editItem(q, id, patch, engine.time) : q; }, p), group ? `all:${group}` : null);
+  }, [change, engine, selection]);
+
+  /* ---------- Projects ---------- */
+
+  const listProjects = useCallback(async () => { try { setProjects(await db.listProjects()); } catch { /* shown when saving */ } }, []);
+
+  const show = useCallback((now: Project, files: Media[]) => {
+    engine.pause();
+    for (const m of media.current) if (m.url) URL.revokeObjectURL(m.url);
+    media.current = files;
+    history.current = P.startHistory(now);
+    setSelected(null);
+    engine.setProject(now, files);
+    engine.seek(0);
+    localStorage.setItem(LAST, now.id);
+    refresh((n) => n + 1);
+  }, [engine]);
+
+  const openProject = useCallback(async (id: string) => {
+    if (timer.current) await save();
+    const found = await db.loadProject(id);
+    if (!found) return false;
+    const used = new Set(found.project.items.flatMap((i) => [i.media, i.forward?.media]));
+    const files = await Promise.all(found.media.filter((m) => !m.removed || used.has(m.id)).map(async (m) => {
+      const file = await db.loadFile(m.id).catch(() => undefined);
+      return { ...m, url: file ? URL.createObjectURL(file) : '' };
+    }));
+    show(found.project, files);
+    const lost = files.filter((f) => !f.url).length;
+    if (lost) say(`${lost} file${lost > 1 ? 's' : ''} of this project could not be found. Import again to use them.`);
+    return true;
+  }, [save, say, show]);
+
+  const newProject = useCallback(async () => {
+    if (timer.current) await save();
+    const all = await db.listProjects().catch(() => []);
+    show(P.newProject(`Project ${all.length + 1}`, settings.ratio), []);
+    await save();
+    await listProjects();
+  }, [listProjects, save, settings.ratio, show]);
+
+  const duplicateProject = useCallback(async (id: string) => {
+    if (timer.current) await save();
+    const found = await db.loadProject(id);
+    if (!found) return;
+    const now = Date.now();
+    const copy = { ...found.project, id: P.newId(), name: `${found.name} copy`, created: now, changed: now };
+    await db.saveProject({ ...found, id: copy.id, name: copy.name, changed: now, project: copy });
+    await listProjects();
+  }, [listProjects, save]);
+
+  const deleteProject = useCallback(async (id: string) => {
+    if (id === history.current.now.id) { clearTimeout(timer.current); timer.current = undefined; }
+    else await save(); // so that files of the open project count as used
+    await db.deleteProject(id);
+    if (id === history.current.now.id) {
+      const [next] = await db.listProjects();
+      if (next) await openProject(next.id); else await newProject();
+    }
+    await listProjects();
+  }, [listProjects, newProject, openProject, save]);
+
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void (async () => {
+      try {
+        const last = localStorage.getItem(LAST);
+        // A new project is stored with its first change, so starting often leaves no empty ones behind.
+        if (last && settings.start === 'new') show(P.newProject(`Project ${(await db.listProjects()).length + 1}`, settings.ratio), []);
+        else if (!last || !(await openProject(last))) show(P.newProject('Project 1', settings.ratio), []);
+        void navigator.storage?.persist?.();
+      } catch (e) {
+        say(`Saved projects cannot be opened: ${message(e)}`);
+      }
+      setLoaded(true);
+      void listProjects();
+    })();
+  }, [listProjects, openProject, say, settings, show]);
+
+  useEffect(() => { void listProjects(); }, [saved, listProjects]);
+
+  /* ---------- Files ---------- */
+
+  const onDetails = useCallback((id: string, patch: Partial<MediaMeta>) => {
+    if (!media.current.some((m) => m.id === id)) return;
+    media.current = media.current.map((m) => (m.id === id ? { ...m, ...patch } : m));
+    touched();
+  }, [touched]);
+
+  /** Puts a file of the library on the timeline. Without a place: videos behind the last one, sounds at the playhead. */
+  const addMedia = useCallback((id: string, at?: number, track?: string) => {
+    const m = media.current.find((x) => x.id === id);
+    if (!m) return;
+    const still = m.kind === 'image';
+    let added = '';
+    change((p) => {
+      const empty = !p.items.some((i) => i.type === 'video' || i.type === 'image');
+      const lowest = p.tracks.filter((t) => t.kind === 'video' && !t.locked).at(-1)?.id ?? '';
+      const own = track ?? (m.kind === 'audio' ? '' : lowest);
+      const behind = p.items.filter((i) => i.track === own).reduce((t, i) => Math.max(t, P.endOf(i)), 0);
+      const next = P.newItem({
+        type: m.kind, name: m.name, media: m.id, track: own,
+        at: at ?? (m.kind === 'audio' ? engine.time : behind),
+        end: still ? settings.stillLength : m.duration, source: still ? P.MAX_STILL : m.duration,
+      });
+      added = next.id;
+      const sized = empty && settings.fitRatio && m.kind === 'video' ? { ...p, ratio: P.ratioFor(m.width, m.height) } : p;
+      return P.placeItem(sized, next);
+    });
+    setSelected(added);
+  }, [change, engine, settings.fitRatio, settings.stillLength]);
+
+  const putCaptions = useCallback((cues: Cue[]) => {
+    if (!cues.length) return say('No captions were found in this text');
+    change((p) => {
+      const like = captionsOf(p)[0]; // new ones look like those that are there
+      const basic = TEXTS.find((t) => t.name === 'Caption')!;
+      return addCaptions(p, cues, like?.text ?? { ...TEXT, ...basic.style }, like?.y ?? basic.y);
+    });
+    say(`${cues.length} caption${cues.length > 1 ? 's' : ''} added`, true);
+  }, [change, say]);
+
+  const importFiles = useCallback(async (files: Iterable<File>, place?: { at?: number; track?: string } | null) => {
+    const owner = history.current.now.id;
+    const ids: string[] = [];
+    for (const file of files) {
+      if (/\.(srt|vtt)$/i.test(file.name)) { putCaptions(parseSrt(await file.text())); continue; }
+      setBusy((n) => n + 1);
+      try {
+        const m = await readMedia(file, onDetails);
+        if (history.current.now.id !== owner) { URL.revokeObjectURL(m.url); break; }
+        media.current = [...media.current, m];
+        ids.push(m.id);
+        touched();
+        db.saveFile(m.id, file).catch((e) => say(`"${file.name}" works now but could not be stored: ${message(e)}`));
+        if (place) addMedia(m.id, ids.length === 1 ? place.at : undefined, m.kind === 'audio' ? undefined : place.track);
+      } catch (e) {
+        say(`"${file.name}" was not imported. ${message(e)}.`);
+      } finally {
+        setBusy((n) => n - 1);
+      }
+    }
+    return ids;
+  }, [addMedia, onDetails, putCaptions, say, touched]);
+
+  const removeMedia = useCallback((id: string) => {
+    const used = history.current.now.items.filter((i) => i.media === id).length;
+    media.current = media.current.map((m) => (m.id === id ? { ...m, removed: true } : m));
+    if (used) {
+      change((p) => ({ ...p, items: p.items.filter((i) => i.media !== id) }));
+      say(`Removed, with ${used} clip${used > 1 ? 's' : ''} on the timeline. Undo brings the clips back.`, true);
+    } else touched();
+  }, [change, say, touched]);
+
+  const addShape = useCallback(async (index: number, color: string) => {
+    const { name, draw } = SHAPES[index];
+    await importFiles([new File([draw(color)], `${name}.svg`, { type: 'image/svg+xml' })], { at: engine.time, track: topTrack(history.current.now) });
+  }, [engine, importFiles]);
+
+  const addSound = useCallback(async (index: number) => {
+    const name = `${SOUNDS[index].name}.wav`;
+    const known = media.current.find((m) => m.name === name && !m.removed);
+    if (known) addMedia(known.id); else await importFiles([makeSound(index)], {});
+  }, [addMedia, importFiles]);
+
+  /* ---------- Text, effects, templates ---------- */
+
+  const put = useCallback((next: Item) => {
+    change((p) => P.placeItem(p, next));
+    setSelected(next.id);
+  }, [change]);
+
+  const addText = useCallback((style: Partial<P.TextStyle> = {}, y = 0.5) => {
+    const text = { ...TEXT, font: settings.font, color: settings.textColor, ...style };
+    put(P.newItem({ type: 'text', name: 'Text', at: engine.time, end: settings.textLength, y, text }));
+  }, [engine, put, settings]);
+
+  const addEffect = useCallback((kind: string, name: string) => {
+    if (item?.effect) return edit({ effect: { ...item.effect, kind }, name });
+    put(P.newItem({ type: 'effect', name, at: engine.time, end: settings.effectLength, effect: { kind, amount: 60 } }));
+  }, [edit, engine, item, put, settings]);
+
+  const addTransition = useCallback((kind: string, side: 'tIn' | 'tOut') => {
+    if (!item || item.type === 'audio' || item.type === 'effect') return say('Select a video, picture or text clip first');
+    edit({ [side]: { kind, seconds: item[side]?.seconds ?? Math.min(settings.transition, P.lengthOf(item) / 2) } });
+    // Shows the new transition at once.
+    engine.pause();
+    engine.seek(side === 'tIn' ? item.at : Math.max(item.at, P.endOf(item) - 1));
+    engine.play();
+  }, [edit, engine, item, say, settings.transition]);
+
+  const applyTemplate = useCallback((t: Template) => {
+    change((p) => {
+      let next: Project = { ...p, ratio: t.ratio };
+      for (const x of t.texts) {
+        const text = { ...TEXT, ...x.style };
+        next = P.placeItem(next, P.newItem({ type: 'text', name: 'Text', at: x.at, end: x.length, y: x.y, text, tIn: x.tIn ? { kind: x.tIn, seconds: 0.6 } : null }));
+      }
+      for (const x of t.effects) next = P.placeItem(next, P.newItem({ type: 'effect', name: x.kind, at: x.at, end: x.length, effect: { kind: x.kind, amount: x.amount } }));
+      return next;
+    });
+    engine.seek(0.8);
+    say(`"${t.name}" was added. Click a text to change it.`, true);
+  }, [change, engine, say]);
+
+  /* ---------- Tools ---------- */
+
+  const lockedNote = useCallback((id: string | null) => {
+    const p = history.current.now;
+    const found = P.itemById(p, id);
+    if (found && P.isLocked(p, found)) { say('This layer is locked'); return true; }
+    return false;
+  }, [say]);
+
+  const splitOne = useCallback((id: string, time: number) => {
+    if (lockedNote(id)) return;
+    const [next, made] = P.splitItems(history.current.now, [id], time);
+    if (!made.length) return say('Move the playhead further into the clip to split it');
+    change(() => next);
+    // The part behind the cut, on the same layer.
+    const own = P.itemById(next, id);
+    setSelected(made.find((m) => P.itemById(next, m)!.track === own?.track) ?? made[0]);
+  }, [change, lockedNote, say]);
+
+  /** Splits the selected clip. With none under the playhead: every clip there. */
+  const split = useCallback(() => {
+    const p = history.current.now;
+    const time = engine.time;
+    const under = (i: Item) => time > i.at && time < P.endOf(i);
+    const own = P.itemById(p, selected);
+    if (selection.length < 2 && own && under(own)) return splitOne(own.id, time);
+    const [next, made] = P.splitItems(p, p.items.filter((i) => under(i) && (selection.length < 2 || selection.includes(i.id))).map((i) => i.id), time);
+    if (!made.length) return say('Move the playhead over a clip to split it');
+    change(() => next);
+  }, [change, engine, say, selected, selection, splitOne]);
+
+  const remove = useCallback((closeGap = settings.closeGap) => {
+    if (!selected) return say('Select a clip first');
+    if (selection.length < 2 && lockedNote(selected)) return;
+    change((p) => P.withLinks(p, selection).reduce((q, id) => P.removeItem(q, id, closeGap), p));
+    setSelected(null);
+  }, [change, lockedNote, say, selected, selection, setSelected, settings.closeGap]);
+
+  const chosenItems = useCallback(() => {
+    const ids = P.withLinks(history.current.now, selection);
+    return history.current.now.items.filter((i) => ids.includes(i.id));
+  }, [selection]);
+
+  const duplicate = useCallback(() => {
+    const own = chosenItems();
+    if (!own.length) return say('Select a clip first');
+    const [next, ids] = P.copyItems(history.current.now, own, Math.max(...own.map(P.endOf)));
+    change(() => next);
+    // Of linked clips only the copy of the selected one is selected, so its settings stay open.
+    select(selection.length > 1 ? ids : [ids[own.findIndex((i) => i.id === selection[0])]]);
+  }, [change, chosenItems, say, selection]);
+
+  /** Links the selected clips. When they are already linked with each other, the link is taken away. */
+  const linked = P.isLinked(project, selection);
+  const link = useCallback(() => {
+    if (P.isLinked(history.current.now, selection)) {
+      change((p) => P.unlinkItems(p, selection));
+      return say('The clips are not linked any more', true);
+    }
+    if (selection.length < 2) return say('Select two or more clips first. Hold Ctrl and click them.');
+    change((p) => P.linkItems(p, selection));
+    say(`${selection.length} clips linked: they are moved, trimmed and cut together`, true);
+  }, [change, say, selection]);
+
+  const copy = useCallback(() => {
+    const own = chosenItems();
+    if (!own.length) return say('Select a clip first');
+    clipboard.current = own;
+    say(own.length > 1 ? `${own.length} clips copied` : 'Copied', true);
+  }, [chosenItems, say]);
+
+  const paste = useCallback(() => {
+    if (!clipboard.current.length) return say('Copy a clip first');
+    const held = clipboard.current.filter((i) => !i.media || media.current.some((m) => m.id === i.media));
+    if (!held.length) return say('The file of this clip is not in this project');
+    const [next, ids] = P.copyItems(history.current.now, held, engine.time);
+    change(() => next);
+    select(ids);
+  }, [change, engine, say]);
+
+  const detach = useCallback(() => {
+    if (lockedNote(selected)) return;
+    const own = P.itemById(history.current.now, selected);
+    const done = own && P.detachAudio(history.current.now, own.id);
+    if (!done) return say('Select a video clip first');
+    change(() => done[0]);
+    setSelected(done[1]);
+  }, [change, lockedNote, say, selected]);
+
+  const setSpeed = useCallback((speed: number) => {
+    if (!selected) return;
+    change((p) => {
+      const old = P.itemById(p, selected)?.speed;
+      // Linked sound keeps running with its video.
+      return P.withLinks(p, [selected]).filter((id) => { const i = P.itemById(p, id)!; return id === selected || (i.speed === old && !!i.media && i.type !== 'image'); })
+        .reduce((q, id) => P.setSpeed(q, id, speed), p);
+    }, `${selected}:speed`);
+  }, [change, selected]);
+
+  /* ---------- Freeze, reverse, replace, snapshot ---------- */
+
+  const freeze = useCallback(async () => {
+    if (lockedNote(selected)) return;
+    const own = P.itemById(history.current.now, selected);
+    const file = media.current.find((m) => m.id === own?.media);
+    engine.pause();
+    const time = engine.time;
+    if (own?.type !== 'video' || !file?.url || time < own.at || time > P.endOf(own)) return say('Select a video clip and put the playhead on it first');
+    try {
+      const { openPicture } = await import('../engine/files');
+      const reader = await openPicture(file);
+      const frame = await reader.at(P.clamp(own.start + (time - own.at) * own.speed, 0, own.end - 0.02));
+      const canvas = document.createElement('canvas');
+      canvas.width = file.width;
+      canvas.height = file.height;
+      if (frame) canvas.getContext('2d')!.drawImage(frame, 0, 0, canvas.width, canvas.height);
+      reader.close();
+      const png = frame && (await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/png')));
+      if (!png) throw new Error('This frame cannot be read');
+      const [id] = await importFiles([new File([png], `Freeze ${tc(time, false).replace(':', '-')}.png`, { type: 'image/png' })]);
+      const done = id && P.freezeItem(history.current.now, own.id, time, id, settings.stillLength);
+      if (!done) return;
+      change(() => done[0]);
+      setSelected(done[1]);
+    } catch (e) {
+      say(`No freeze frame: ${message(e)}`);
+    }
+  }, [change, engine, importFiles, lockedNote, say, selected, setSelected, settings.stillLength]);
+
+  const reverse = useCallback(async () => {
+    if (lockedNote(selected)) return;
+    const own = P.itemById(history.current.now, selected);
+    if (own?.forward) {
+      if (!media.current.some((m) => m.id === own.forward!.media)) return say('The first file is not in this project any more');
+      return change((p) => P.forwardItem(p, own.id));
+    }
+    const file = media.current.find((m) => m.id === own?.media);
+    if (!own || !file?.url || (own.type !== 'video' && own.type !== 'audio')) return say('Select a video or sound clip first');
+    if (working) return say('Wait until the other clip is ready');
+    const owner = history.current.now.id;
+    const text = `Turning "${own.name}" around`;
+    engine.pause();
+    setWorking({ text, done: 0 });
+    try {
+      const { reverseMedia } = await import('../engine/reverse');
+      const made = await reverseMedia(file, own.start, own.end, (done) => setWorking({ text, done }));
+      const now = P.itemById(history.current.now, own.id);
+      if (history.current.now.id !== owner) return;
+      if (now?.media !== own.media || now?.start !== own.start || now?.end !== own.end) return say('The clip was changed in the meantime. Try again.');
+      const [id] = await importFiles([made]);
+      if (id) change((p) => P.reverseItem(p, own.id, id));
+    } catch (e) {
+      say(`Not reversed: ${message(e)}`);
+    } finally {
+      setWorking(null);
+    }
+  }, [change, engine, importFiles, lockedNote, say, selected, working]);
+
+  const replace = useCallback((mediaId: string) => {
+    const file = media.current.find((m) => m.id === mediaId);
+    if (file && selected) change((p) => P.replaceMedia(p, selected, file));
+  }, [change, selected]);
+
+  const saveAs = useCallback(async (name: string, blob: Blob) => {
+    try {
+      const file = await getPlatform().save(name, blob.type);
+      if (!file) return;
+      await file.write(new Uint8Array(await blob.arrayBuffer()), 0);
+      say(`Saved: ${await file.done()}`, true);
+    } catch (e) {
+      say(`Not saved: ${message(e)}`);
+    }
+  }, [say]);
+
+  const snapshot = useCallback(async () => {
+    const png = await engine.still(1080);
+    if (png) await saveAs(`${history.current.now.name} ${tc(engine.time, false).replace(':', '-')}.png`, png);
+  }, [engine, saveAs]);
+
+  /* ---------- Captions and keyframes ---------- */
+
+  /** Cuts a text into captions, from the playhead to the end of the project. */
+  const captionText = useCallback((text: string, most: number) => {
+    const pieces = cutText(text, most);
+    const from = engine.time >= P.totalLength(history.current.now) - 0.5 ? 0 : engine.time;
+    // About 15 letters a second can be read. An empty project gets that time.
+    const reading = pieces.reduce((n, s) => n + Math.max(1, s.length / 15), 0);
+    const total = P.totalLength(history.current.now);
+    putCaptions(spread(pieces, from, total - from > 1 ? total : from + reading));
+  }, [engine, putCaptions]);
+
+  const saveCaptions = useCallback(() => {
+    const cues = captionsOf(history.current.now).map((i) => ({ at: i.at, end: P.endOf(i), text: i.text!.content }));
+    void saveAs(`${history.current.now.name}.srt`, new Blob([toSrt(cues)], { type: 'text/plain' }));
+  }, [saveAs]);
+
+  /** Adds a keyframe at the playhead, or takes the one there away. */
+  const toggleKey = useCallback(() => {
+    const own = P.itemById(history.current.now, selected);
+    const { time } = engine;
+    if (!own || !P.isVisual(own)) return say('Select a video, picture or text clip first');
+    if (lockedNote(own.id)) return;
+    if (time < own.at - 1e-3 || time > P.endOf(own) + 1e-3) return say('Put the playhead on the clip first');
+    const { keys, x, y, scale, turn, opacity } = P.keyAt(own, time) ? P.removeKey(own, time) : P.setKey(own, time);
+    change((p) => P.updateItem(p, own.id, { keys, x, y, scale, turn, opacity }));
+  }, [change, engine, lockedNote, say, selected]);
+
+  const marker = useCallback(() => change((p) => P.toggleMarker(p, engine.time)), [change, engine]);
+
+  /* ---------- Voice ---------- */
+
+  const record = useCallback(async () => {
+    if (recorder.current) return recorder.current.stop();
+    let stream: MediaStream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      return say('The microphone cannot be used. Check that one is connected and allowed.');
+    }
+    const parts: Blob[] = [];
+    const rec = new MediaRecorder(stream);
+    const at = engine.time >= P.totalLength(history.current.now) ? 0 : engine.time;
+    rec.ondataavailable = (e) => parts.push(e.data);
+    rec.onstop = () => {
+      stream.getTracks().forEach((t) => t.stop());
+      recorder.current = null;
+      setRecording(false);
+      engine.pause();
+      const n = media.current.filter((m) => m.name.startsWith('Voice ')).length + 1;
+      void importFiles([new File(parts, `Voice ${n}.webm`, { type: 'audio/webm' })], { at });
+    };
+    rec.start();
+    recorder.current = { stop: () => rec.stop() };
+    setRecording(true);
+    engine.seek(at);
+    engine.play();
+  }, [engine, importFiles, say]);
+
+  /* ---------- Playback settings ---------- */
+
+  const setSettings = useCallback((patch: Partial<Settings>) => {
+    setSettingsState((s) => {
+      const next = { ...s, ...patch };
+      localStorage.setItem(SETTINGS, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+  useEffect(() => engine.setVolume(settings.volume), [engine, settings.volume]);
+  const { loop } = settings;
+  const setLoop = useCallback((on: boolean) => setSettings({ loop: on }), [setSettings]);
+  useEffect(() => { engine.loop = loop; }, [engine, loop]);
+
+  /** Frees the space of files that no project uses any more. */
+  const cleanStorage = useCallback(async () => {
+    try {
+      await save(); // so that files of the open project count as used
+      await db.cleanFiles();
+      say('Unused files were removed', true);
+    } catch (e) {
+      say(`Not cleaned: ${message(e)}`);
+    }
+  }, [save, say]);
+
+  useEffect(() => engine.setBare(picking === 'chroma' ? selected : null, true), [engine, picking, selected]);
+
+  /**
+   * Green screen: the chosen color becomes see-through.
+   * White balance: the chosen place becomes neutral grey, by adding the opposite of its color.
+   */
+  const pickColor = useCallback((x: number, y: number) => {
+    setPicking(false);
+    const color = engine.colorAt(x, y);
+    if (!color || !item) return;
+    const [r, g, b] = color;
+    if (picking === 'chroma') {
+      const hex = `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`.toUpperCase();
+      return edit({ chroma: { ...(item.chroma ?? CHROMA), color: hex } });
+    }
+    const { temperature, tint } = item.adjust;
+    edit({ adjust: {
+      ...item.adjust,
+      temperature: Math.round(P.clamp(temperature + ((b - r) / 255) * 150, -100, 100)),
+      tint: Math.round(P.clamp(tint + ((g - (r + b) / 2) / 255) * 150, -100, 100)),
+    } });
+  }, [edit, engine, item, picking]);
+
+  // An item that an undo took away cannot stay selected.
+  useEffect(() => {
+    const there = selection.filter((id) => P.itemById(project, id));
+    if (there.length !== selection.length) select(there);
+  }, [selection, project]);
+
+  const library = media.current.filter((m) => !m.removed);
+  return {
+    engine, project, media: media.current, library, loaded, total: P.totalLength(project),
+    selected, setSelected, selection, select, toggleSelected, item, change, edit, editAll,
+    view, setView, exporting, setExporting, adjusting, setAdjusting, saveAs, cleanStorage, working, freeze, reverse, replace, snapshot, captionText, saveCaptions, toggleKey,
+    settle, undo, redo,
+    canUndo: history.current.past.length > 0, canRedo: history.current.future.length > 0,
+    toast, setToast, say, saved, save, busy,
+    settings, setSettings, zoom, setZoom, tool, setTool, loop, setLoop, picking, setPicking, pickColor,
+    projects, openProject, newProject, duplicateProject, deleteProject,
+    importFiles, addMedia, removeMedia, addShape, addSound, addText, addEffect, addTransition, applyTemplate,
+    split, splitOne, link, linked, remove, duplicate, copy, paste, detach, setSpeed, marker, record, recording,
+  };
+}
+
+export type Editor = ReturnType<typeof useEditor>;
+
+function topTrack(p: Project) {
+  return p.tracks.find((t) => t.kind === 'video' && !t.locked)?.id;
+}
+
+/* ---------- Clock: only what shows the time is drawn again at every frame ---------- */
+
+const listeners = new WeakMap<Engine, Set<() => void>>();
+function listen(engine: Engine, fn: () => void) {
+  let set = listeners.get(engine);
+  if (!set) {
+    const all = new Set<() => void>();
+    listeners.set(engine, (set = all));
+    engine.onChange = () => all.forEach((f) => f());
+  }
+  set.add(fn);
+  return () => { set.delete(fn); };
+}
+export const useTime = (engine: Engine) => useSyncExternalStore((fn) => listen(engine, fn), () => engine.time);
+/** Like useTime, but it only follows the clock while `on`. */
+export const useTimeIf = (engine: Engine, on: boolean) => useSyncExternalStore((fn) => listen(engine, fn), () => (on ? engine.time : 0));
+export const usePlaying = (engine: Engine) => useSyncExternalStore((fn) => listen(engine, fn), () => engine.playing);
+export const onTime = listen;
+
+export const tc = (s: number, frames = true) => {
+  const whole = Math.floor(s + 1e-6);
+  const p = (n: number) => String(n).padStart(2, '0');
+  const short = `${p(Math.floor(whole / 60) % 60)}:${p(whole % 60)}`;
+  return frames ? `${p(Math.floor(whole / 3600))}:${short}:${p(Math.min(29, Math.floor((s - whole) * 30 + 1e-4)))}` : short;
+};

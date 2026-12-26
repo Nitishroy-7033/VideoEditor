@@ -1,0 +1,16 @@
+/** A file that is being written. Nothing is left behind when it is cancelled. */
+export interface SaveFile {
+  write(data: Uint8Array, position: number): Promise<void>;
+  /** Gives the place of the finished file, in words for the user. */
+  done(): Promise<string>;
+  cancel(): Promise<void>;
+  /** Opens the folder with the file, where the system can do that. */
+  reveal?(): void;
+}
+
+/** The one contract every platform implements. UI code only talks to this. */
+export interface PlatformAdapter {
+  name: 'desktop' | 'android' | 'web';
+  /** Asks where to save. Null when the user cancels. */
+  save(name: string, type: string): Promise<SaveFile | null>;
+}
