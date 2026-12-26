@@ -9,7 +9,7 @@ import { addWindow, removeWindow } from './windows';
 import { Button, IconButton, MenuItem, Pop } from './ui';
 import type { View } from './useEditor';
 
-export const MAIN_PANELS = [['library', 'Library'], ['preview', 'Preview'], ['inspector', 'Properties'], ['timeline', 'Timeline'], ['mixer', 'Mixer'], ['wheels', 'Color wheels'], ['scopes', 'Scopes'], ['export', 'Export']] as const;
+export const MAIN_PANELS = [['library', 'Library'], ['preview', 'Preview'], ['inspector', 'Properties'], ['timeline', 'Timeline'], ['mixer', 'Mixer'], ['wheels', 'Color wheels'], ['scopes', 'Scopes'], ['export', 'Export'], ['queue', 'Queue']] as const;
 export type MainPanel = (typeof MAIN_PANELS)[number][0];
 /** A page of the library that is opened as its own panel gets this in front of its name. */
 export const PAGE = 'page:';
@@ -18,7 +18,7 @@ export const PAGES = ['Media', 'Text', 'Effects', 'Transitions', 'Projects', 'Te
 /** Every screen keeps its own layout. The first one has the name from before there were several. */
 const keyFor = (view: View) => (view === 'edit' ? 'video-editor:layout' : `video-editor:layout:${view}:${VERSION}`);
 /** Goes up when a screen gets a new panel, else a stored layout would hide it. */
-const VERSION = 2;
+const VERSION = 3;
 const OWN = 'video-editor:layouts';
 const PREFS = 'video-editor:layout-prefs';
 type Direction = 'left' | 'right' | 'above' | 'below' | 'within';
@@ -95,7 +95,9 @@ const OTHERS: Record<Exclude<View, 'edit'>, (api: DockviewApi) => void> = {
   export: (api) => {
     add(api, 'preview');
     add(api, 'export', { direction: 'right' }, { initialWidth: 360 });
+    add(api, 'queue', { direction: 'left' }, { initialWidth: 290 });
     add(api, 'timeline', { referencePanel: 'preview', direction: 'below' }, { initialHeight: api.height * 0.28 });
+    sides(api, { queue: 290, export: 360 });
   },
 };
 const presetsOf = (view: View) => (view === 'edit' ? PRESETS : [{ name: 'Standard', build: OTHERS[view] }]);
@@ -110,6 +112,7 @@ const HOME: Record<Exclude<MainPanel, 'timeline'>, [string, Direction][]> = {
   wheels: [['preview', 'below'], ['timeline', 'above']],
   scopes: [['inspector', 'above'], ['preview', 'right']],
   export: [['preview', 'right'], ['timeline', 'above']],
+  queue: [['preview', 'left'], ['export', 'below'], ['timeline', 'above']],
 };
 function homeOf(api: DockviewApi, id: string): Place | undefined {
   if (id === 'timeline') return { direction: 'below' };

@@ -1,10 +1,10 @@
 // The icons of the app: Lucide (ISC license). Only the ones in this list end up in the build.
 // Their movement is in design/motion.css, which finds them by the class `ico--<name>`.
 import {
-  AudioLines, Blend, Bookmark, Camera, Captions, ChevronDown, ChevronLeft, ChevronsLeft, ChevronUp, CircleQuestionMark, Clapperboard, Cloud, Contrast, Copy, Crop,
+  ArrowRightFromLine, ArrowRightToLine, AudioLines, Blend, Bookmark, Camera, Captions, ChevronDown, ChevronLeft, ChevronsLeft, ChevronUp, CircleQuestionMark, Clapperboard, Cloud, Contrast, Copy, Crop,
   Diamond, Ellipsis, ExternalLink, Eye, EyeOff, Film, FlipHorizontal2, FlipVertical2, FolderOpen, Funnel, Gauge, House, Image, Keyboard, LayoutDashboard,
   LayoutTemplate, Link2, Link2Off, Lock, LockOpen, Magnet, Maximize2, Mic, Minimize2, Minus, MousePointer2, MoveHorizontal, Music, Palette, PanelBottom, PanelRight,
-  Pause, Pencil, PictureInPicture2, Pipette, Play, Plus, RectangleHorizontal, Redo2, Replace, Rewind, RotateCw, Scissors, Search, Settings, Shapes, Share2, SkipBack,
+  Pause, Pencil, PictureInPicture2, Pipette, Play, Plus, RectangleHorizontal, Redo2, Replace, Rewind, RotateCw, Scissors, ScrollText, Search, Settings, Shapes, Share2, SkipBack,
   SkipForward, SlidersHorizontal, Snowflake, Sparkles, Square, SquareDashed, SquareSplitHorizontal, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart,
   Trash2, Type, Undo2, UnfoldVertical, Upload, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut, FileMusic, type LucideIcon,
 } from 'lucide-react';
@@ -20,7 +20,7 @@ const ICONS: Record<string, LucideIcon> = {
   ratio: RectangleHorizontal, stop: Square, square: Square, restore: Copy, copy: Copy, scissors: Scissors, magnet: Magnet, detach: FileMusic, flipX: FlipHorizontal2,
   flipY: FlipVertical2, dock: PanelBottom, float: PictureInPicture2, popout: ExternalLink, keyboard: Keyboard, layout: LayoutDashboard, shapes: Shapes, key: Diamond,
   freeze: Snowflake, reverse: Rewind, replace: Replace, camera: Camera, mask: SquareDashed, more: Ellipsis, link: Link2, unlink: Link2Off, height: UnfoldVertical,
-  fitWidth: MoveHorizontal, play: Play, pause: Pause,
+  fitWidth: MoveHorizontal, play: Play, pause: Pause, rangeIn: ArrowRightFromLine, rangeOut: ArrowRightToLine, log: ScrollText,
 };
 const FILLED = new Set(['play', 'pause', 'skipBack', 'skipFwd']);
 

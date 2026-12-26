@@ -11,7 +11,8 @@ import { Inspector, tabsFor } from './panels';
 import { Preview } from './Preview';
 import { SettingsPage } from './SettingsPage';
 import { MAX_ZOOM, MIN_ZOOM, Timeline } from './Timeline';
-import { ColorWheels, ExportPanel, Mixer, Scopes } from './screens';
+import { ExportChip, ExportPanel, QueuePanel } from './exportPanels';
+import { ColorWheels, Mixer, Scopes } from './screens';
 import { Button, IconButton, MenuItem, Pop, Range, Tabs } from './ui';
 import { tc, usePlaying, useTime, VIEWS, type Editor, type Tab, type View } from './useEditor';
 
@@ -163,11 +164,11 @@ export function toggleFullscreen(el: HTMLElement | null) {
   void (el.ownerDocument.fullscreenElement ? el.ownerDocument.exitFullscreen() : el.requestFullscreen());
 }
 
-type Tool = 'split' | 'copy' | 'delete' | 'marker' | 'key' | 'link' | 'mute' | 'detach' | 'clips' | 'record';
+type Tool = 'split' | 'copy' | 'delete' | 'marker' | 'key' | 'link' | 'mute' | 'detach' | 'clips' | 'record' | 'in' | 'out';
 /** The buttons over the timeline of each screen, in this order. Everything else is under "More tools". */
 const TOOLS: Record<View, readonly Tool[]> = {
   edit: ['split', 'copy', 'delete', 'marker', 'key', 'link', 'record'], audio: ['split', 'copy', 'delete', 'marker', 'mute', 'detach', 'record'],
-  color: ['clips', 'split', 'marker'], effects: ['key', 'clips', 'split', 'copy', 'delete'], export: ['marker', 'clips'],
+  color: ['clips', 'split', 'marker'], effects: ['key', 'clips', 'split', 'copy', 'delete'], export: ['in', 'out', 'marker', 'clips'],
 };
 
 function TimelineTool({ ed, tool }: { ed: Editor; tool: Tool }) {
@@ -192,6 +193,8 @@ function TimelineTool({ ed, tool }: { ed: Editor; tool: Tool }) {
         <IconButton icon="skipFwd" label="Clip after" variant="soft" size={13} disabled={!ed.total} onClick={() => beside(1)} />
       </>
     );
+    case 'in': return <IconButton icon="rangeIn" label="Export from here (I)" variant="soft" size={15} disabled={!ed.total} onClick={() => ed.markRange('from')} />;
+    case 'out': return <IconButton icon="rangeOut" label="Export up to here (O)" variant="soft" size={15} disabled={!ed.total} onClick={() => ed.markRange('to')} />;
     case 'record': return (
       <>
         <IconButton icon="mic" label={ed.recording ? 'Stop recording' : 'Record voice'} variant="soft" className={ed.recording ? 'is-recording' : ''} size={15} onClick={() => void ed.record()} />
@@ -238,8 +241,9 @@ const MixerPanel = () => <Mixer ed={useShared().ed} />;
 const WheelsPanel = () => <ColorWheels ed={useShared().ed} />;
 const ScopesPanel = () => <Scopes ed={useShared().ed} />;
 const ExportScreen = () => <ExportPanel ed={useShared().ed} />;
+const QueueScreen = () => <QueuePanel />;
 
-const PANELS = { library: LibraryPanel, preview: PreviewPanel, inspector: InspectorPanel, timeline: TimelinePanel, page: PagePanel, mixer: MixerPanel, wheels: WheelsPanel, scopes: ScopesPanel, export: ExportScreen };
+const PANELS = { library: LibraryPanel, preview: PreviewPanel, inspector: InspectorPanel, timeline: TimelinePanel, page: PagePanel, mixer: MixerPanel, wheels: WheelsPanel, scopes: ScopesPanel, export: ExportScreen, queue: QueueScreen };
 
 /** Changes the whole work area for one kind of work. */
 function ViewSwitch({ ed }: { ed: Editor }) {
@@ -282,6 +286,7 @@ function TopBar({ ed, dock, onOpen, go }: { ed: Editor; dock: Dock; onOpen(): vo
       <button type="button" className="topbar__btn topbar__btn--line" title="Shortcuts" onClick={() => go('Help')}><Icon name="keyboard" size={14} /> <span>Shortcut</span></button>
       <IconButton icon="settings" label="Settings" size={15} onClick={() => ed.setAdjusting(true)} />
       <IconButton icon="share" label="Share comes in a later version" size={15} disabled />
+      {ed.view !== 'export' && <ExportChip onOpen={() => ed.setView('export')} />}
       {ed.view !== 'export' && <button type="button" className="topbar__btn topbar__btn--main" disabled={!ed.total} title="Export (Ctrl + E)" onClick={() => ed.setExporting(true)}><Icon name="export" size={14} /> <span>Export</span></button>}
       <WindowButtons />
       </div>

@@ -7,6 +7,7 @@ import * as db from '../model/db';
 import { readMedia, type Media, type MediaMeta } from '../model/media';
 import * as P from '../model/project';
 import type { Item, Project } from '../model/project';
+import { clearRange, rangeOf, setRange, type What } from '../model/output';
 import { cleanSettings, DEFAULTS, type Settings } from '../model/settings';
 import { getPlatform } from '../platform';
 import type { Keyed } from './ui';
@@ -47,7 +48,8 @@ export function useEditor() {
   const selected = selection.at(-1) ?? null;
   const setSelected = useCallback((id: string | null) => select(id ? [id] : []), []);
   const toggleSelected = useCallback((id: string) => select((all) => (all.includes(id) ? all.filter((x) => x !== id) : [...all, id])), []);
-  const [exporting, setExporting] = useState<boolean | 'run'>(false); // 'run' starts at once
+  const [exporting, setExporting] = useState(false);
+  const [exportWhat, setWhat] = useState<What>('all');
   const [view, setViewState] = useState<View>(() => VIEWS.find(([v]) => v === localStorage.getItem(VIEW))?.[0] ?? 'edit');
   const setView = useCallback((v: View) => { localStorage.setItem(VIEW, v); setViewState(v); }, []);
   const [adjusting, setAdjusting] = useState(false); // the settings page is open
@@ -555,6 +557,23 @@ export function useEditor() {
 
   const marker = useCallback(() => change((p) => P.toggleMarker(p, engine.time)), [change, engine]);
 
+  /* ---------- What to export ---------- */
+
+  /** The in or the out point at the playhead. From now on only that part is exported. */
+  const markRange = useCallback((side: 'from' | 'to') => {
+    if (!P.totalLength(history.current.now)) return say('Add a clip first');
+    change((p) => setRange(p, side, engine.time, true));
+    setWhat('range');
+    const range = rangeOf(history.current.now);
+    if (range && view !== 'export') say(`Export from ${tc(range.from, false)} to ${tc(range.to, false)}. Change it on the Export screen.`, true);
+  }, [change, engine, say, view]);
+  /** "Range" without one starts with everything, so its ends can be dragged. */
+  const setExportWhat = useCallback((what: What) => {
+    if (what === 'range' && !rangeOf(history.current.now)) change((p) => setRange(p, 'from', 0));
+    setWhat(what);
+  }, [change]);
+  const dropRange = useCallback(() => { change(clearRange); setWhat('all'); }, [change]);
+
   /* ---------- Voice ---------- */
 
   const record = useCallback(async () => {
@@ -642,7 +661,7 @@ export function useEditor() {
   return {
     engine, project, media: media.current, library, loaded, total: P.totalLength(project),
     selected, setSelected, selection, select, toggleSelected, item, change, edit, editAll,
-    view, setView, exporting, setExporting, adjusting, setAdjusting, saveAs, cleanStorage, working, freeze, reverse, replace, snapshot, captionText, saveCaptions, toggleKey,
+    view, setView, exporting, setExporting, exportWhat, setExportWhat, markRange, dropRange, adjusting, setAdjusting, saveAs, cleanStorage, working, freeze, reverse, replace, snapshot, captionText, saveCaptions, toggleKey,
     settle, undo, redo,
     canUndo: history.current.past.length > 0, canRedo: history.current.future.length > 0,
     toast, setToast, say, saved, save, busy,

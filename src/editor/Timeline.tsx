@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Icon } from '../components/Icon';
 import { PEAKS_PER_SECOND, type Media } from '../model/media';
 import { addTrack, clamp, closeGapAt, closeGaps, copyTrack, endOf, HIGHEST, isLocked, isOnly, type Item, itemById, kindFor, lengthOf, LOWEST, moveItems, moveTrack, onlyTrack, placeItem, removeTrack, sourceAt, type Track, type TrackKind, trimLinked, updateTrack, withLinks } from '../model/project';
+import { rangeOf, setRange } from '../model/output';
 import { token } from './look';
 import { onTime, type Editor } from './useEditor';
 import { Menu, MenuItem, Pop } from './ui';
@@ -21,6 +22,7 @@ type Drag =
   | { mode: 'box'; x: number; y: number; add: string[] }
   | { mode: 'height'; id: string; from: number; y: number }
   | { mode: 'l' | 'r'; id: string }
+  | { mode: 'range'; side: 'from' | 'to' } // an end of the part to export
   | { mode: 'move'; id: string; grab: number; x: number; y: number };
 interface Point { clientX: number; clientY: number }
 interface Ghost { id: string; at: number; track: string }
@@ -193,6 +195,7 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
       const at = snap(Math.max(0, time - d.grab), d.id, lengthOf(item));
       return setGhost({ id: d.id, at, track: several(d.id) ? item.track : trackAt(e.clientY, kindFor(item.type)) ?? ghost?.track ?? item.track });
     }
+    if (d.mode === 'range') { const at = snap(time, 'range'); return ed.change((p) => setRange(p, d.side, at), 'range'); }
     const to = snap(time, d.id);
     ed.change((p) => trimLinked(p, d.id, d.mode as 'l' | 'r', to), `${d.id}:trim`);
   }
@@ -302,6 +305,7 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
   }
 
   const partners = withLinks(project, ed.selection);
+  const range = ed.view === 'export' && variant === 'desktop' ? rangeOf(project) : null;
   const step = STEPS.find((s) => s * zoom >= 70) ?? 3600;
   const first = Math.floor(view.left / zoom / step);
   const marks = Array.from({ length: Math.ceil((view.width + 200) / zoom / step) + 1 }, (_, i) => (first + i) * step).filter((m) => m <= span);
@@ -334,6 +338,13 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
         <div className="tl__top">
           <div className="tl__ruler" style={{ width }} onPointerDown={(e) => { grab(e, { mode: 'seek' }); engine.seek(Math.min(timeAt(e.clientX), ed.total)); }}>
             {marks.map((m) => <span key={m} className="tl__mark" style={{ left: m * zoom }}>{label(m, step)}</span>)}
+            {range && (
+              <span className="tl__range" style={{ left: range.from * zoom, width: (range.to - range.from) * zoom }}>
+                {(['from', 'to'] as const).map((side) => (
+                  <i key={side} className={`tl__rangeend is-${side}`} title={`${side === 'from' ? 'Start' : 'End'} of the export: ${label(range[side], 0.1)}`} onPointerDown={(e) => { if (!e.button) grab(e, { mode: 'range', side }); }} />
+                ))}
+              </span>
+            )}
             {project.markers.map((m) => (
               <button key={m} type="button" className="tl__marker" style={{ left: m * zoom }} title={`Marker at ${label(m, 0.1)}`}
                 aria-label={`Go to marker at ${label(m, 0.1)}`} onPointerDown={(e) => { e.stopPropagation(); engine.seek(m); }} onClick={() => engine.seek(m)} />

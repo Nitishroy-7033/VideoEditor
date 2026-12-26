@@ -13,4 +13,6 @@ export interface PlatformAdapter {
   name: 'desktop' | 'android' | 'web';
   /** Asks where to save. Null when the user cancels. */
   save(name: string, type: string): Promise<SaveFile | null>;
+  /** Asks only once, for a folder. Without it, `save` is asked for every file. */
+  saveMany?(names: string[], type: string): Promise<SaveFile[] | null>;
 }

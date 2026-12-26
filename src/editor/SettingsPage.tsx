@@ -6,7 +6,7 @@ import {
   ACTIONS, CHOICES, cleanSettings, comboOf, DEFAULTS, keyOf, RANGES, setActionKey, type Settings,
 } from '../model/settings';
 import type { Dock } from './Dock';
-import { QUALITIES, QUALITY_NAME, RATES, SIZES, SIZE_NAME } from './ExportDialog';
+import { QUALITIES, QUALITY_NAME, RATES, SIZES, SIZE_NAME } from './exportPanels';
 import { Button, ColorField, IconButton, Range, Search, Segmented, Select, Switch } from './ui';
 import type { Editor } from './useEditor';
 

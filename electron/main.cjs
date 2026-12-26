@@ -56,19 +56,55 @@ ipcMain.on('window-do', (_e, what) => {
 const saves = new Map();
 let nextSave = 1;
 
-ipcMain.handle('save-open', async (_e, name) => {
-  const clean = String(name).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 150);
-  const ext = path.extname(clean).slice(1);
-  const res = await dialog.showSaveDialog(win, {
-    defaultPath: path.join(app.getPath(ext === 'mp4' ? 'videos' : 'pictures'), clean),
-    filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
-  });
-  if (res.canceled || !res.filePath) return null;
+/** A name that Windows takes. A long one gets shorter, but keeps its ending. */
+const cleanName = (name) => {
+  const { name: base, ext } = path.parse(String(name).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_'));
+  return base.slice(0, 140).trim() + ext;
+};
+const VIDEOS = new Set(['.mp4', '.mov', '.mkv', '.webm']);
+const folderFor = (name) => app.getPath(VIDEOS.has(path.extname(name)) ? 'videos' : 'pictures');
+/** Is another export, that may still wait, writing to this place? */
+const isTaken = (file) => [...saves.values()].some((s) => s.handle && s.path.toLowerCase() === file.toLowerCase());
+
+/** The same place, or with a number when it is not free. */
+function freePath(file, busy) {
+  const { dir, name, ext } = path.parse(file);
+  let free = file;
+  for (let n = 2; busy(free); n++) free = path.join(dir, `${name} (${n})${ext}`);
+  return free;
+}
+
+async function openSave(file) {
   const id = nextSave++;
   // Written under another name first, so a cancelled export does not destroy an older file.
-  const part = `${res.filePath}.part`;
-  saves.set(id, { path: res.filePath, part, handle: await fs.promises.open(part, 'w') });
+  const part = `${file}.part`;
+  saves.set(id, { path: file, part, handle: await fs.promises.open(part, 'w') });
   return id;
+}
+
+ipcMain.handle('save-open', async (_e, name) => {
+  const clean = cleanName(name);
+  const ext = path.extname(clean).slice(1);
+  const res = await dialog.showSaveDialog(win, {
+    defaultPath: path.join(folderFor(clean), clean),
+    filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
+  });
+  return res.canceled || !res.filePath ? null : openSave(freePath(res.filePath, isTaken));
+});
+
+/** Several files at once: the user chooses the folder. A file that is there already is not replaced. */
+ipcMain.handle('save-folder', async (_e, names) => {
+  const list = names.map(cleanName);
+  const res = await dialog.showOpenDialog(win, { title: 'Folder for the files', defaultPath: folderFor(list[0]), properties: ['openDirectory', 'createDirectory'] });
+  if (res.canceled || !res.filePaths[0]) return null;
+  const ids = [];
+  try {
+    for (const name of list) ids.push(await openSave(freePath(path.join(res.filePaths[0], name), (f) => fs.existsSync(f) || isTaken(f))));
+  } catch (e) {
+    for (const id of ids) await endSave(id, false);
+    throw e;
+  }
+  return ids;
 });
 
 ipcMain.handle('save-write', async (_e, id, data, position) => {
@@ -76,15 +112,16 @@ ipcMain.handle('save-write', async (_e, id, data, position) => {
   for (let done = 0; done < data.length;) done += (await handle.write(data, done, data.length - done, position + done)).bytesWritten;
 });
 
-ipcMain.handle('save-end', async (_e, id, keep) => {
+ipcMain.handle('save-end', (_e, id, keep) => endSave(id, keep));
+async function endSave(id, keep) {
   const save = saves.get(id);
-  if (!save?.handle) return '';
-  await save.handle.close();
+  if (!save || save.ready) return '';
+  await save.handle?.close();
   save.handle = null;
-  if (keep) await fs.promises.rename(save.part, save.path);
+  if (keep) { await fs.promises.rename(save.part, save.path); save.ready = true; }
   else { saves.delete(id); await fs.promises.rm(save.part, { force: true }); }
   return save.path;
-});
+}
 
 ipcMain.on('save-reveal', (_e, id) => { if (saves.has(id)) shell.showItemInFolder(saves.get(id).path); });
 

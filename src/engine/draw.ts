@@ -597,15 +597,18 @@ export function itemsAt(p: Project, time: number): Drawn[] {
   return out;
 }
 
-export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: string) => MediaMeta | undefined, sourceOf: (item: Item) => Source) {
+/** `clear`: without a background, for an export with see-through parts. */
+export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: string) => MediaMeta | undefined, sourceOf: (item: Item) => Source, clear = false) {
   const W = ctx.canvas.width;
   const H = ctx.canvas.height;
   ctx.reset();
-  ctx.fillStyle = p.background.color;
-  ctx.fillRect(0, 0, W, H);
+  if (!clear) {
+    ctx.fillStyle = p.background.color;
+    ctx.fillRect(0, 0, W, H);
+  }
   const list = itemsAt(p, time);
 
-  if (p.background.kind === 'blur') {
+  if (p.background.kind === 'blur' && !clear) {
     const lowest = list.find((d) => (d.item.type === 'video' || d.item.type === 'image') && d.time === time);
     const source = lowest && sourceOf(lowest.item);
     if (lowest && source) {

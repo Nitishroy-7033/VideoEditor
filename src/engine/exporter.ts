@@ -1,75 +1,176 @@
-// Makes one MP4 file of a project. It draws with the same code as the preview, but frame by frame and not in real time.
-import { AudioBufferSource, CanvasSource, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, Mp4OutputFormat, Output, StreamTarget } from 'mediabunny';
+// Makes one video file of a project, or of a part of it. It draws with the same code as the preview, but frame by frame and not in real time.
+import {
+  AudioBufferSource, CanvasSource, canEncodeAudio, canEncodeVideo, getEncodableAudioCodecs, MkvOutputFormat, MovOutputFormat, Mp4OutputFormat, Output as MediaOutput, Quality, StreamTarget, WebMOutputFormat, type VideoEncodingConfig,
+} from 'mediabunny';
+import { Limiter, LoudnessMeter } from '../model/loudness';
 import type { Media } from '../model/media';
-import { endOf, lengthOf, sceneSize, sourceAt, totalLength, trackLevel, type Item, type Project } from '../model/project';
+import { bitsText, CODEC_NAME, fitted, KINDS, SOUND_NAME, soundBits, videoBits, type Codec, type Encoder, type Kind, type Output, type Part, type SoundCodec } from '../model/output';
+import { endOf, lengthOf, sceneSize, sourceAt, trackLevel, type Item, type Project } from '../model/project';
 import type { SaveFile } from '../platform';
 import { drawScene, itemsAt, type Source } from './draw';
 import { openPicture, openSound, type PictureReader, type SoundReader } from './files';
 import { Chain, loadDenoise, loudness, panner } from './sound';
 import { stretch } from './stretch';
 
-export interface ExportOptions { short: number; fps: number; quality: 'small' | 'good' | 'best' }
 const RATE = 48000;
 const PIECE = 10; // seconds of sound made at once
 const RUN_UP = 1.5; // seconds made before a piece and thrown away, so filters and noise reduction are settled
-const SOUND_BITS = 192000;
 const HELD = 6; // seconds a clip stays open after its end, because a transition may still show it
+const MEASURING = 0.1; // the part of the progress for measuring how loud it is
+const MOST_GAIN = 30; // decibel
 
-/** Bits for one second of picture. */
-export function videoBits(p: Project, o: ExportOptions): number {
-  const [w, h] = sceneSize(p.ratio, o.short);
-  return Math.round(w * h * 30 * (o.fps / 30) ** 0.7 * { small: 0.05, good: 0.1, best: 0.2 }[o.quality]);
+/* ---------- What this device can write ---------- */
+
+const HARDWARE: Record<Encoder, VideoEncodingConfig['hardwareAcceleration']> = { auto: 'no-preference', graphics: 'prefer-hardware', processor: 'prefer-software' };
+const formatOf = (kind: Kind) =>
+  (kind === 'mp4' ? new Mp4OutputFormat({ fastStart: false }) : kind === 'mov' ? new MovOutputFormat({ fastStart: false }) : kind === 'mkv' ? new MkvOutputFormat() : new WebMOutputFormat());
+
+/** The settings of the video encoder that come closest to what was chosen. Null when nothing works for this size. */
+async function pickVideo(o: Output, ratio: string): Promise<VideoEncodingConfig | null> {
+  const [width, height] = sceneSize(ratio, o.short);
+  // See-through parts need this one codec, so then there is no other to try.
+  for (const codec of new Set<Codec>([o.codec, ...(o.clear ? [] : KINDS[o.kind].codecs)])) {
+    const bitrate = videoBits(ratio, { ...o, codec });
+    for (const encoder of new Set<Encoder>([o.encoder, 'auto'])) {
+      for (const constant of new Set([o.constant, false])) {
+        const how = { quality: new Quality({ bitrate, bitrateMode: constant ? 'constant' : 'variable' }), hardwareAcceleration: HARDWARE[encoder] } as const;
+        // The see-through parts are written as a second picture, so the encoder itself need not know them.
+        if (await canEncodeVideo(codec, { width, height, frameRate: o.fps, ...how })) return { codec, ...how, alpha: o.clear ? 'keep' : 'discard', keyFrameInterval: o.keySeconds };
+      }
+    }
+  }
+  return null;
 }
-export const fileSize = (p: Project, o: ExportOptions) => ((videoBits(p, o) + SOUND_BITS) / 8) * totalLength(p);
 
-export async function exportVideo(p: Project, media: Media[], o: ExportOptions, file: SaveFile, signal: AbortSignal, onProgress: (done: number) => void) {
+export interface Able { codecs: Codec[]; sounds: SoundCodec[]; encoders: Encoder[] }
+/** The codecs that work here for this size, and which encoders can be chosen for the codec. */
+export async function whatWorks(ratio: string, o: Output): Promise<Able> {
+  const [width, height] = sceneSize(ratio, o.short);
+  const can = (codec: Codec, encoder: Encoder) => canEncodeVideo(codec, { width, height, frameRate: o.fps, quality: new Quality({ bitrate: videoBits(ratio, { ...o, codec }) }), hardwareAcceleration: HARDWARE[encoder] });
+  const those = async <T,>(list: readonly T[], ok: (x: T) => Promise<boolean>) => { const found = await Promise.all(list.map(ok)); return list.filter((_, i) => found[i]); };
+  const [codecs, sounds, encoders] = await Promise.all([
+    those(['avc', 'hevc', 'vp9', 'av1'] as const, (c) => can(c, 'auto')),
+    getEncodableAudioCodecs(['aac', 'opus', 'pcm-s16'], { numberOfChannels: 2, sampleRate: RATE, quality: new Quality({ bitrate: 128000 }) }),
+    those(['auto', 'graphics', 'processor'] as const, (e) => can(o.codec, e)),
+  ]);
+  return { codecs, sounds: sounds as SoundCodec[], encoders };
+}
+
+/* ---------- The export ---------- */
+
+export interface Run {
+  signal: AbortSignal;
+  /** From 0 to 1, and the pictures that are ready. */
+  onProgress(done: number, frames: number): void;
+  /** Stays open for as long as the export is paused. */
+  wait?(): Promise<void>;
+  /** What was really used, and what did not go as chosen. */
+  log?(text: string, warning?: boolean): void;
+}
+
+/** Lets the screen draw and answer. Unlike a timer it is not slowed down in a hidden window. */
+const channel = new MessageChannel();
+let rested: (() => void)[] = [];
+channel.port1.onmessage = () => { const all = rested; rested = []; for (const done of all) done(); };
+const rest = () => new Promise<void>((done) => { rested.push(done); channel.port2.postMessage(0); });
+
+export async function exportVideo(part: Part, media: Media[], wish: Output, file: SaveFile, run: Run) {
+  const o = fitted(wish);
+  const { project: p, from, to } = part;
+  const log = run.log ?? (() => {});
   const files = new Map(media.filter((m) => m.url).map((m) => [m.id, m]));
   const mediaOf = (id?: string) => (id ? files.get(id) : undefined);
-  const total = totalLength(p);
+  const lost = new Set(p.items.filter((i) => i.media && !files.has(i.media) && i.at < to && endOf(i) > from).map((i) => i.name));
+  if (lost.size) log(`Missing, so not in the video: ${[...lost].join(', ')}`, true);
+
+  const total = to - from;
   const [w, h] = sceneSize(p.ratio, o.short);
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
+  const kind = KINDS[o.kind];
 
-  const bitrate = videoBits(p, o);
-  const codec = await getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], { width: w, height: h, bitrate });
-  if (!codec) throw new Error('This device cannot make a video of this size. Try a smaller one');
+  const how = await pickVideo(o, p.ratio);
+  if (!how) throw new Error('This device cannot make a video of this size. Try a smaller one');
+  if (how.codec !== o.codec) log(`${CODEC_NAME[o.codec]} cannot be made here in this size, so ${CODEC_NAME[how.codec as Codec]} was used`, true);
+  else if (how.hardwareAcceleration !== HARDWARE[o.encoder]) log('The chosen encoder cannot make this video, so another one was used', true);
 
   const pictures = new Pictures(p, mediaOf);
   const mixer = new Mixer(p, mediaOf);
-  const output = new Output({
-    format: new Mp4OutputFormat({ fastStart: false }),
+  const output = new MediaOutput({
+    format: formatOf(o.kind),
     target: new StreamTarget(new WritableStream({ write: ({ data, position }) => file.write(data, position) }), { chunked: true }),
   });
+  const next = async () => { await run.wait?.(); run.signal.throwIfAborted(); };
   try {
-    const video = new CanvasSource(canvas, { codec, bitrate, keyFrameInterval: 2 });
+    log(`${kind.name}, ${w} x ${h}, ${o.fps} frames a second, ${bitsText(videoBits(p.ratio, { ...o, codec: how.codec as Codec }))} ${o.constant ? 'constant' : 'variable'}, key frame every ${o.keySeconds} s${o.clear ? ', no background' : ''}`);
+    const video = new CanvasSource(canvas, { ...how, onEncoderConfig: (c) => log(`Video codec: ${CODEC_NAME[how.codec as Codec]} (${c.codec}), made by ${c.hardwareAcceleration === 'prefer-hardware' ? 'the graphics card' : c.hardwareAcceleration === 'prefer-software' ? 'the processor' : 'what the computer prefers'}`) });
     output.addVideoTrack(video, { frameRate: o.fps });
     let sound: AudioBufferSource | null = null;
+    let level: Limiter | null = null;
+    let before = 0; // of the progress
     if (await mixer.open()) {
-      const own = await getFirstEncodableAudioCodec(['aac', 'opus', 'mp3'], { numberOfChannels: 2, sampleRate: RATE, bitrate: SOUND_BITS });
+      const channels = o.mono ? 1 : 2;
+      let own: SoundCodec | null = null;
+      let quality: Quality;
+      for (const codec of new Set([o.sound, ...kind.sounds])) {
+        quality = new Quality({ bitrate: soundBits(fitted({ ...o, sound: codec })) });
+        if (await canEncodeAudio(codec, { numberOfChannels: channels, sampleRate: codec === 'opus' ? RATE : o.rate, quality })) { own = codec; break; }
+      }
       if (!own) throw new Error('This device cannot write the sound');
-      sound = new AudioBufferSource({ codec: own, bitrate: SOUND_BITS });
+      const used = own;
+      if (own !== o.sound) log(`${SOUND_NAME[o.sound]} cannot be made here, so ${SOUND_NAME[own]} was used`, true);
+      const rate = own === 'opus' ? RATE : o.rate;
+      sound = new AudioBufferSource({
+        codec: own, ...(own !== 'pcm-s16' && { quality: quality! }), transform: { ...(o.mono && { numberOfChannels: 1 }), ...(rate !== RATE && { sampleRate: rate }) },
+        onEncoderConfig: (c) => log(`Sound codec: ${SOUND_NAME[used]} (${c.codec}), ${c.sampleRate} Hz, ${c.numberOfChannels === 1 ? 'mono' : 'stereo'}`),
+      });
       output.addAudioTrack(sound);
-    }
+      if (o.lufs) {
+        const meter = new LoudnessMeter(RATE, 2);
+        for (let at = from; at < to; at += PIECE) {
+          await next();
+          const piece = await mixer.piece(at, Math.min(to, at + PIECE));
+          meter.push([piece.getChannelData(0), piece.getChannelData(1)]);
+          run.onProgress(MEASURING * Math.min(1, (at + PIECE - from) / total), 0);
+        }
+        before = MEASURING;
+        const now = meter.lufs();
+        const by = Math.min(MOST_GAIN, o.lufs - now);
+        if (Number.isFinite(now)) { level = new Limiter(RATE, 10 ** (by / 20)); log(`Loudness: ${now.toFixed(1)} LUFS, changed by ${by.toFixed(1)} dB for ${o.lufs} LUFS`); }
+        else log('Loudness: there is nothing to hear, so nothing was changed', true);
+      }
+    } else log('No sound in this part');
     await output.start();
 
+    const hear = async (data: Float32Array[]) => {
+      if (!data[0].length) return;
+      const buffer = new AudioBuffer({ length: data[0].length, numberOfChannels: data.length, sampleRate: RATE });
+      data.forEach((d, c) => buffer.copyToChannel(d as Float32Array<ArrayBuffer>, c));
+      await sound!.add(buffer);
+    };
     const count = Math.max(1, Math.round(total * o.fps));
-    let heard = 0; // the sound is made up to here
+    let heard = from; // the sound is made up to here
+    let rests = performance.now();
     for (let i = 0; i < count; i++) {
-      signal.throwIfAborted();
-      const time = Math.min(i / o.fps + 1e-4, total - 1e-3);
-      if (sound && heard < total && time >= heard - 1) {
-        const to = Math.min(total, heard + PIECE);
-        await sound.add(await mixer.piece(heard, to));
-        heard = to;
+      await next();
+      const time = Math.min(from + i / o.fps + 1e-4, to - 1e-3);
+      if (sound && heard < to && time >= heard - 1) {
+        const until = Math.min(to, heard + PIECE);
+        const piece = await mixer.piece(heard, until);
+        if (level) await hear(level.push([piece.getChannelData(0), piece.getChannelData(1)])); else await sound.add(piece);
+        heard = until;
+        if (level && heard >= to) await hear(level.flush());
       }
       const shown = await pictures.at(time);
-      drawScene(ctx, p, time, mediaOf, (item) => shown.get(item.id) ?? null);
+      drawScene(ctx, p, time, mediaOf, (item) => shown.get(item.id) ?? null, o.clear);
       await video.add(i / o.fps, 1 / o.fps);
-      onProgress((i + 1) / count);
+      run.onProgress(before + ((1 - before) * (i + 1)) / count, i + 1);
+      // The editor is used at the same time, so it gets a turn many times a second.
+      if (performance.now() - rests > 12) { await rest(); rests = performance.now(); }
     }
-    signal.throwIfAborted();
+    run.signal.throwIfAborted();
     await output.finalize();
   } catch (e) {
     if (output.state !== 'finalized') await output.cancel().catch(() => {});

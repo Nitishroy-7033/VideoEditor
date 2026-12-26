@@ -6,6 +6,7 @@ import { PlayButton, ProjectName, toggleFullscreen, WindowButtons } from './Desk
 import {
   BrandPanel, CaptionPanel, EffectLibrary, MediaPanel, ProjectsPanel, ShapePanel, SoundLibrary, TemplatePanel, TextLibrary, TransitionLibrary,
 } from './library';
+import { ExportChip } from './exportPanels';
 import { Inspector, RatioPicker, ScenePanel, tabsFor } from './panels';
 import { Preview } from './Preview';
 import { SettingsPage } from './SettingsPage';
@@ -31,6 +32,7 @@ export function MobileEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
         <IconButton icon="back" label="All projects" variant="round" size={16} onClick={() => setSheet('Projects')} />
         <ProjectName ed={ed} />
         <span className="grow" />
+        <ExportChip onOpen={() => ed.setExporting(true)} />
         <button type="button" className="mb__export" disabled={!ed.total} title="Export" onClick={() => ed.setExporting(true)}>Export <Icon name="export" size={14} /></button>
         <WindowButtons />
       </header>
