@@ -56,7 +56,7 @@ test('phone: every screen and every tool opens and fits', async () => {
     await app.view(name);
     assert.equal(await app.ed((e) => e.selected), id, `${name} keeps the selection`);
     await app.shot(`phone-${name.toLowerCase()}-clip`);
-    const seen = ['Done', 'Split', 'Duplicate', 'Take sound', 'Delete', 'Settings'];
+    const seen = ['Done', 'Split', 'Duplicate', 'Take sound', 'Copy colors', 'Delete', 'Settings'];
     // First the tools of the clip, then those that are there without one.
     for (const own of [true, false]) {
       if (!own) await app.ed((e) => e.setSelected(null));

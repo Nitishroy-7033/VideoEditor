@@ -1,0 +1,198 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { isGraded, wheelColor } from '../src/engine/chroma.ts';
+import * as G from '../src/model/grade.ts';
+import { isReady, parseCube, READY_LOOKS, readyLook } from '../src/model/lut.ts';
+import * as P from '../src/model/project.ts';
+
+const video = (extra: Partial<P.Item> = {}): P.Item => P.newItem({ type: 'video', name: 'a', media: 'm', at: 1, end: 4, source: 4, ...extra });
+const near = (a: number, b: number, by: number, text = '') => assert.ok(Math.abs(a - b) <= by, `${text} ${a} is not near ${b}`);
+
+test('curve: goes through its points, never above or below them, and never turns back', () => {
+  const points: G.Point[] = [[0, 0], [0.2, 0.05], [0.25, 0.8], [0.7, 0.82], [1, 1]];
+  const read = G.curveReader(points);
+  for (const [x, y] of points) near(read(x), y, 1e-9);
+  let last = 0;
+  for (let i = 0; i <= 1000; i++) { const y = read(i / 1000); assert.ok(y >= last - 1e-9, `it goes down at ${i / 1000}`); last = y; }
+  const hill = G.curveReader([[0, 0.5], [0.5, 0.9], [1, 0.5]]);
+  for (let i = 0; i <= 100; i++) assert.ok(hill(i / 100) <= 0.9 + 1e-9);
+  assert.equal(G.curveReader([[0.2, 0.1], [0.8, 0.9]])(0), 0.1);
+  near(G.curveReader([[0, 0], [1, 1]])(0.37), 0.37, 1e-9);
+});
+
+test('curve by color: the end goes on into the beginning', () => {
+  const read = G.hueReader([[0.05, 0.9], [0.5, 0.5], [0.9, 0.6]]);
+  near(read(0), read(1), 1e-6);
+  near(read(0.9995), read(0.0005), 0.02);
+  assert.equal(G.hueReader([])(0.3), 0.5);
+  assert.ok(G.hueReader([[0.5, 0.7]])(0.1) > 0.69);
+});
+
+test('curve: points stay in order, the ends stay, and an unchanged curve is not kept', () => {
+  const p = G.startCurve('all');
+  const three = G.addPoint(p, 0.5, 0.7)!;
+  assert.equal(three.length, 3);
+  assert.equal(G.addPoint(three, 0.505, 0.1), null);
+  assert.ok(G.movePoint(three, 1, 5, 5)[1][0] < 1);
+  assert.equal(G.movePoint(three, 1, 0.4, 5)[1][1], 1);
+  assert.equal(G.removePoint('all', three, 0).length, 3);
+  assert.equal(G.removePoint('all', three, 1).length, 2);
+  assert.equal(G.removePoint('hueSat', G.startCurve('hueSat'), 0).length, 5);
+  assert.equal(G.withCurve(undefined, 'red', p), undefined);
+  assert.equal(G.withCurve({ curves: { red: three } }, 'red', undefined), undefined);
+  assert.deepEqual(G.withCurve({ curves: { red: three }, lut: { id: 'x', amount: 1 } }, 'red', undefined), { lut: { id: 'x', amount: 1 } });
+});
+
+test('tone: each slider moves its own part of the light, and nothing turns around', () => {
+  assert.equal(G.toneCurve({}), null);
+  assert.equal(G.bakeTables({}), null);
+  const at = (a: Partial<P.Adjust>, x: number) => G.curveReader(G.toneCurve(a)!)(x);
+  assert.ok(at({ shadows: 60 }, 0.25) > 0.3 && Math.abs(at({ shadows: 60 }, 0.8) - 0.8) < 0.02);
+  assert.ok(at({ highlights: -60 }, 0.75) < 0.7 && Math.abs(at({ highlights: -60 }, 0.2) - 0.2) < 0.02);
+  assert.ok(at({ whites: 80 }, 0.95) > 0.99);
+  assert.ok(at({ whites: -80 }, 1) < 0.9);
+  assert.equal(at({ blacks: -80 }, 0.05), 0);
+  assert.ok(at({ blacks: 80 }, 0) > 0.1);
+  for (const highlights of [-100, 100]) for (const shadows of [-100, 100]) for (const whites of [-100, 0, 100]) for (const blacks of [-100, 0, 100]) {
+    const table = G.bakeTables({ highlights, shadows, whites, blacks })!;
+    for (let i = 1; i < G.TABLE; i++) assert.ok(table[i * 4] >= table[i * 4 - 4], `${[highlights, shadows, whites, blacks]} turns around at ${i}`);
+  }
+});
+
+test('tables: no change means exactly the same value', () => {
+  const t = G.bakeTables({ shadows: 1 }, { hueSat: [[0, 0.5], [0.5, 0.75]] })!;
+  for (let i = 0; i < G.TABLE; i++) {
+    assert.equal(t[(G.TABLE + i) * 4], i, 'a curve that is not there changes nothing');
+    assert.equal(t[(2 * G.TABLE + i) * 4], G.LEVEL_BYTE, 'the hue stays');
+  }
+  assert.equal(G.falseTable()[(G.TABLE + 255) * 4], 235);
+});
+
+test('one color only: like the clicked one', () => {
+  const [h, s, l] = G.toHsl(255, 128, 0);
+  near(h, 30, 0.3); near(s, 100, 0.01); near(l, 50, 0.01);
+  const only = G.onlyLike(200, 40, 40);
+  assert.equal(only.hue, 0);
+  assert.ok(only.sat[0] < 67 && only.sat[1] > 67);
+  assert.equal(G.onlyLike(128, 128, 128).width, 180, 'grey has no color');
+  assert.equal(G.onlyLike(200, 40, 40, { ...only, toHue: 90 }).toHue, 90, 'the change stays');
+  const [skin] = G.toHsl(224, 172, 140);
+  assert.ok(Math.abs(skin - G.SKIN.hue) < G.SKIN.width);
+});
+
+test('grade: an old clip without the new values is plain, and can be reset and copied', () => {
+  const old = video();
+  assert.equal(old.adjust.highlights, undefined);
+  assert.equal(isGraded(old), false);
+  assert.equal(isGraded({ ...old, adjust: { ...old.adjust, vibrance: 20 } }), true);
+  assert.equal(isGraded({ ...old, wheels: { ...P.NO_WHEELS, all: { x: 0, y: 0, light: 0.1 } } }), true);
+  const colored = video({
+    adjust: { ...old.adjust, shadows: 40 }, grade: { lut: { id: 'look:teal', amount: 0.5 } }, filter: 'mono',
+    auto: { 'adjust.shadows': [{ at: 0, value: 0 }, { at: 2, value: 40 }], volume: [{ at: 0, value: 1 }] } as P.Item['auto'],
+  });
+  const g = G.gradeOf(colored, colored.at + 2);
+  assert.equal(g.adjust.shadows, 40);
+  const other = { ...old, ...G.gradeChange(old, g) };
+  assert.deepEqual([other.adjust.shadows, other.grade, other.filter], [40, { lut: { id: 'look:teal', amount: 0.5 } }, 'mono']);
+  const plain = G.ungraded(colored);
+  assert.equal(isGraded(plain), false);
+  assert.deepEqual(Object.keys(plain.auto ?? {}), ['volume'], 'other keyframes stay');
+});
+
+test('grade: values of the new sliders can have keyframes', () => {
+  const item = P.setStop(video(), 'adjust.shadows', 1, 0);
+  const moved = P.setStop(item, 'adjust.shadows', 3, 80);
+  near(P.posed(moved, moved.at + 1).adjust.shadows!, 40, 1);
+  const lut = P.setStop(P.setStop(video({ grade: { lut: { id: 'a', amount: 1 } } }), 'grade.lut.amount', 1, 0), 'grade.lut.amount', 3, 1);
+  near(P.posed(lut, lut.at + 1).grade!.lut!.amount, 0.5, 0.01);
+});
+
+test('grade: for several clips, not for locked layers and texts', () => {
+  let p = P.placeItem(P.newProject(), video());
+  p = P.placeItem(p, P.newItem({ type: 'image', name: 'b', media: 'n', at: 6 }));
+  const ids = p.items.map((i) => i.id);
+  const g: G.FullGrade = { ...G.NO_GRADE, adjust: { ...P.NO_ADJUST, vibrance: 30 } };
+  assert.deepEqual(G.gradeClips(p, ids, g).items.map((i) => i.adjust.vibrance), [30, 30]);
+  const locked = P.updateTrack(p, p.items[0].track, { locked: true });
+  assert.equal(G.gradeClips(locked, [ids[0]], g).items[0].adjust.vibrance, undefined);
+});
+
+/* ---------- LUT files ---------- */
+
+const cube = (n: number, make = (r: number, g: number, b: number) => [r, g, b]) => {
+  const out: string[] = [];
+  for (let b = 0; b < n; b++) for (let g = 0; g < n; g++) for (let r = 0; r < n; r++) out.push(make(r / (n - 1), g / (n - 1), b / (n - 1)).join(' '));
+  return out.join('\n');
+};
+
+test('.cube: 3D, 1D, names, comments, input range and line ends', () => {
+  const l = parseCube(`\uFEFF# made by hand\r\nTITLE "My look"\r\nLUT_3D_SIZE 2\r\nDOMAIN_MIN 0 0 0\r\nDOMAIN_MAX 2 2 2\r\n${cube(2, (r, g, b) => [1 - r, g, b]).replaceAll('\n', '\r\n')}\r\n`, 'x.cube');
+  assert.deepEqual([l.name, l.cube, l.size, l.high], ['My look', true, 2, [2, 2, 2]]);
+  assert.deepEqual([...l.data.slice(0, 8)], [255, 0, 0, 255, 0, 0, 0, 255], 'red changes fastest');
+  const one = parseCube('LUT_1D_SIZE 3\nLUT_1D_INPUT_RANGE 0 1\n0 0 0\n.25 .5 .75\n1 1 1', 'Film stock.cube');
+  assert.deepEqual([one.name, one.cube, one.data[5]], ['Film stock', false, 128]);
+  const long = parseCube(`LUT_1D_SIZE 4096\n${Array.from({ length: 4096 }, (_, i) => `${i / 4095} ${i / 4095} 1e-3`).join('\n')}`, 'long.cube');
+  assert.equal(long.size, 1024);
+  near(long.data[512 * 4], 128, 1);
+  assert.equal(parseCube(`LUT_3D_SIZE 65\n${cube(65)}`, 'big.cube').data.length, 65 ** 3 * 4);
+});
+
+test('.cube: a bad file says what is wrong', () => {
+  const bad = (text: string, says: RegExp) => assert.throws(() => parseCube(text, 'x.cube'), says);
+  bad('hello world', /not a \.cube file/);
+  bad('', /not a \.cube file/);
+  bad(`LUT_3D_SIZE 2\n0 0 0`, /1 colors, but 8 are needed/);
+  bad(`LUT_3D_SIZE 66\n0 0 0`, /2 to 65/);
+  bad(`LUT_3D_SIZE 2\n0 0`, /Line 2/);
+  bad(`LUT_1D_SIZE 2\n0 0 0\nnan 0 0`, /Line 3/);
+  bad(`LUT_1D_SIZE 2\nLUT_3D_SIZE 2\n`, /two tables/);
+  bad(`LUT_1D_SIZE 2\nDOMAIN_MIN 1 1 1\n0 0 0\n1 1 1`, /lowest input/);
+});
+
+test('ready looks: all can be made, stay in order from dark to light, and are different', () => {
+  assert.equal(READY_LOOKS.length, 8);
+  const seen = new Set<string>();
+  for (const { id } of READY_LOOKS) {
+    const l = readyLook(id, 17)!;
+    assert.ok(isReady(id));
+    const greys = Array.from({ length: 17 }, (_, i) => { const at = (i * 17 * 17 + i * 17 + i) * 4; return 0.2126 * l.data[at] + 0.7152 * l.data[at + 1] + 0.0722 * l.data[at + 2]; });
+    for (let i = 1; i < 17; i++) assert.ok(greys[i] >= greys[i - 1] - 0.5, `${id} is darker for a lighter grey`);
+    seen.add([...l.data.slice(4000, 4100)].join());
+  }
+  assert.equal(seen.size, 8);
+  assert.equal(readyLook('look:none'), undefined);
+});
+
+/* ---------- Automatic ---------- */
+
+const picture = (make: (i: number) => [number, number, number]) => { const d = new Uint8ClampedArray(400 * 4); for (let i = 0; i < 400; i++) d.set([...make(i), 255], i * 4); return d; };
+
+test('match: the lines give the middle and the spread of the other picture', () => {
+  const from = picture((i) => [40 + (i % 100), 60 + (i % 80), 90 + (i % 60)]);
+  const want = G.statsOf(picture((i) => [100 + (i % 100) * 0.8, 70 + (i % 80), 30 + (i % 60) * 1.4]));
+  let lines: G.Lines = [[1, 0], [1, 0], [1, 0]];
+  const used = () => {
+    const read = lines.map((l) => G.curveReader(G.linePoints(...l)));
+    return G.statsOf(from.map((v, i) => (i % 4 === 3 ? 255 : Math.round(read[i % 4](v / 255) * 255))));
+  };
+  for (let i = 0; i < 5; i++) lines = G.nearer(lines, used(), want);
+  const now = used();
+  for (let c = 0; c < 3; c++) { near(now.mean[c], want.mean[c], 0.01); near(now.spread[c], want.spread[c], 0.01); }
+});
+
+test('auto color: a dark orange picture becomes lighter and neutral', () => {
+  const base = picture((i) => { const v = 20 + (i % 100) * 0.6; return [v * 1.25, v, v * 0.7]; });
+  // As the app does it: the highlights wheel first, then the exposure. In log the sliders add and take away.
+  const look = ({ adjust: a, wheels: w }: G.Balance) => {
+    const gain = w && !w.log ? wheelColor(w.high).map((v) => 1 + 0.5 * v) : [1, 1, 1];
+    const add = [a.temperature * 0.4 + a.tint * 0.2, -a.tint * 0.4, -a.temperature * 0.4 + a.tint * 0.2];
+    return base.map((v, i) => (i % 4 === 3 ? 255 : Math.min(255, v * gain[i % 4]) * 2 ** ((a.exposure / 100) * 1.5) + add[i % 4]));
+  };
+  const out = G.autoColor({ adjust: { ...P.NO_ADJUST, contrast: 5 } }, look);
+  assert.ok(out.adjust.exposure > 30 && out.adjust.contrast === 5, `exposure ${out.adjust.exposure}`);
+  const { mean } = G.statsOf(look(out));
+  near(mean[0], mean[2], 0.01); near(mean[0], mean[1], 0.01);
+  const log = G.autoColor({ adjust: P.NO_ADJUST, wheels: { ...P.NO_WHEELS, log: true } }, look);
+  assert.deepEqual(log.wheels, { ...P.NO_WHEELS, log: true });
+  assert.ok(log.adjust.temperature < -10, `temperature ${log.adjust.temperature}`);
+});

@@ -11,7 +11,8 @@ import { Inspector, tabsFor } from './panels';
 import { Preview } from './Preview';
 import { SettingsPage } from './SettingsPage';
 import { MAX_ZOOM, MIN_ZOOM, Timeline } from './Timeline';
-import { ColorWheels, ExportPanel, Mixer, Scopes } from './screens';
+import { ColorWheels, CurvesPanel, LookTools } from './colorPanels';
+import { ExportPanel, Mixer, Scopes } from './screens';
 import { Meters } from './meters';
 import { Button, IconButton, MenuItem, Pop, Range, Tabs } from './ui';
 import { tc, usePlaying, useTime, VIEWS, type Editor, type Tab, type View } from './useEditor';
@@ -145,7 +146,7 @@ function PreviewPanel() {
     <div className="stagecard" ref={stage}>
       <Preview ed={ed} onOpen={onOpen} onEditText={() => show('text', 'text')} />
       <div className="transport">
-        <div className="transport__side"><Timecode ed={ed} /></div>
+        <div className="transport__side"><Timecode ed={ed} />{ed.view === 'color' && <LookTools ed={ed} />}</div>
         <IconButton icon="skipBack" label="Go to start" size={15} onClick={() => ed.engine.seek(0)} />
         <PlayButton ed={ed} variant="soft" />
         <IconButton icon="skipFwd" label="Go to end" size={15} onClick={() => ed.engine.seek(totalLength(ed.project))} />
@@ -169,11 +170,11 @@ export function toggleFullscreen(el: HTMLElement | null) {
   void (el.ownerDocument.fullscreenElement ? el.ownerDocument.exitFullscreen() : el.requestFullscreen());
 }
 
-type Tool = 'split' | 'copy' | 'delete' | 'marker' | 'key' | 'link' | 'mute' | 'detach' | 'clips' | 'record';
+type Tool = 'split' | 'copy' | 'delete' | 'marker' | 'key' | 'link' | 'mute' | 'detach' | 'clips' | 'record' | 'copyGrade' | 'pasteGrade';
 /** The buttons over the timeline of each screen, in this order. Everything else is under "More tools". */
 const TOOLS: Record<View, readonly Tool[]> = {
   edit: ['split', 'copy', 'delete', 'marker', 'key', 'link', 'record'], audio: ['split', 'copy', 'delete', 'marker', 'mute', 'detach', 'record'],
-  color: ['clips', 'split', 'marker'], effects: ['key', 'clips', 'split', 'copy', 'delete'], export: ['marker', 'clips'],
+  color: ['copyGrade', 'pasteGrade', 'clips', 'split', 'marker'], effects: ['key', 'clips', 'split', 'copy', 'delete'], export: ['marker', 'clips'],
 };
 
 function TimelineTool({ ed, tool }: { ed: Editor; tool: Tool }) {
@@ -198,6 +199,8 @@ function TimelineTool({ ed, tool }: { ed: Editor; tool: Tool }) {
         <IconButton icon="skipFwd" label="Clip after" variant="soft" size={13} disabled={!ed.total} onClick={() => beside(1)} />
       </>
     );
+    case 'copyGrade': return <IconButton icon="copyGrade" label="Copy the colors (Ctrl + Alt + C)" variant="soft" size={15} disabled={!item} onClick={ed.color.copyGrade} />;
+    case 'pasteGrade': return <IconButton icon="pasteGrade" label="Paste the colors (Ctrl + Alt + V)" variant="soft" size={15} disabled={!item || !ed.color.hasCopy} onClick={ed.color.pasteGrade} />;
     case 'record': return (
       <>
         <IconButton icon="mic" label={ed.recording ? 'Stop recording' : 'Record voice'} variant="soft" className={ed.recording ? 'is-recording' : ''} size={15} onClick={() => void ed.record()} />
@@ -245,10 +248,11 @@ function TimelinePanel() {
 const MixerPanel = () => <Mixer ed={useShared().ed} />;
 const MetersPanel = () => <Meters ed={useShared().ed} />;
 const WheelsPanel = () => <ColorWheels ed={useShared().ed} />;
+const Curves = () => <CurvesPanel ed={useShared().ed} />;
 const ScopesPanel = () => <Scopes ed={useShared().ed} />;
 const ExportScreen = () => <ExportPanel ed={useShared().ed} />;
 
-const PANELS = { library: LibraryPanel, preview: PreviewPanel, inspector: InspectorPanel, timeline: TimelinePanel, page: PagePanel, mixer: MixerPanel, meters: MetersPanel, wheels: WheelsPanel, scopes: ScopesPanel, export: ExportScreen };
+const PANELS = { library: LibraryPanel, preview: PreviewPanel, inspector: InspectorPanel, timeline: TimelinePanel, page: PagePanel, mixer: MixerPanel, meters: MetersPanel, wheels: WheelsPanel, curves: Curves, scopes: ScopesPanel, export: ExportScreen };
 
 /** Changes the whole work area for one kind of work. */
 function ViewSwitch({ ed }: { ed: Editor }) {

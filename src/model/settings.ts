@@ -112,6 +112,8 @@ export const ACTIONS = [
   { id: 'deleteGap', group: 'Edit', name: 'Delete and close the gap', key: 'Shift+Delete' },
   { id: 'copy', group: 'Edit', name: 'Copy', key: 'Ctrl+C' },
   { id: 'paste', group: 'Edit', name: 'Paste at the playhead', key: 'Ctrl+V' },
+  { id: 'copyGrade', group: 'Edit', name: 'Copy the colors of the clip', key: 'Ctrl+Alt+C' },
+  { id: 'pasteGrade', group: 'Edit', name: 'Paste the colors', key: 'Ctrl+Alt+V' },
   { id: 'duplicate', group: 'Edit', name: 'Duplicate', key: 'Ctrl+D' },
   { id: 'undo', group: 'Edit', name: 'Undo', key: 'Ctrl+Z' },
   { id: 'redo', group: 'Edit', name: 'Redo', key: 'Ctrl+Y' },

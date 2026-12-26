@@ -10,7 +10,8 @@ import { Inspector, RatioPicker, ScenePanel, tabsFor } from './panels';
 import { Preview } from './Preview';
 import { WholeSoundPanel } from './audioPanels';
 import { Meters } from './meters';
-import { ColorWheels, ExportPanel, Mixer, Scopes } from './screens';
+import { ColorWheels, CurvesPanel, LookTools } from './colorPanels';
+import { ExportPanel, Mixer, Scopes } from './screens';
 import { SettingsPage } from './SettingsPage';
 import { Timeline } from './Timeline';
 import { IconButton, Pop } from './ui';
@@ -21,13 +22,13 @@ type Entry = readonly [icon: string, name: string];
 const TOOLS: Record<View, readonly Entry[]> = {
   edit: [['film', 'Media'], ['text', 'Text'], ['captions', 'Captions'], ['shapes', 'Shapes'], ['templates', 'Templates'], ['ratio', 'Scene'], ['brand', 'Brand'], ['folder', 'Projects'], ['settings', 'Settings']],
   audio: [['music', 'Sounds'], ['sliders', 'Mixer'], ['sound', 'Meters'], ['volume', 'Loudness']],
-  color: [['wheels', 'Wheels'], ['sound', 'Scopes']],
+  color: [['wheels', 'Wheels'], ['curve', 'Curves'], ['sound', 'Scopes']],
   effects: [['sparkles', 'Effects'], ['film', 'Media'], ['shapes', 'Shapes']],
   export: [['export', 'Export']],
 };
 /** These stay useful with a selected clip, so they follow its own tools. */
 const ALSO: Partial<Record<View, readonly Entry[]>> = { audio: [['sliders', 'Mixer'], ['sound', 'Meters']], color: TOOLS.color, effects: [['sparkles', 'Effects']] };
-const WIDE = ['Mixer', 'Meters', 'Wheels', 'Scopes', 'Export'];
+const WIDE = ['Mixer', 'Meters', 'Wheels', 'Curves', 'Scopes', 'Export'];
 
 export function MobileEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
   const [sheet, setSheet] = useState<string | null>(null);
@@ -76,6 +77,8 @@ export function MobileEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
             {ALSO[view]?.map(([icon, name]) => <Tool key={name} icon={icon} name={name} onClick={() => setSheet(name)} />)}
             <Tool icon="split" name="Split" onClick={ed.split} />
             {view === 'edit' && item.type !== 'audio' && item.type !== 'effect' && <Tool icon="transitions" name="Transition" onClick={() => setSheet('Transition')} />}
+            {view === 'color' && <Tool icon="copyGrade" name="Copy colors" onClick={ed.color.copyGrade} />}
+            {view === 'color' && ed.color.hasCopy && <Tool icon="pasteGrade" name="Paste colors" onClick={ed.color.pasteGrade} />}
             {view !== 'color' && <Tool icon="copy" name="Duplicate" onClick={ed.duplicate} />}
             {(view === 'edit' || view === 'audio') && item.type === 'video' && <Tool icon="detach" name="Take sound" onClick={ed.detach} />}
             <Tool icon="trash" name="Delete" onClick={() => { ed.remove(); setSheet(null); }} />
@@ -103,7 +106,8 @@ export function MobileEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
             {sheet === 'Meters' && <Meters ed={ed} />}
             {sheet === 'Loudness' && <WholeSoundPanel ed={ed} />}
             {sheet === 'Wheels' && <ColorWheels ed={ed} />}
-            {sheet === 'Scopes' && <Scopes ed={ed} />}
+            {sheet === 'Curves' && <CurvesPanel ed={ed} />}
+            {sheet === 'Scopes' && <><LookTools ed={ed} /><Scopes ed={ed} /></>}
             {sheet === 'Export' && <ExportPanel ed={ed} />}
             {tab && <Inspector ed={ed} tab={tab as Tab} />}
             {sheet === 'Transition' && <TransitionLibrary ed={ed} />}

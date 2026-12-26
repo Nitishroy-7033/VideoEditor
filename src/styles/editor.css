@@ -364,7 +364,7 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .strip__btns button + button[aria-pressed='true'] { background: var(--warn); color: var(--ink); }
 
 .wheels { flex: 1; min-height: 0; display: flex; justify-content: space-evenly; gap: var(--space-12); padding: 0 var(--space-12) var(--space-8); overflow: auto; }
-.wheel { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: var(--space-6); min-width: 118px; max-width: 240px; min-height: 140px; }
+.wheel { user-select: none; flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: var(--space-6); min-width: 118px; max-width: 240px; min-height: 140px; }
 .wheel__head { display: flex; align-items: center; gap: var(--space-6); height: 20px; }
 .wheel__head b { font-weight: 500; }
 .wheel__head .ibtn { width: 20px; height: 20px; }
@@ -389,6 +389,31 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .soundmeters__same::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 2px; border-radius: var(--radius-xs); background: var(--line-strong); }
 .soundmeters__same i { position: absolute; top: -2px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--ok); }
 .soundmeters__same.is-bad i { background: var(--bad); }
+.screen__head .seg__opt { min-height: var(--control-s); padding: 0 var(--space-10); }
+/* Side by side. Where that is too narrow, the curve comes under the choices. */
+.curves { flex: 1; min-height: 0; display: flex; flex-wrap: wrap; gap: var(--space-12); padding: var(--space-8) var(--space-12) var(--space-12); overflow-y: auto; }
+.curves__side { flex: 1 1 250px; display: flex; flex-direction: column; gap: var(--space-6); min-width: 0; }
+.curves > .curve { flex: 999 1 300px; }
+.curves__side .seg { flex-shrink: 0; }
+.curves__side .caption:not(:first-child) { margin-top: var(--space-6); }
+
+.looktools { display: inline-flex; align-items: center; gap: var(--space-2); margin-left: var(--space-8); }
+.looktools > span { display: inline-flex; }
+.stills { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-8); width: 300px; max-height: 340px; overflow-y: auto; padding: var(--space-4) var(--space-6) var(--space-6); }
+.stills .thumb.is-active { box-shadow: 0 0 0 2px var(--accent); }
+.stills figcaption { padding-right: var(--space-48); line-height: var(--control-s); }
+.stills__tools { position: absolute; right: 0; bottom: 0; display: inline-flex; }
+.stills__tools .ibtn { width: var(--control-s); height: var(--control-s); }
+.stills__none { width: 220px; padding: 0 var(--space-8) var(--space-8); }
+.splitline { position: absolute; z-index: 3; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink-light); box-shadow: 0 0 0 1px var(--shade); cursor: ew-resize; touch-action: none; }
+.splitline::before { content: ''; position: absolute; inset: 0 -10px; }
+.splitline::after { content: ''; position: absolute; top: calc(50% - 14px); left: -4px; width: 10px; height: 28px; border-radius: var(--radius-s); background: var(--ink-light); box-shadow: var(--shadow-thumb); }
+.splitline span { position: absolute; bottom: 8px; right: 10px; padding: var(--space-2) var(--space-6); border-radius: var(--radius-s); background: var(--shade-strong); color: var(--ink-light); font-size: var(--type-caption); white-space: nowrap; pointer-events: none; }
+.splitline span + span { right: auto; left: 10px; }
+.scene__legend { position: absolute; z-index: 3; left: 8px; top: 8px; display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-10); max-width: calc(100% - 16px); padding: var(--space-4) var(--space-8); border-radius: var(--radius-s); background: var(--shade-strong); color: var(--ink-light); font-size: var(--type-caption); pointer-events: none; }
+.scene__legend span { display: inline-flex; align-items: center; gap: var(--space-4); }
+.scene__legend i { width: 9px; height: 9px; border-radius: var(--radius-xs); }
+
 .scopes { flex: 1; min-height: 0; padding: 0 var(--space-10) var(--space-10); }
 .scopes canvas { display: block; width: 100%; height: 100%; border-radius: var(--radius); background: var(--stage); }
 .exportpanel { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-12); padding: 0 var(--space-12) var(--space-16); overflow-y: auto; }

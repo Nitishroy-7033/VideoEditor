@@ -1,5 +1,6 @@
 /** The project and every change that can be made to it. Plain functions only: no screen code, no storage. */
 import type { SoundFx } from './audio.ts';
+import type { Grade } from './grade.ts';
 import { steadyStill, steadyTurned } from './steady.ts';
 
 export type TrackKind = 'video' | 'audio' | 'text' | 'effect';
@@ -27,12 +28,17 @@ export const HIGHEST = 200;
 export const NO_ADJUST = {
   temperature: 0, tint: 0, brightness: 0, contrast: 0, saturation: 0, exposure: 0, hue: 0, sharpness: 0, blur: 0,
 };
-export type Adjust = typeof NO_ADJUST;
+/** Parts of the picture by how bright they are, and the pale colors. From -100 to 100. Clips from before they were there have none. */
+export type ToneKey = 'highlights' | 'shadows' | 'whites' | 'blacks' | 'vibrance';
+export type Adjust = typeof NO_ADJUST & Partial<Record<ToneKey, number>>;
 
 /** One color wheel: where the dot is, and how much lighter. All from -1 to 1. */
 export interface Wheel { x: number; y: number; light: number }
-/** Color of the dark, middle and light parts of a picture. */
-export interface Wheels { low: Wheel; mid: Wheel; high: Wheel }
+/**
+ * Color of the dark, middle and light parts of a picture, and of everything.
+ * With `log` each of the three parts ends where the next one begins. Without it they reach far into each other.
+ */
+export interface Wheels { low: Wheel; mid: Wheel; high: Wheel; all?: Wheel; log?: boolean }
 export const NO_WHEEL: Wheel = { x: 0, y: 0, light: 0 };
 export const NO_WHEELS: Wheels = { low: NO_WHEEL, mid: NO_WHEEL, high: NO_WHEEL };
 
@@ -134,6 +140,8 @@ export interface Item {
   opacity: number; // 0 to 1
   adjust: Adjust;
   wheels?: Wheels;
+  /** Curves, the change of one color and the LUT. */
+  grade?: Grade;
   filter: string;
   filterAmount: number; // 0 to 1
   tIn: Transition | null;

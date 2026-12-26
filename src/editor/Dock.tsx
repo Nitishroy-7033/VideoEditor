@@ -9,7 +9,7 @@ import { addWindow, removeWindow } from './windows';
 import { Button, IconButton, MenuItem, Pop } from './ui';
 import type { View } from './useEditor';
 
-export const MAIN_PANELS = [['library', 'Library'], ['preview', 'Preview'], ['inspector', 'Properties'], ['timeline', 'Timeline'], ['mixer', 'Mixer'], ['meters', 'Meters'], ['wheels', 'Color wheels'], ['scopes', 'Scopes'], ['export', 'Export']] as const;
+export const MAIN_PANELS = [['library', 'Library'], ['preview', 'Preview'], ['inspector', 'Properties'], ['timeline', 'Timeline'], ['mixer', 'Mixer'], ['meters', 'Meters'], ['wheels', 'Color wheels'], ['curves', 'Curves'], ['scopes', 'Scopes'], ['export', 'Export']] as const;
 export type MainPanel = (typeof MAIN_PANELS)[number][0];
 /** A page of the library that is opened as its own panel gets this in front of its name. */
 export const PAGE = 'page:';
@@ -18,7 +18,7 @@ export const PAGES = ['Media', 'Text', 'Effects', 'Transitions', 'Projects', 'Te
 /** Every screen keeps its own layout. The first one has the name from before there were several. */
 const keyFor = (view: View) => (view === 'edit' ? 'video-editor:layout' : `video-editor:layout:${view}:${VERSION}`);
 /** Goes up when a screen gets a new panel, else a stored layout would hide it. */
-const VERSION = 3;
+const VERSION = 4;
 const OWN = 'video-editor:layouts';
 const PREFS = 'video-editor:layout-prefs';
 type Direction = 'left' | 'right' | 'above' | 'below' | 'within';
@@ -85,7 +85,9 @@ const OTHERS: Record<Exclude<View, 'edit'>, (api: DockviewApi) => void> = {
     add(api, 'inspector', { direction: 'right' }, { initialWidth: 320 });
     add(api, 'scopes', { referencePanel: 'inspector', direction: 'above' }, { initialHeight: api.height * 0.32 });
     add(api, 'timeline', { referencePanel: 'preview', direction: 'below' }, { initialHeight: Math.max(195, api.height * 0.25) });
-    add(api, 'wheels', { referencePanel: 'preview', direction: 'below' }, { initialHeight: Math.max(230, api.height * 0.32) });
+    add(api, 'wheels', { referencePanel: 'preview', direction: 'below' }, { initialHeight: Math.max(260, api.height * 0.35) });
+    add(api, 'curves', { referencePanel: 'wheels', direction: 'within' });
+    api.getPanel('wheels')?.api.setActive();
   },
   effects: (api) => {
     add(api, 'preview');
@@ -110,7 +112,8 @@ const HOME: Record<Exclude<MainPanel, 'timeline'>, [string, Direction][]> = {
   inspector: [['preview', 'right'], ['library', 'right'], ['timeline', 'above']],
   mixer: [['meters', 'within'], ['timeline', 'below'], ['preview', 'below']],
   meters: [['mixer', 'within'], ['timeline', 'below'], ['preview', 'below']],
-  wheels: [['preview', 'below'], ['timeline', 'above']],
+  wheels: [['curves', 'within'], ['preview', 'below'], ['timeline', 'above']],
+  curves: [['wheels', 'within'], ['preview', 'below'], ['timeline', 'above']],
   scopes: [['inspector', 'above'], ['preview', 'right']],
   export: [['preview', 'right'], ['timeline', 'above']],
 };
@@ -122,7 +125,7 @@ function homeOf(api: DockviewApi, id: string): Place | undefined {
 }
 
 const homeSize = (api: DockviewApi, id: string) =>
-  id === 'timeline' ? { initialHeight: api.height * 0.4 } : id === 'mixer' || id === 'meters' || id === 'wheels' ? { initialHeight: 250 } : id === 'scopes' ? { initialHeight: 220, initialWidth: 300 } : id === 'preview' ? {} : { initialWidth: 300 };
+  id === 'timeline' ? { initialHeight: api.height * 0.4 } : id === 'mixer' || id === 'meters' || id === 'wheels' || id === 'curves' ? { initialHeight: 250 } : id === 'scopes' ? { initialHeight: 220, initialWidth: 300 } : id === 'preview' ? {} : { initialWidth: 300 };
 
 export function openPanel(api: DockviewApi, id: string) {
   const panel = api.getPanel(id);

@@ -5,7 +5,7 @@ import { toMiddle } from '../model/arrange';
 import { wordAt } from '../model/captions';
 import { endOf, isVisual, itemBefore, lengthOf, posed, sourceAt, type Item, type Loop, type Mask, type Project, type TextStyle } from '../model/project';
 import { steadyAt } from '../model/steady';
-import { isPlain, recolor } from './chroma';
+import { isGraded, recolor } from './chroma';
 import { personMask } from './vision';
 import { warp } from './warp';
 
@@ -409,7 +409,7 @@ function steadied(item: Item, source: Source, into: number): Source {
   return ctx.canvas;
 }
 
-function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: Source, m: Motion, W: number, H: number, into = Infinity, person: HTMLCanvasElement | null = null) {
+function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: Source, m: Motion, W: number, H: number, into = Infinity, person: HTMLCanvasElement | null = null, show = false) {
   if (!item.text && !source) return;
   if (m.alpha <= 0 || m.scale <= 0) return;
   const u = unit(W, H);
@@ -440,8 +440,8 @@ function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: So
   const [bw, bh] = baseSize(item, sw, sh, W, H);
   const w = bw * scale;
   const h = bh * scale;
-  if (item.chroma || !isPlain(item.wheels)) {
-    const keyed = recolor(source as TexImageSource, sw, sh, item.chroma, item.wheels);
+  if (item.chroma || isGraded(item)) {
+    const keyed = recolor(source as TexImageSource, sw, sh, item.chroma, item.wheels, { adjust: item.adjust, grade: item.grade, show });
     if (keyed) { source = keyed; sw = keyed.width; sh = keyed.height; }
   }
   const { l, t, r, b } = item.crop;
@@ -767,7 +767,15 @@ export function itemsAt(p: Project, time: number): Drawn[] {
   return out;
 }
 
-export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: string) => MediaMeta | undefined, sourceOf: (item: Item) => Source) {
+/** Only the picture of a clip with all its colors, over the whole canvas. To measure it. */
+export function drawAlone(ctx: Ctx, item: Item, source: Source) {
+  ctx.reset();
+  const all: Item = { ...item, x: 0.5, y: 0.5, ax: undefined, ay: undefined, scale: 1, turn: 0, fit: 'fill', crop: { l: 0, t: 0, r: 0, b: 0 }, blend: 'source-over', opacity: 1, mask: undefined, chroma: undefined };
+  drawItem(ctx, all, undefined, source, STILL, ctx.canvas.width, ctx.canvas.height);
+}
+
+/** `show`: of this clip only the colors that "one color only" has chosen keep their color. */
+export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: string) => MediaMeta | undefined, sourceOf: (item: Item) => Source, show?: string) {
   const W = ctx.canvas.width;
   const H = ctx.canvas.height;
   ctx.reset();
@@ -810,7 +818,7 @@ export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: str
         sum.globalAlpha = 1 / way.length;
         for (const p of way) {
           const one = blank('one', W, H);
-          drawItem(one, { ...p.own, blend: 'source-over' }, media, source, p.m, W, H, at - item.at, person);
+          drawItem(one, { ...p.own, blend: 'source-over' }, media, source, p.m, W, H, at - item.at, person, item.id === show);
           sum.drawImage(one.canvas, 0, 0);
         }
         ctx.globalCompositeOperation = item.blend as GlobalCompositeOperation;
@@ -822,7 +830,7 @@ export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: str
       const copies = m.smear ? 12 : 1;
       for (let i = 0; i < copies; i++) {
         const dx = copies > 1 ? m.dx + m.smear! * (i / (copies - 1) - 0.5) : m.dx;
-        drawItem(ctx, own, media, source, { ...m, dx, alpha: m.alpha / (i + 1) }, W, H, at - item.at, person);
+        drawItem(ctx, own, media, source, { ...m, dx, alpha: m.alpha / (i + 1) }, W, H, at - item.at, person, item.id === show);
       }
       light = Math.max(light, m.light ?? 0);
       if (m.break && m.break.amount > 1) broken.push(m.break);

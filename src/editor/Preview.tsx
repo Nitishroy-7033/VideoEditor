@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { boxOf, itemsAt } from '../engine/draw';
 import { clamp, editItem, isLocked, isVisual, lengthOf, posed, ratioValue, sceneSize, type Item } from '../model/project';
+import { LookOver } from './colorPanels';
 import { useTime, type Editor } from './useEditor';
 
 const MORPH = 450; // ms that a change of the ratio takes
@@ -161,6 +162,7 @@ export function Preview({ ed, onOpen, onEditText }: { ed: Editor; onOpen(): void
         {ed.item && !ed.drawing && <Way ed={ed} item={ed.item} />}
         {ed.item && !ed.drawing && <Handles ed={ed} item={ed.item} k={k} W={W} H={H} begin={begin} />}
         {ed.drawing && <Pen key={ed.drawing.kind} ed={ed} kind={ed.drawing.kind} />}
+        <LookOver ed={ed} />
         {!project.items.length && (
           <button type="button" className="scene__empty" onPointerDown={(e) => e.stopPropagation()} onClick={onOpen}>
             <b>Import a video to start</b>
