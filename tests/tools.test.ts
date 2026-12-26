@@ -174,3 +174,72 @@ test('show only one layer, and all again', () => {
   assert.deepEqual(one.tracks.map((t) => t.hidden && t.muted), [true, true, false, true, true]);
   assert.deepEqual(P.onlyTrack(one, id).tracks, p.tracks);
 });
+
+test('a speed that changes: length, place in the file, cut, trim and sound', () => {
+  let p = P.newProject();
+  p = P.placeItem(p, P.newItem({ type: 'video', name: 'v', media: 'm', start: 2, end: 10, source: 12 }));
+  const id = p.items[0].id;
+  p = P.updateItem(p, id, { keys: P.setKey(p.items[0], 4).keys });
+  const before = P.sourceAt(p.items[0], 4);
+  p = P.setRamp(p, id, [{ at: 0, speed: 1 }, { at: 0.5, speed: 1 }, { at: 1, speed: 4 }]);
+  const ramped = p.items[0];
+  // 4 s at normal speed, then 4 s of the file from 1 to 4 times as fast.
+  near(P.lengthOf(ramped), 4 + (4 * Math.log(4)) / 3, 1e-6);
+  near(P.sourceAt(ramped, ramped.keys![0].at), before, 1e-6);
+  for (const into of [-1, 0, 2, 4.5, P.lengthOf(ramped), 7]) near(P.intoAt(ramped, P.sourceAt(ramped, into)), into, 1e-6);
+  near(P.speedAt(ramped, 1), 1, 1e-6);
+  near(P.speedAt(ramped, P.lengthOf(ramped)), 4, 1e-6);
+  const [cut, second] = P.splitItem(p, id, 5)!;
+  near(cut.items.reduce((n, i) => n + P.lengthOf(i), 0), P.lengthOf(ramped), 1e-6);
+  near(P.itemById(cut, second)!.start, P.sourceAt(ramped, 5), 1e-6);
+  const trimmed = P.trimItem(p, id, 'l', 4.5).items[0];
+  near(P.endOf(trimmed), P.endOf(ramped), 1e-6);
+  near(P.lengthOf(P.trimItem(p, id, 'r', 99).items[0]), P.intoAt(ramped, 12), 1e-6);
+  const back = P.reverseItem(p, id, 'turned');
+  near(P.lengthOf(back.items[0]), P.lengthOf(ramped), 1e-6);
+  near(P.speedAt(back.items[0], 0), 4, 1e-6);
+  assert.deepEqual(P.forwardItem(back, id).items[0].ramp, ramped.ramp);
+  assert.equal(P.setRamp(p, id, null).items[0].ramp, undefined);
+
+  const rate = 8000;
+  const tone = Float32Array.from({ length: rate * 8 }, (_, i) => Math.sin((2 * Math.PI * 440 * i) / rate));
+  const [out] = stretch([tone], rate, { seconds: P.lengthOf(ramped), at: (t) => P.sourceAt(ramped, t) - ramped.start });
+  near(out.length, P.lengthOf(ramped) * rate, 1);
+  let turns = 0;
+  for (let i = rate; i < rate * 5; i++) if (out[i - 1] < 0 && out[i] >= 0) turns++;
+  near(turns / 4, 440, 12); // still the same pitch
+});
+
+test('any value can have keyframes, and they stay with the picture', () => {
+  let p = P.newProject();
+  p = P.placeItem(p, P.newItem({ type: 'video', name: 'v', media: 'm', at: 1, start: 0, end: 10, source: 10 }));
+  const { id } = p.items[0];
+  const put = (path: string, time: number, value: number) => { p = { ...p, items: [P.setStop(p.items[0], path, time, value)] }; };
+  put('volume', 1, 0); put('volume', 5, 2); put('adjust.exposure', 3, 40);
+  near(P.valueAt(p.items[0], 'volume', 3), 1, 1e-9);
+  near(P.posed(p.items[0], 3).volume, 1, 1e-9);
+  assert.equal(P.posed(p.items[0], 9).adjust.exposure, 40);
+  // A change in the panel goes into the keyframe at this time, and only for the value that was changed.
+  const shown = P.posed(p.items[0], 4);
+  const q = P.editItem(p, id, { adjust: { ...shown.adjust, contrast: 10 } }, 4).items[0];
+  assert.equal(q.auto!['adjust.exposure'].length, 1);
+  assert.equal(P.editItem(p, id, { adjust: { ...shown.adjust, exposure: 80 } }, 4).items[0].auto!['adjust.exposure'].length, 2);
+  // Cut, trim and speed.
+  const [cut, second] = P.splitItem(p, id, 3)!;
+  near(P.valueAt(P.itemById(cut, second)!, 'volume', 3), 1, 1e-9);
+  near(P.valueAt(P.trimItem(p, id, 'l', 2).items[0], 'volume', 3), 1, 1e-9);
+  near(P.valueAt(P.setSpeed(p, id, 2).items[0], 'volume', 2), 1, 1e-9);
+  // Taking away the last one keeps the value.
+  const none = P.removeStop(p.items[0], 'volume', 3, true);
+  near(none.volume, 1, 1e-9);
+  assert.ok(!none.auto!.volume);
+  // A value of a part that is gone does nothing.
+  assert.equal(P.posed({ ...p.items[0], auto: { 'mask.x': [{ at: 0, value: 1, ease: 'linear' }] } }, 2).mask, undefined);
+});
+
+test('the ways between two keyframes', () => {
+  for (const ease of ['smooth', 'linear', 'in', 'out', 'curve'] as const) { near(P.eased({ ease }, 0), 0, 1e-6); near(P.eased({ ease }, 1), 1, 1e-6); }
+  near(P.eased({ ease: 'curve', curve: [0, 0, 1, 1] }, 0.3), 0.3, 1e-4);
+  assert.ok(P.eased({ ease: 'in' }, 0.5) < 0.2 && P.eased({ ease: 'out' }, 0.5) > 0.8);
+  assert.equal(P.eased({ ease: 'hold' }, 0.99), 0);
+});

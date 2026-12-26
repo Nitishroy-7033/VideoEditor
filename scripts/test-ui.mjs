@@ -34,7 +34,7 @@ const tests = readdirSync(join(ROOT, 'tests/ui')).filter((f) => f.endsWith('.tes
 if (!tests.length) { console.error('No tests with this name in tests/ui'); process.exit(1); }
 
 // No hot reload: a file that is saved during the tests must not restart the page.
-const server = await createServer({ root: ROOT, server: { port: 0, hmr: false, watch: null }, logLevel: 'error' });
+const server = await createServer({ root: ROOT, server: { port: 0, hmr: false, watch: null, fs: { strict: false } }, logLevel: 'error' });
 await server.listen();
 const url = `http://localhost:${server.httpServer.address().port}/`;
 const run = spawn(process.execPath, ['--test', '--test-concurrency=4', '--test-reporter=spec', ...tests], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, UI_URL: url, UI_FILES: FILES } });

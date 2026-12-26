@@ -155,12 +155,21 @@ export function Range({ label, value, min = 0, max = 100, step = 1, onChange, on
   );
 }
 
-export function SliderRow({ label, value, min = -100, max = 100, step = 1, onChange, tone }: {
-  label: string; value: number; min?: number; max?: number; step?: number; onChange(v: number): void; tone?: 'temp' | 'tint' | 'hue';
+/** For a value that can have keyframes: it has none, it has some at another time, or one at the playhead. */
+export interface Keyed { state: 'none' | 'other' | 'here'; toggle(): void }
+
+export function SliderRow({ label, value, min = -100, max = 100, step = 1, onChange, tone, keyed }: {
+  label: string; value: number; min?: number; max?: number; step?: number; onChange(v: number): void; tone?: 'temp' | 'tint' | 'hue'; keyed?: Keyed;
 }) {
   return (
     <div className="srow">
-      <span className="srow__label">{label}</span>
+      <span className="srow__label">
+        {label}
+        {keyed && (
+          <button type="button" className={`srow__key is-${keyed.state}`} aria-pressed={keyed.state === 'here'} onClick={keyed.toggle}
+            title={keyed.state === 'here' ? `Remove the keyframe of ${label}` : `Add a keyframe for ${label}`} aria-label={`Keyframe for ${label}`}><Icon name="key" size={10} /></button>
+        )}
+      </span>
       <Range label={label} value={value} min={min} max={max} step={step} tone={tone} onChange={onChange} />
       <NumInput className="srow__num" label={`${label} value`} value={value} min={min} max={max} step={step} onChange={onChange} />
     </div>

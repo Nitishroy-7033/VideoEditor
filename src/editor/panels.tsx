@@ -1,13 +1,13 @@
 // Inspector panels for the selected clip. The same ones show in the desktop right panel and the phone's bottom sheet.
 import { Icon } from '../components/Icon';
-import { BLENDS, EFFECTS, EQ_PRESETS, FILTERS, FONTS, LOOPS, lookCss, MASKS, MOVES, NEW_COLORS, TEXT, TRANSITIONS } from '../data/catalog';
+import { BLENDS, EFFECTS, EQ_PRESETS, FILTERS, FONTS, lookCss, LOOPS, MASKS, MOVES, NEW_COLORS, RAMPS, TEXT, TRANSITIONS } from '../data/catalog';
 import { captionsOf, styleCaptions } from '../model/captions';
 import {
-  clamp, endOf, isVisual, KEY_NEAR, keyAt, lengthOf, NO_ADJUST, placeItem, posed, RATIOS, SHORTEST, trimItem,
+  clamp, endOf, isVisual, KEY_NEAR, keyAt, lengthOf, NO_ADJUST, noAuto, placeItem, posed, RATIOS, SHORTEST, trimItem,
   type Adjust, type Ease, type Eq, type Item, type Mask, type Project, type TextStyle,
 } from '../model/project';
 import { Button, ColorField, IconButton, MenuItem, NumField, Pop, Row, Section, Segmented, Select, SliderRow, SwitchRow } from './ui';
-import { CHROMA, tc, useTimeIf, type Editor, type Tab, type View } from './useEditor';
+import { CHROMA, keyedOf, tc, useTimeIf, type Editor, type Tab, type View } from './useEditor';
 
 /** What each screen is for. Its panel shows only these tabs. A clip that has none of them shows all of its own. */
 const TABS_OF: Record<View, readonly Tab[]> = {
@@ -39,7 +39,7 @@ function allTabs(item: Item | undefined): (readonly [string, Tab, string])[] {
 export function Inspector({ ed, tab }: { ed: Editor; tab: Tab }) {
   const { item: plain } = ed;
   // With keyframes the numbers change while the video plays.
-  const time = useTimeIf(ed.engine, !!plain?.keys?.length);
+  const time = useTimeIf(ed.engine, !!plain?.keys?.length || !!plain?.auto);
   if (!plain) return <ScenePanel ed={ed} />;
   if (ed.selection.length > 1) return <ManyPanel ed={ed} />;
   const item = posed(plain, time);
@@ -209,8 +209,7 @@ function ManyPanel({ ed }: { ed: Editor }) {
 
 /* ---------- Animate ---------- */
 
-const EASES = ['smooth', 'linear', 'hold'] as const;
-const EASE_NAME: Record<Ease, string> = { smooth: 'Smooth', linear: 'Even', hold: 'Jump' };
+const EASES = [['smooth', 'Smooth'], ['linear', 'Even'], ['in', 'Slow start'], ['out', 'Slow end'], ['hold', 'Jump']] as const satisfies readonly (readonly [Ease, string])[];
 const REVEALS = [['', 'All at once'], ['letters', 'Letter by letter'], ['words', 'Word by word'], ['lines', 'Line by line']] as const;
 
 function AnimatePanel({ ed, item }: { ed: Editor; item: Item }) {
@@ -270,8 +269,8 @@ function KeySection({ ed, item }: { ed: Editor; item: Item }) {
       </div>
       {now && (
         <Row label="To the next">
-          <Segmented label="Speed to the next keyframe" options={EASES} value={now.ease} render={(e) => EASE_NAME[e]}
-            onChange={(ease) => ed.edit({ keys: item.keys!.map((k) => (k === now ? { ...k, ease } : k)) })} />
+          <Select label="Speed to the next keyframe" options={EASES} value={now.ease}
+            onChange={(ease) => ed.edit({ keys: item.keys!.map((k) => (k === now ? { ...k, ease: ease as Ease } : k)) })} />
         </Row>
       )}
       <p className="hint">{keys.length ? 'Move the playhead, then change place, size, turn or opacity. The clip moves from one keyframe to the next.' : 'Add a keyframe, move the playhead, then move or resize the clip in the picture.'}</p>
@@ -313,20 +312,20 @@ function CutoutPanel({ ed, item }: { ed: Editor; item: Item }) {
           </>
         )}
       </Section>
-      <Section title="Mask" onReset={mask && (() => ed.edit({ mask: undefined }))}>
+      <Section title="Mask" onReset={mask && (() => ed.edit({ ...noAuto(item, 'mask'), mask: undefined }))}>
         <Select label="Mask shape" value={mask?.shape ?? ''} options={[['', 'None'], ...MASKS]} onChange={(shape) => (shape ? choose(shape) : ed.edit({ mask: undefined }))} />
         {mask && (
           <>
-            <SliderRow label="Left / right" min={0} max={100} value={Math.round(mask.x * 100)} onChange={(v) => setMask({ x: v / 100 }, 'mask-x')} />
-            <SliderRow label="Up / down" min={0} max={100} value={Math.round(mask.y * 100)} onChange={(v) => setMask({ y: v / 100 }, 'mask-y')} />
+            <SliderRow label="Left / right" min={0} max={100} value={Math.round(mask.x * 100)} onChange={(v) => setMask({ x: v / 100 }, 'mask-x')} keyed={keyedOf(ed, item, 'mask.x')} />
+            <SliderRow label="Up / down" min={0} max={100} value={Math.round(mask.y * 100)} onChange={(v) => setMask({ y: v / 100 }, 'mask-y')} keyed={keyedOf(ed, item, 'mask.y')} />
             {mask.shape !== 'half' && (
               <>
-                <SliderRow label="Width" min={5} max={200} value={Math.round(mask.w * 100)} onChange={(v) => setMask({ w: v / 100 }, 'mask-w')} />
-                <SliderRow label="Height" min={5} max={200} value={Math.round(mask.h * 100)} onChange={(v) => setMask({ h: v / 100 }, 'mask-h')} />
+                <SliderRow label="Width" min={5} max={200} value={Math.round(mask.w * 100)} onChange={(v) => setMask({ w: v / 100 }, 'mask-w')} keyed={keyedOf(ed, item, 'mask.w')} />
+                <SliderRow label="Height" min={5} max={200} value={Math.round(mask.h * 100)} onChange={(v) => setMask({ h: v / 100 }, 'mask-h')} keyed={keyedOf(ed, item, 'mask.h')} />
               </>
             )}
-            <SliderRow label="Turn" min={-180} max={180} value={mask.turn} onChange={(turn) => setMask({ turn }, 'mask-turn')} />
-            <SliderRow label="Soft edge" min={0} max={100} value={mask.feather} onChange={(feather) => setMask({ feather }, 'mask-feather')} />
+            <SliderRow label="Turn" min={-180} max={180} value={mask.turn} onChange={(turn) => setMask({ turn }, 'mask-turn')} keyed={keyedOf(ed, item, 'mask.turn')} />
+            <SliderRow label="Soft edge" min={0} max={100} value={mask.feather} onChange={(feather) => setMask({ feather }, 'mask-feather')} keyed={keyedOf(ed, item, 'mask.feather')} />
             <SwitchRow label="Show the outside" on={mask.invert} onChange={(invert) => setMask({ invert })} />
           </>
         )}
@@ -351,7 +350,7 @@ function TransitionRow({ ed, item, side, label }: { ed: Editor; item: Item; side
 function TimeSection({ ed, item }: { ed: Editor; item: Item }) {
   const hasSpeed = item.type === 'video' || item.type === 'audio';
   return (
-    <Section title="Time" onReset={hasSpeed ? () => ed.setSpeed(1) : undefined}>
+    <Section title="Time" onReset={hasSpeed ? () => { ed.setRamp(null); ed.setSpeed(1); } : undefined}>
       <div className="grid2">
         <NumField label="Start time" caption="Starts at" unit="s" step={0.1} min={0} value={item.at}
           onChange={(at) => ed.change((p) => placeItem(p, { ...item, at }), `${item.id}:at`)} />
@@ -359,7 +358,28 @@ function TimeSection({ ed, item }: { ed: Editor; item: Item }) {
           onChange={(v) => ed.change((p) => trimItem(p, item.id, 'r', item.at + v), `${item.id}:length`)} />
       </div>
       {hasSpeed && <SliderRow label="Speed ×" min={0.25} max={4} step={0.05} value={item.speed} onChange={ed.setSpeed} />}
+      {hasSpeed && <RampRow ed={ed} item={item} />}
     </Section>
+  );
+}
+
+const RAMP_OPTIONS = [['', 'Even'], ...RAMPS.map((r) => [r.id, r.name] as const)] as const;
+/** A speed that changes inside the clip. The names of the points tell where they are. */
+function RampRow({ ed, item }: { ed: Editor; item: Item }) {
+  const long = item.end - item.start;
+  const points = item.ramp?.map((r) => ({ at: (r.at - item.start) / long, speed: r.speed })) ?? [];
+  const kind = points.length ? RAMPS.find((r) => r.points.length === points.length && r.points.every((q, i) => Math.abs(q.at - points[i].at) < 0.01))?.id ?? 'own' : '';
+  return (
+    <>
+      <Row label="Speed curve">
+        <Select label="Speed curve" value={kind} options={kind === 'own' ? [...RAMP_OPTIONS, ['own', 'From before the cut']] : RAMP_OPTIONS}
+          onChange={(id) => ed.setRamp(RAMPS.find((r) => r.id === id)?.points ?? null)} />
+      </Row>
+      {points.map((r, i) => (
+        <SliderRow key={i} label={`At ${Math.round(clamp(r.at, 0, 1) * 100)}% ×`} min={0.1} max={8} step={0.1} value={r.speed}
+          onChange={(speed) => ed.setRamp(points.map((q, k) => (k === i ? { ...q, speed } : q)))} />
+      ))}
+    </>
   );
 }
 
@@ -368,16 +388,16 @@ function TimeSection({ ed, item }: { ed: Editor; item: Item }) {
 function AdjustPanel({ ed, item }: { ed: Editor; item: Item }) {
   const a = item.adjust;
   const slider = (key: keyof Adjust, label: string, rest: { min?: number; max?: number; tone?: 'temp' | 'tint' | 'hue' } = {}) => (
-    <SliderRow label={label} value={a[key]} onChange={(v) => ed.edit({ adjust: { ...a, [key]: v } }, `adjust-${key}`)} {...rest} />
+    <SliderRow label={label} value={a[key]} onChange={(v) => ed.edit({ adjust: { ...a, [key]: v } }, `adjust-${key}`)} keyed={keyedOf(ed, item, `adjust.${key}`)} {...rest} />
   );
-  const reset = (...keys: (keyof Adjust)[]) => () => ed.edit({ adjust: { ...a, ...Object.fromEntries(keys.map((k) => [k, NO_ADJUST[k]])) } });
+  const reset = (...keys: (keyof Adjust)[]) => () => ed.edit({ ...noAuto(item, ...keys.map((k) => `adjust.${k}`)), adjust: { ...a, ...Object.fromEntries(keys.map((k) => [k, NO_ADJUST[k]])) } });
   const thumb = ed.media.find((m) => m.id === item.media)?.frames[0];
   const text = item.type === 'text';
   return (
     <div className="panel-body">
       <header className="panel-head">
         <h2>Adjust Colors</h2>
-        <button type="button" className="link" onClick={() => ed.edit({ adjust: NO_ADJUST, wheels: undefined, filter: 'none', filterAmount: 1, opacity: 1 })}>Reset all</button>
+        <button type="button" className="link" onClick={() => ed.edit({ ...noAuto(item, 'adjust', 'wheels'), adjust: NO_ADJUST, wheels: undefined, filter: 'none', filterAmount: 1, opacity: 1 })}>Reset all</button>
       </header>
       {!text && (
         <Section title="White Balance" onReset={reset('temperature', 'tint')}>
@@ -396,7 +416,7 @@ function AdjustPanel({ ed, item }: { ed: Editor; item: Item }) {
         {slider('saturation', 'Saturation')}
         {slider('exposure', 'Exposure')}
       </Section>
-      <Section title="Creative" onReset={() => ed.edit({ opacity: 1, adjust: { ...a, hue: 0, sharpness: 0, blur: 0 } })}>
+      <Section title="Creative" onReset={() => ed.edit({ ...noAuto(item, 'adjust.hue', 'adjust.sharpness', 'adjust.blur'), opacity: 1, adjust: { ...a, hue: 0, sharpness: 0, blur: 0 } })}>
         {slider('hue', 'Hue', { min: 0, max: 360, tone: 'hue' })}
         {slider('sharpness', 'Sharpness', { min: 0 })}
         {slider('blur', 'Blur', { min: 0 })}
@@ -505,11 +525,11 @@ function SoundPanel({ ed, item }: { ed: Editor; item: Item }) {
   return (
     <div className="panel-body">
       <header className="panel-head"><h2 className="ellipsis" title={item.name}>{item.type === 'audio' ? item.name : 'Sound'}</h2></header>
-      <Section title="Volume" onReset={() => ed.edit({ volume: 1, fadeIn: 0, fadeOut: 0 })}>
-        <SliderRow label="Volume %" min={0} max={200} value={Math.round(item.volume * 100)} onChange={(v) => ed.edit({ volume: v / 100 }, 'volume')} />
+      <Section title="Volume" onReset={() => ed.edit({ ...noAuto(item, 'volume'), volume: 1, fadeIn: 0, fadeOut: 0 })}>
+        <SliderRow label="Volume %" min={0} max={200} value={Math.round(item.volume * 100)} onChange={(v) => ed.edit({ volume: v / 100 }, 'volume')} keyed={keyedOf(ed, item, 'volume')} />
         <SliderRow label="Fade in s" min={0} max={most} step={0.1} value={Math.min(most, item.fadeIn)} onChange={(fadeIn) => ed.edit({ fadeIn }, 'fadeIn')} />
         <SliderRow label="Fade out s" min={0} max={most} step={0.1} value={Math.min(most, item.fadeOut)} onChange={(fadeOut) => ed.edit({ fadeOut }, 'fadeOut')} />
-        <Button icon={item.volume ? 'mute' : 'volume'} onClick={() => ed.edit({ volume: item.volume ? 0 : 1 })}>{item.volume ? 'Mute clip' : 'Unmute clip'}</Button>
+        <Button icon={item.volume ? 'mute' : 'volume'} onClick={() => ed.edit({ ...noAuto(item, 'volume'), volume: item.volume ? 0 : 1 })}>{item.volume ? 'Mute clip' : 'Unmute clip'}</Button>
       </Section>
       <Section title="Clean and lower" onReset={() => ed.edit({ denoise: undefined, duck: undefined })}>
         <SliderRow label="Remove noise" min={0} max={100} value={item.denoise ?? 0} onChange={(v) => ed.edit({ denoise: v || undefined }, 'denoise')} />
@@ -538,7 +558,7 @@ function EffectPanel({ ed, item, effect }: { ed: Editor; item: Item; effect: { k
       <header className="panel-head"><h2>Effect</h2></header>
       <Select label="Effect" value={effect.kind} options={EFFECTS.map((e) => [e.id, e.name] as const)}
         onChange={(kind) => ed.edit({ name: EFFECTS.find((e) => e.id === kind)!.name, effect: { ...effect, kind } })} />
-      <SliderRow label="Strength" min={0} max={100} value={effect.amount} onChange={(amount) => ed.edit({ effect: { ...effect, amount } }, 'amount')} />
+      <SliderRow label="Strength" min={0} max={100} value={effect.amount} onChange={(amount) => ed.edit({ effect: { ...effect, amount } }, 'amount')} keyed={keyedOf(ed, item, 'effect.amount')} />
       <TimeSection ed={ed} item={item} />
       <Button onClick={() => ed.change((p) => { const end = Math.max(...p.items.filter((i) => i.type !== 'effect').map(endOf), 1); return placeItem(p, { ...item, at: 0, start: 0, end }); })}>
         Use for the whole video

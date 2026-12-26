@@ -2,11 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { PEAKS_PER_SECOND, type Media } from '../model/media';
-import {
-  addTrack, clamp, closeGapAt, closeGaps, copyTrack, endOf, HIGHEST, isLocked, isOnly, itemById, kindFor, lengthOf, LOWEST, moveItems, moveTrack,
-  onlyTrack, placeItem, removeTrack, trimLinked, updateTrack, withLinks,
-  type Item, type Track, type TrackKind,
-} from '../model/project';
+import { addTrack, clamp, closeGapAt, closeGaps, copyTrack, endOf, HIGHEST, isLocked, isOnly, type Item, itemById, kindFor, lengthOf, LOWEST, moveItems, moveTrack, onlyTrack, placeItem, removeTrack, sourceAt, type Track, type TrackKind, trimLinked, updateTrack, withLinks } from '../model/project';
 import { token } from './look';
 import { onTime, type Editor } from './useEditor';
 import { Menu, MenuItem, Pop } from './ui';
@@ -489,7 +485,7 @@ function Clip({ item, at, zoom, view, moving, media, selected, alone, locked, mo
       {(item.type === 'audio' || item.type === 'video') && to > from && !!media?.peaks.length && <Wave item={item} peaks={media.peaks} zoom={zoom} from={from} to={to} />}
       {item.type === 'text' || item.type === 'effect' ? (
         <span className="clip__label"><span className="clip__ico"><Icon name={KIND_ICON[item.type]} size={12} /></span><span className="clip__text">{name}</span></span>
-      ) : (!mobile || item.type === 'audio') && <span className="clip__tag">{name}{item.speed !== 1 && ` · ${Math.round(item.speed * 100) / 100}×`}</span>}
+      ) : (!mobile || item.type === 'audio') && <span className="clip__tag">{name}{item.ramp ? ' · ramp' : item.speed !== 1 && ` · ${Math.round(item.speed * 100) / 100}×`}</span>}
       {item.link && <span className="clip__link" title="Linked"><Icon name="link" size={11} /></span>}
       {item.tIn && <span className="clip__fade" style={{ width: Math.min(width, item.tIn.seconds * zoom) }} />}
       {item.tOut && <span className="clip__fade clip__fade--out" style={{ width: Math.min(width, item.tOut.seconds * zoom) }} />}
@@ -513,7 +509,7 @@ function Film({ item, media, zoom, from, to, height }: { item: Item; media?: Med
   const TILE = Math.round(clamp(height * (media.width / media.height || 1), 56, 240));
   const tiles = [];
   for (let i = Math.floor(from / TILE); i * TILE < to; i++) {
-    const time = item.start + ((i + 0.5) * TILE / zoom) * item.speed;
+    const time = sourceAt(item, ((i + 0.5) * TILE) / zoom);
     const n = media.duration ? clamp(Math.floor((time / media.duration) * media.frames.length), 0, media.frames.length - 1) : 0;
     tiles.push(<img key={i} src={media.frames[n]} alt="" draggable={false} style={{ left: i * TILE, width: TILE }} />);
   }
@@ -523,22 +519,22 @@ function Film({ item, media, zoom, from, to, height }: { item: Item; media?: Med
 function Wave({ item, peaks, zoom, from, to }: { item: Item; peaks: number[]; zoom: number; from: number; to: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const width = Math.ceil(to - from);
-  const { start, speed, volume, type } = item;
+  const { start, speed, volume, type, ramp } = item;
   useEffect(() => {
     const canvas = ref.current!;
     canvas.width = width;
     canvas.height = 32;
     const ctx = canvas.getContext('2d')!;
     ctx.fillStyle = token('--wave');
-    const perBar = (3 / zoom) * speed * PEAKS_PER_SECOND;
     for (let x = 0; x < width; x += 3) {
-      const a = Math.floor((start + ((from + x) / zoom) * speed) * PEAKS_PER_SECOND);
+      const a = Math.floor(sourceAt(item, (from + x) / zoom) * PEAKS_PER_SECOND);
+      const perBar = sourceAt(item, (from + x + 3) / zoom) * PEAKS_PER_SECOND - a;
       let top = 0;
       for (let i = a; i < a + Math.max(1, perBar); i++) top = Math.max(top, peaks[i] ?? 0);
       const h = Math.max(1, Math.min(1, top * volume) * 32);
       ctx.fillRect(x, 16 - h / 2, 2, h);
     }
-  }, [width, from, peaks, zoom, start, speed, volume, type]);
+  }, [width, from, peaks, zoom, start, speed, volume, type, ramp]);
   return <canvas ref={ref} className="clip__wave" style={{ left: from, width }} />;
 }
 

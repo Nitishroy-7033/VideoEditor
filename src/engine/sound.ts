@@ -1,6 +1,6 @@
 // How a clip sounds. Playback and export both use this, so they sound the same.
 import { PEAKS_PER_SECOND, type MediaMeta } from '../model/media';
-import { endOf, lengthOf, trackLevel, type Item, type Project } from '../model/project';
+import { endOf, lengthOf, sourceAt, trackLevel, valueAt, type Item, type Project } from '../model/project';
 
 type MediaOf = (id?: string) => MediaMeta | undefined;
 
@@ -9,7 +9,7 @@ const HEARD = 0.06; // a peak above this counts as sound
 /** Is there sound in this clip around this time? The quiet between two words counts as sound. */
 function heard(item: Item, media: MediaMeta | undefined, time: number): boolean {
   if (!media?.peaks.length) return false;
-  const place = (t: number) => (item.start + (t - item.at) * item.speed) * PEAKS_PER_SECOND;
+  const place = (t: number) => sourceAt(item, t - item.at) * PEAKS_PER_SECOND;
   const from = Math.max(item.start * PEAKS_PER_SECOND, place(time - 0.45));
   const to = Math.min(item.end * PEAKS_PER_SECOND, place(time + 0.2));
   for (let i = Math.floor(from); i < to; i++) if (media.peaks[i] * item.volume > HEARD) return true;
@@ -31,7 +31,7 @@ export function loudness(p: Project, item: Item, time: number, mediaOf: MediaOf)
   if (!layer) return 0;
   const into = time - item.at;
   const left = lengthOf(item) - into;
-  let v = item.volume * layer;
+  let v = valueAt(item, 'volume', time) * layer;
   if (item.fadeIn > 0) v *= Math.min(1, Math.max(0, into / item.fadeIn));
   if (item.fadeOut > 0) v *= Math.min(1, Math.max(0, left / item.fadeOut));
   if (item.duck && v) v *= 1 - (item.duck / 100) * talk(p, item, time, mediaOf);

@@ -56,13 +56,19 @@ export interface TextStyle {
 
 export interface Transition { kind: string; seconds: number }
 
-export type Ease = 'smooth' | 'linear' | 'hold';
+export type Ease = 'smooth' | 'linear' | 'hold' | 'in' | 'out' | 'curve';
+/** The two handles of a Bezier curve, like cubic-bezier() in CSS. */
+export type Curve = [x1: number, y1: number, x2: number, y2: number];
+/** One value at one moment. `at` is in timeline seconds from the start of the clip, like in Key. */
+export interface Stop { at: number; value: number; ease: Ease; curve?: Curve }
 /** Place, size, turn and opacity at one moment. `at` is in timeline seconds from the start of the clip. */
-export interface Key { at: number; x: number; y: number; scale: number; turn: number; opacity: number; ease: Ease }
+export interface Key { at: number; x: number; y: number; scale: number; turn: number; opacity: number; ease: Ease; curve?: Curve }
 export interface Loop { kind: string; amount: number; seconds: number } // amount 0 to 100, seconds for one round
 export interface Chroma { color: string; amount: number; soft: number; spill: number } // 0 to 100
 /** Place and size are parts of the picture: 0.5, 0.5, 1, 1 covers all of it. */
 export interface Mask { shape: string; x: number; y: number; w: number; h: number; turn: number; feather: number; invert: boolean }
+/** From one point to the next the speed changes evenly. `at` is a place in the file in seconds, so a trim or a cut does not change it. */
+export interface RampPoint { at: number; speed: number }
 export interface Eq { low: number; mid: number; high: number } // decibel, -12 to 12
 
 export interface Item {
@@ -78,6 +84,8 @@ export interface Item {
   /** Length of the whole file. Images, texts and effects have none, so they get MAX_STILL. */
   source: number;
   speed: number;
+  /** Speed that changes inside the clip. `speed` multiplies all of it. */
+  ramp?: RampPoint[];
   volume: number; // 0 to 2
   fadeIn: number;
   fadeOut: number;
@@ -100,6 +108,8 @@ export interface Item {
   text?: TextStyle;
   effect?: { kind: string; amount: number };
   keys?: Key[]; // sorted by time; may lie outside the clip after a trim, so a longer clip has them again
+  /** Any other number that changes with the time. The name is its place in the item, like `volume`, `adjust.exposure` or `mask.x`. */
+  auto?: Record<string, Stop[]>;
   loop?: Loop;
   chroma?: Chroma;
   mask?: Mask;
@@ -172,7 +182,55 @@ export function newProject(name = 'Untitled project', ratio = '16:9'): Project {
 }
 
 export const kindFor = (type: ItemType): TrackKind => (type === 'image' ? 'video' : type);
-export const lengthOf = (i: Item) => (i.end - i.start) / i.speed;
+/* ---------- Speed: from the time in the file to the time on the timeline and back ---------- */
+
+/** The speed of the ramp at this place of the file, without the speed of the whole clip. */
+export function rampAt(ramp: RampPoint[], source: number): number {
+  const next = ramp.findIndex((r) => r.at > source);
+  if (next === 0) return ramp[0].speed;
+  if (next < 0) return ramp[ramp.length - 1].speed;
+  const [a, b] = [ramp[next - 1], ramp[next]];
+  return a.speed + ((b.speed - a.speed) * (source - a.at)) / (b.at - a.at);
+}
+
+/** How long it takes to play from one place of the file to another. */
+function travel(ramp: RampPoint[], from: number, to: number): number {
+  if (to < from) return -travel(ramp, to, from);
+  const stops = [from, ...ramp.map((r) => r.at).filter((at) => at > from && at < to), to];
+  let time = 0;
+  for (let i = 1; i < stops.length; i++) {
+    const [a, b] = [rampAt(ramp, stops[i - 1]), rampAt(ramp, stops[i])];
+    const way = stops[i] - stops[i - 1];
+    time += Math.abs(b - a) < 1e-6 ? way / a : (way * Math.log(b / a)) / (b - a);
+  }
+  return time;
+}
+
+/** The place in the file after this time. The opposite of `travel`. */
+function advance(ramp: RampPoint[], from: number, time: number): number {
+  if (time < 0) return -advance(ramp.map((r) => ({ at: -r.at, speed: r.speed })).reverse(), -from, -time);
+  let place = from;
+  for (const { at } of ramp) {
+    if (at <= place) continue;
+    const need = travel(ramp, place, at);
+    if (need >= time) {
+      const a = rampAt(ramp, place);
+      const grow = (rampAt(ramp, at) - a) / (at - place);
+      return place + (Math.abs(grow) < 1e-6 ? a * time : (a * (Math.exp(grow * time) - 1)) / grow);
+    }
+    time -= need;
+    place = at;
+  }
+  return place + time * rampAt(ramp, place);
+}
+
+export const lengthOf = (i: Item) => (i.ramp?.length ? travel(i.ramp, i.start, i.end) : i.end - i.start) / i.speed;
+/** The place in the file that is played this long after the start of the clip. Also before the start and behind the end. */
+export const sourceAt = (i: Item, into: number) => (i.ramp?.length ? advance(i.ramp, i.start, into * i.speed) : i.start + into * i.speed);
+/** The opposite: how long after the start of the clip this place of the file is played. */
+export const intoAt = (i: Item, source: number) => (i.ramp?.length ? travel(i.ramp, i.start, source) : source - i.start) / i.speed;
+export const speedAt = (i: Item, into: number) => i.speed * (i.ramp?.length ? rampAt(i.ramp, sourceAt(i, into)) : 1);
+
 export const endOf = (i: Item) => i.at + lengthOf(i);
 export const totalLength = (p: Project) => p.items.reduce((m, i) => Math.max(m, endOf(i)), 0);
 export const itemById = (p: Project, id: string | null) => p.items.find((i) => i.id === id);
@@ -227,18 +285,76 @@ export function updateItem(p: Project, id: string, change: Partial<Item>): Proje
 
 const POSE = ['x', 'y', 'scale', 'turn', 'opacity'] as const;
 export const KEY_NEAR = 0.04; // seconds; closer than this is the same keyframe
-const EASE: Record<Ease, (k: number) => number> = { smooth: (k) => k * k * (3 - 2 * k), linear: (k) => k, hold: () => 0 };
+const EASE: Record<Exclude<Ease, 'curve'>, (k: number) => number> = {
+  smooth: (k) => k * k * (3 - 2 * k), linear: (k) => k, hold: () => 0, in: (k) => k ** 3, out: (k) => 1 - (1 - k) ** 3,
+};
 
-/** The item with the place, size, turn and opacity it has at this time. */
+/** How far the way to the next keyframe is done, when `k` of the time is over. */
+export function eased(from: { ease: Ease; curve?: Curve }, k: number): number {
+  if (from.ease !== 'curve') return EASE[from.ease](k);
+  const [x1, y1, x2, y2] = from.curve ?? [0.25, 0.1, 0.25, 1];
+  const at = (a: number, b: number, t: number) => 3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
+  let [low, high] = [0, 1];
+  for (let i = 0; i < 24; i++) { const mid = (low + high) / 2; if (at(x1, x2, mid) < k) low = mid; else high = mid; }
+  return k <= 0 ? 0 : k >= 1 ? 1 : at(y1, y2, low);
+}
+
+/** The keyframe before and after this moment, and how far it is between them. */
+function between<T extends { at: number; ease: Ease; curve?: Curve }>(list: T[], t: number): [T, T, number] {
+  const next = list.findIndex((k) => k.at > t);
+  const a = list[next < 0 ? list.length - 1 : Math.max(0, next - 1)];
+  const b = next < 0 ? a : list[next];
+  return [a, b, b.at > a.at ? eased(a, clamp((t - a.at) / (b.at - a.at), 0, 1)) : 0];
+}
+
+/* ---------- Values that change with the time ---------- */
+
+const readPath = (item: Item, path: string) => path.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], item) as number | undefined;
+/** Nothing happens when that part of the clip is gone, for example after its mask was taken away. */
+function writePath<T extends object>(of: T, path: string, value: number): T {
+  const [first, ...rest] = path.split('.');
+  const inner = (of as Record<string, unknown>)[first];
+  if (!rest.length) return { ...of, [first]: value };
+  return inner && typeof inner === 'object' ? { ...of, [first]: writePath(inner, rest.join('.'), value) } : of;
+}
+
+/** One of these values at this time. Without keyframes: what the clip has. */
+export function valueAt(item: Item, path: string, time: number): number {
+  const stops = item.auto?.[path];
+  if (!stops?.length) return readPath(item, path) ?? 0;
+  const [a, b, k] = between(stops, time - item.at);
+  return a.value + (b.value - a.value) * k;
+}
+export const stopAt = (item: Item, path: string, time: number) => item.auto?.[path]?.find((s) => Math.abs(s.at - (time - item.at)) < KEY_NEAR);
+
+export function setStop(item: Item, path: string, time: number, value = valueAt(item, path, time)): Item {
+  const old = stopAt(item, path, time);
+  const stop: Stop = { ease: 'smooth', ...old, at: old?.at ?? clamp(time - item.at, 0, lengthOf(item)), value };
+  return { ...item, auto: { ...item.auto, [path]: [...(item.auto?.[path] ?? []).filter((s) => s !== old), stop].sort((a, b) => a.at - b.at) } };
+}
+
+/** For a reset: the keyframes of this part of the clip go away, like all of `adjust`. */
+export function noAuto(item: Item, ...parts: string[]): Pick<Item, 'auto'> {
+  const left = Object.entries(item.auto ?? {}).filter(([path]) => !parts.some((p) => path === p || path.startsWith(`${p}.`)));
+  return { auto: left.length ? Object.fromEntries(left) : undefined };
+}
+
+/** Without any keyframe left, the value stays as it is now. Without a time all of them go away. */
+export function removeStop(item: Item, path: string, time: number, all = false): Item {
+  const left = all ? [] : item.auto?.[path]?.filter((s) => s !== stopAt(item, path, time)) ?? [];
+  if (left.length) return { ...item, auto: { ...item.auto, [path]: left } };
+  const { [path]: _, ...others } = item.auto ?? {};
+  return { ...writePath(item, path, valueAt(item, path, time)), auto: Object.keys(others).length ? others : undefined };
+}
+
+/** The item as it is at this time: place, size, turn, opacity and every other value with keyframes. */
 export function posed(item: Item, time: number): Item {
-  const { keys } = item;
-  if (!keys?.length) return item;
-  const t = time - item.at;
-  const next = keys.findIndex((k) => k.at > t);
-  const a = keys[next < 0 ? keys.length - 1 : Math.max(0, next - 1)];
-  const b = next < 0 ? a : keys[next];
-  const k = b.at > a.at ? EASE[a.ease](clamp((t - a.at) / (b.at - a.at), 0, 1)) : 0;
-  const out = { ...item };
+  const { keys, auto } = item;
+  if (!keys?.length && !auto) return item;
+  let out = { ...item };
+  for (const path in auto) out = writePath(out, path, valueAt(item, path, time));
+  if (!keys?.length) return out;
+  const [a, b, k] = between(keys, time - item.at);
   for (const p of POSE) out[p] = a[p] + (b[p] - a[p]) * k;
   return out;
 }
@@ -267,12 +383,26 @@ export function removeKey(item: Item, time: number): Item {
 export function editItem(p: Project, id: string, change: Partial<Item>, time: number): Project {
   const item = itemById(p, id);
   if (!item) return p;
+  if (item.auto && !('auto' in change)) {
+    // Only a value that this change really touches gets a keyframe here.
+    const [now, wanted] = [posed(item, time), { ...item, ...change }];
+    let next = item;
+    for (const path of Object.keys(item.auto)) {
+      const value = readPath(wanted, path);
+      if (path.split('.')[0] in change && value !== undefined && value !== readPath(item, path) && value !== readPath(now, path)) next = setStop(next, path, time, value);
+    }
+    if (next !== item) change = { ...change, auto: next.auto };
+  }
   const pose = Object.fromEntries(POSE.filter((k) => k in change).map((k) => [k, change[k]])) as Partial<Key>;
   if (!item.keys?.length || 'keys' in change || !Object.keys(pose).length) return updateItem(p, id, change);
   return updateItem(p, id, { ...change, keys: setKey(item, time, pose).keys });
 }
 
-const moveKeys = (item: Item, by: number) => item.keys?.map((k) => ({ ...k, at: k.at + by }));
+/** Every keyframe of a clip at another moment. */
+const keysMoved = (item: Item, to: (at: number) => number): Pick<Item, 'keys' | 'auto'> => ({
+  keys: item.keys?.map((k) => ({ ...k, at: to(k.at) })),
+  auto: item.auto && Object.fromEntries(Object.entries(item.auto).map(([path, stops]) => [path, stops.map((s) => ({ ...s, at: to(s.at) }))])),
+});
 
 /** Moves one side of an item. It stops at the file's own length and at the next item on the layer. */
 export function trimItem(p: Project, id: string, side: 'l' | 'r', time: number): Project {
@@ -282,33 +412,46 @@ export function trimItem(p: Project, id: string, side: 'l' | 'r', time: number):
   const still = item.source === MAX_STILL;
   if (side === 'l') {
     const wall = Math.max(0, ...others.filter((o) => endOf(o) <= item.at + 1e-4).map(endOf));
-    const first = still ? 0 : item.at - item.start / item.speed;
+    const first = still ? 0 : item.at + intoAt(item, 0);
     const end = endOf(item);
     const at = clamp(time, Math.max(wall, first), end - SHORTEST);
-    const keys = moveKeys(item, item.at - at); // they stay at the same place of the picture
-    if (still) return updateItem(p, id, { at, start: 0, end: (end - at) * item.speed, keys });
-    return updateItem(p, id, { at, keys, start: Math.max(0, item.start + (at - item.at) * item.speed) });
+    const keys = keysMoved(item, (k) => k + item.at - at); // they stay at the same place of the picture
+    if (still) return updateItem(p, id, { at, start: 0, end: (end - at) * item.speed, ...keys });
+    return updateItem(p, id, { at, ...keys, start: Math.max(0, sourceAt(item, at - item.at)) });
   }
   const wall = Math.min(Infinity, ...others.filter((o) => o.at >= endOf(item) - 1e-4).map((o) => o.at));
-  const last = item.at + (item.source - item.start) / item.speed;
+  const last = item.at + intoAt(item, item.source);
   const end = clamp(time, item.at + SHORTEST, Math.min(wall, last));
-  return updateItem(p, id, { end: Math.min(item.source, item.start + (end - item.at) * item.speed) });
+  return updateItem(p, id, { end: Math.min(item.source, sourceAt(item, end - item.at)) });
 }
 
 /** A new speed changes the length, so the item may need another layer. */
 export function setSpeed(p: Project, id: string, speed: number): Project {
   const item = itemById(p, id);
   if (!item || isLocked(p, item)) return p;
-  const next = clamp(speed, 0.25, 4);
-  return placeItem(p, { ...item, speed: next, keys: item.keys?.map((k) => ({ ...k, at: (k.at * item.speed) / next })) });
+  return placeItem(p, retimed(item, { speed: clamp(speed, 0.25, 4) }));
+}
+
+/** The keyframes stay at the same place of the picture. */
+function retimed(item: Item, change: Pick<Partial<Item>, 'speed' | 'ramp'>): Item {
+  const next = { ...item, ...change };
+  return { ...next, ...keysMoved(item, (at) => intoAt(next, sourceAt(item, at))) };
+}
+
+/** Speeds along the clip: `at` goes from 0 at its start to 1 at its end. Without points the ramp is taken away. */
+export function setRamp(p: Project, id: string, points: RampPoint[] | null): Project {
+  const item = itemById(p, id);
+  if (!item || isLocked(p, item) || item.source === MAX_STILL) return p;
+  const ramp = points?.map((r) => ({ at: item.start + r.at * (item.end - item.start), speed: clamp(r.speed, 0.1, 8) })).sort((a, b) => a.at - b.at);
+  return placeItem(p, retimed(item, { ramp: ramp?.length ? ramp : undefined }));
 }
 
 /** Cuts an item in two. Null when a piece would be too short. */
 export function splitItem(p: Project, id: string, time: number): [Project, string] | null {
   const item = itemById(p, id);
   if (!item || isLocked(p, item) || time - item.at < SHORTEST || endOf(item) - time < SHORTEST) return null;
-  const cut = item.start + (time - item.at) * item.speed;
-  const second: Item = { ...item, id: newId(), at: time, start: cut, tIn: null, fadeIn: 0, keys: moveKeys(item, item.at - time) };
+  const cut = sourceAt(item, time - item.at);
+  const second: Item = { ...item, id: newId(), at: time, start: cut, tIn: null, fadeIn: 0, ...keysMoved(item, (k) => k + item.at - time) };
   if (second.text?.reveal) second.text = { ...second.text, reveal: undefined };
   if (item.source === MAX_STILL) { second.start = 0; second.end = item.end - cut; }
   const first: Item = { ...item, end: cut, tOut: null, fadeOut: 0 };
@@ -428,7 +571,7 @@ export function freezeItem(p: Project, id: string, time: number, media: string, 
   if (!item || item.type !== 'video' || isLocked(p, item) || time < item.at - 1e-6 || time > endOf(item) + 1e-6) return null;
   const still: Item = {
     ...posed(item, time), id: newId(), type: 'image', name: `Freeze of ${item.name}`, media, at: time, start: 0, end: seconds, source: MAX_STILL,
-    speed: 1, tIn: null, tOut: null, keys: undefined, forward: undefined,
+    speed: 1, ramp: undefined, tIn: null, tOut: null, keys: undefined, auto: undefined, forward: undefined,
   };
   const cut = splitItem(p, id, time);
   // Too close to an end for a cut: the still picture goes to that end.
@@ -446,17 +589,20 @@ export function replaceMedia(p: Project, id: string, file: { id: string; name: s
   const speed = still ? 1 : item.speed;
   const source = still ? MAX_STILL : file.duration;
   return updateItem(p, id, {
-    type: file.kind, name: file.name, media: file.id, source, speed, start: 0, end: Math.min(source, seconds * speed),
+    type: file.kind, name: file.name, media: file.id, source, speed, ramp: undefined, start: 0, end: Math.min(source, seconds * speed),
     crop: { l: 0, t: 0, r: 0, b: 0 }, forward: undefined,
   });
 }
+
+/** The ramp of a file that is turned around: what was at `end` is at 0. */
+const turned = (ramp: RampPoint[] | undefined, end: number) => ramp?.map((r) => ({ ...r, at: end - r.at })).reverse();
 
 /** Swaps the file for one that plays backwards. `media` is the used part of the old file, turned around. */
 export function reverseItem(p: Project, id: string, media: string): Project {
   const item = itemById(p, id);
   if (!item?.media) return p;
   const seconds = item.end - item.start;
-  return updateItem(p, id, { media, start: 0, end: seconds, source: seconds, forward: { media: item.media, start: item.start, end: item.end, source: item.source } });
+  return updateItem(p, id, { media, start: 0, end: seconds, source: seconds, ramp: turned(item.ramp, item.end), forward: { media: item.media, start: item.start, end: item.end, source: item.source } });
 }
 
 export function forwardItem(p: Project, id: string): Project {
@@ -464,7 +610,7 @@ export function forwardItem(p: Project, id: string): Project {
   const f = item?.forward;
   if (!item || !f) return p;
   // The clip may have been cut since then.
-  return updateItem(p, id, { media: f.media, source: f.source, start: Math.max(0, f.end - item.end), end: f.end - item.start, forward: undefined });
+  return updateItem(p, id, { media: f.media, source: f.source, start: Math.max(0, f.end - item.end), end: f.end - item.start, ramp: turned(item.ramp, f.end), forward: undefined });
 }
 
 /** Puts a copy of an item at this time, by default right behind it. */
@@ -479,7 +625,7 @@ export function detachAudio(p: Project, id: string): [Project, string] | null {
   if (!item || item.type !== 'video' || isLocked(p, item)) return null;
   const sound = newItem({
     type: 'audio', name: `Sound of ${item.name}`, media: item.media, at: item.at, start: item.start, end: item.end, source: item.source,
-    speed: item.speed, volume: item.volume || 1, fadeIn: item.fadeIn, fadeOut: item.fadeOut,
+    speed: item.speed, ramp: item.ramp, volume: item.volume || 1, fadeIn: item.fadeIn, fadeOut: item.fadeOut,
   });
   return [linkItems(placeItem(updateItem(p, id, { volume: 0 }), sound), [id, sound.id]), sound.id];
 }

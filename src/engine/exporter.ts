@@ -1,7 +1,7 @@
 // Makes one MP4 file of a project. It draws with the same code as the preview, but frame by frame and not in real time.
 import { AudioBufferSource, CanvasSource, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, Mp4OutputFormat, Output, StreamTarget } from 'mediabunny';
 import type { Media } from '../model/media';
-import { endOf, sceneSize, totalLength, trackLevel, type Item, type Project } from '../model/project';
+import { endOf, lengthOf, sceneSize, sourceAt, totalLength, trackLevel, type Item, type Project } from '../model/project';
 import type { SaveFile } from '../platform';
 import { drawScene, itemsAt, type Source } from './draw';
 import { openPicture, openSound, type PictureReader, type SoundReader } from './files';
@@ -96,7 +96,7 @@ class Pictures {
       if (!this.readers.has(item.id)) this.readers.set(item.id, openPicture(media));
       const reader = await this.readers.get(item.id)!;
       const last = Math.min(item.end, media.duration) - 0.02;
-      out.set(item.id, await reader.at(Math.max(0, Math.min(last, item.start + (at - item.at) * item.speed))));
+      out.set(item.id, await reader.at(Math.max(0, Math.min(last, sourceAt(item, at - item.at)))));
     }));
     for (const item of this.p.items) if (this.readers.has(item.id) && time > endOf(item) + HELD) this.drop(item.id);
     return out;
@@ -127,7 +127,7 @@ export class Mixer {
   private slow = new Map<string, AudioBuffer | null>(); // clips with another speed, by item
   private items: Item[];
   constructor(private p: Project, private mediaOf: (id?: string) => Media | undefined) {
-    this.items = p.items.filter((i) => (i.type === 'audio' || i.type === 'video') && i.volume > 0 && trackLevel(p, i.track) > 0);
+    this.items = p.items.filter((i) => (i.type === 'audio' || i.type === 'video') && (i.volume > 0 || i.auto?.volume) && trackLevel(p, i.track) > 0);
   }
 
   /** False when there is nothing to hear. */
@@ -152,7 +152,7 @@ export class Mixer {
       const b = Math.min(to, endOf(item));
       const source = ctx.createBufferSource();
       let offset: number;
-      if (item.speed === 1) {
+      if (item.speed === 1 && !item.ramp) {
         const start = item.start + a - item.at;
         const got = await this.readers.get(item.media!)!.range(start, start + b - a + 0.05);
         if (!got) continue;
@@ -188,7 +188,7 @@ export class Mixer {
     const { buffer } = got;
     const cut = [Math.round((item.start - got.from) * buffer.sampleRate), Math.round((item.end - got.from) * buffer.sampleRate)];
     const parts = Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c).subarray(...cut));
-    const done = stretch(parts, buffer.sampleRate, item.speed);
+    const done = stretch(parts, buffer.sampleRate, item.ramp ? { seconds: lengthOf(item), at: (t) => sourceAt(item, t) - item.start } : item.speed);
     if (!done[0]?.length) return null;
     const out = new AudioBuffer({ length: done[0].length, numberOfChannels: done.length, sampleRate: buffer.sampleRate });
     done.forEach((data, c) => out.copyToChannel(data as Float32Array<ArrayBuffer>, c));

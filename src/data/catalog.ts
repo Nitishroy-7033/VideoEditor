@@ -57,6 +57,15 @@ export const LOOPS = [
   { id: 'spin', name: 'Spin', seconds: 3 }, { id: 'blink', name: 'Blink', seconds: 1 },
 ];
 
+/** Speeds along a clip, from 0 at its start to 1 at its end. */
+export const RAMPS: { id: string; name: string; points: { at: number; speed: number }[] }[] = [
+  { id: 'up', name: 'Faster and faster', points: [{ at: 0, speed: 0.6 }, { at: 1, speed: 3 }] },
+  { id: 'down', name: 'Slower and slower', points: [{ at: 0, speed: 3 }, { at: 1, speed: 0.6 }] },
+  { id: 'hero', name: 'Slow in the middle', points: [{ at: 0, speed: 2 }, { at: 0.35, speed: 2 }, { at: 0.45, speed: 0.4 }, { at: 0.55, speed: 0.4 }, { at: 0.65, speed: 2 }, { at: 1, speed: 2 }] },
+  { id: 'rush', name: 'Fast in the middle', points: [{ at: 0, speed: 0.7 }, { at: 0.3, speed: 0.7 }, { at: 0.5, speed: 5 }, { at: 0.7, speed: 0.7 }, { at: 1, speed: 0.7 }] },
+  { id: 'jump', name: 'Slow, then fast', points: [{ at: 0, speed: 0.5 }, { at: 0.48, speed: 0.5 }, { at: 0.52, speed: 3 }, { at: 1, speed: 3 }] },
+];
+
 /** Slow camera moves over the whole clip. The numbers are added to its own size and place. */
 export const MOVES: { name: string; from: { scale: number; x: number; y: number }; to: { scale: number; x: number; y: number } }[] = [
   { name: 'Zoom in', from: { scale: 1, x: 0, y: 0 }, to: { scale: 1.3, x: 0, y: 0 } },

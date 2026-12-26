@@ -1,6 +1,6 @@
 // Plays a project: one clock, one media element for each clip that is near the playhead, sound mixed with Web Audio.
 import type { Media } from '../model/media';
-import { endOf, NO_ADJUST, sceneSize, totalLength, type Item, type Project } from '../model/project';
+import { endOf, type Item, NO_ADJUST, type Project, sceneSize, sourceAt, speedAt, totalLength } from '../model/project';
 import { drawScene, itemsAt } from './draw';
 import { Chain, loudness, panner } from './sound';
 
@@ -331,7 +331,7 @@ export class Engine {
       if (!node || node.failed) continue;
       const { el } = node;
       const last = Math.min(item.end, Number.isFinite(el.duration) ? el.duration : item.source) - 0.02;
-      const want = Math.max(0, Math.min(last, item.start + (time - item.at) * item.speed));
+      const want = Math.max(0, Math.min(last, sourceAt(item, time - item.at)));
       const target = time < item.at ? item.start : want;
 
       if (node.chain) {
@@ -345,10 +345,11 @@ export class Engine {
       if (this.playing && active && this.rate > 0) {
         node.wanted = -1;
         const off = el.currentTime - want;
-        const far = Math.abs(off) > 0.3 * Math.max(1, item.speed * this.rate);
+        const speed = speedAt(item, time - item.at);
+        const far = Math.abs(off) > 0.3 * Math.max(1, speed * this.rate);
         if (far && !el.seeking) el.currentTime = want;
         // A small difference is made up by playing a little faster or slower.
-        const rate = item.speed * this.rate * (far || Math.abs(off) < 0.04 ? 1 : off > 0 ? 0.95 : 1.05);
+        const rate = speed * this.rate * (far || Math.abs(off) < 0.04 ? 1 : off > 0 ? 0.95 : 1.05);
         if (Math.abs(el.playbackRate - rate) > 0.001) el.playbackRate = rate;
         if (el.paused && want < last) el.play().catch(() => {});
         continue;

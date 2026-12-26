@@ -8,7 +8,8 @@ import { chromium } from 'playwright-core';
 const URL_ = process.env.UI_URL;
 if (!URL_) throw new Error('Run these with: npm run test:ui');
 export const FILES = process.env.UI_FILES;
-const SHOTS = join(FILES, 'shots');
+/** Pictures of the screens, to look at after a test. */
+const SHOTS = join(process.cwd(), 'test-results');
 mkdirSync(SHOTS, { recursive: true });
 
 export const DESKTOP = { width: 1440, height: 900 };

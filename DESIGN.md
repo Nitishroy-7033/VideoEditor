@@ -85,13 +85,13 @@ The phone layout makes the small sizes larger by itself. Weights: 400 text, 500 
 | On or off | `<Switch>`, with its label `<SwitchRow>` |
 | One of 2 to 4 | `<Segmented>` |
 | One of many | `<Select>` |
-| An amount | `<SliderRow>` with a number box, `<Range>` alone |
+| An amount | `<SliderRow>` with a number box, `<Range>` alone. With `keyed={keyedOf(ed, item, 'path')}` it can have keyframes |
 | An exact number | `<NumField>` |
 | A color | `<ColorField>` |
 | Finding | `<Search>` |
 | A menu | `<Pop>` with `<MenuItem>`, `<hr />` between groups, `pop__title` above a group |
 | Pages in a panel | `<Tabs>` |
-| A group in a panel | `<Section title onReset>`; label and control: `<Row>` |
+| A group in a panel | `<Section title onReset>`, with `closed` for things that are not needed often; label and control: `<Row>` |
 | Something visual to choose | `card-btn` in `cards` |
 | A message | `ed.say(text)` yellow notice, `ed.say(text, true)` with a green dot |
 | A message inside a panel | `note`, `note note--bad` |

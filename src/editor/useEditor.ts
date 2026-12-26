@@ -9,6 +9,7 @@ import * as P from '../model/project';
 import type { Item, Project } from '../model/project';
 import { cleanSettings, DEFAULTS, type Settings } from '../model/settings';
 import { getPlatform } from '../platform';
+import type { Keyed } from './ui';
 
 const LAST = 'video-editor:last';
 const SETTINGS = 'video-editor:settings';
@@ -423,15 +424,17 @@ export function useEditor() {
     setSelected(done[1]);
   }, [change, lockedNote, say, selected]);
 
-  const setSpeed = useCallback((speed: number) => {
+  /** Linked sound keeps running with its video, as long as both have the same speed. */
+  const retime = useCallback((run: (p: P.Project, id: string) => P.Project, group: string) => {
     if (!selected) return;
     change((p) => {
-      const old = P.itemById(p, selected)?.speed;
-      // Linked sound keeps running with its video.
-      return P.withLinks(p, [selected]).filter((id) => { const i = P.itemById(p, id)!; return id === selected || (i.speed === old && !!i.media && i.type !== 'image'); })
-        .reduce((q, id) => P.setSpeed(q, id, speed), p);
-    }, `${selected}:speed`);
+      const own = P.itemById(p, selected);
+      const pace = (i?: P.Item) => JSON.stringify([i?.speed, i?.ramp]);
+      return P.withLinks(p, [selected]).filter((id) => { const i = P.itemById(p, id)!; return id === selected || (pace(i) === pace(own) && !!i.media && i.type !== 'image'); }).reduce(run, p);
+    }, `${selected}:${group}`);
   }, [change, selected]);
+  const setSpeed = useCallback((speed: number) => retime((p, id) => P.setSpeed(p, id, speed), 'speed'), [retime]);
+  const setRamp = useCallback((points: P.RampPoint[] | null) => retime((p, id) => P.setRamp(p, id, points), 'ramp'), [retime]);
 
   /* ---------- Freeze, reverse, replace, snapshot ---------- */
 
@@ -445,7 +448,7 @@ export function useEditor() {
     try {
       const { openPicture } = await import('../engine/files');
       const reader = await openPicture(file);
-      const frame = await reader.at(P.clamp(own.start + (time - own.at) * own.speed, 0, own.end - 0.02));
+      const frame = await reader.at(P.clamp(P.sourceAt(own, time - own.at), 0, own.end - 0.02));
       const canvas = document.createElement('canvas');
       canvas.width = file.width;
       canvas.height = file.height;
@@ -539,6 +542,15 @@ export function useEditor() {
     if (time < own.at - 1e-3 || time > P.endOf(own) + 1e-3) return say('Put the playhead on the clip first');
     const { keys, x, y, scale, turn, opacity } = P.keyAt(own, time) ? P.removeKey(own, time) : P.setKey(own, time);
     change((p) => P.updateItem(p, own.id, { keys, x, y, scale, turn, opacity }));
+  }, [change, engine, lockedNote, say, selected]);
+
+  /** A keyframe for one value, like `volume` or `adjust.exposure`, at the playhead. */
+  const toggleStop = useCallback((path: string) => {
+    const own = P.itemById(history.current.now, selected);
+    const { time } = engine;
+    if (!own || lockedNote(own.id)) return;
+    if (time < own.at - 1e-3 || time > P.endOf(own) + 1e-3) return say('Put the playhead on the clip first');
+    change((p) => ({ ...p, items: p.items.map((i) => (i.id !== own.id ? i : P.stopAt(i, path, time) ? P.removeStop(i, path, time) : P.setStop(i, path, time))) }));
   }, [change, engine, lockedNote, say, selected]);
 
   const marker = useCallback(() => change((p) => P.toggleMarker(p, engine.time)), [change, engine]);
@@ -637,7 +649,7 @@ export function useEditor() {
     settings, setSettings, zoom, setZoom, tool, setTool, loop, setLoop, picking, setPicking, pickColor,
     projects, openProject, newProject, duplicateProject, deleteProject,
     importFiles, addMedia, removeMedia, addShape, addSound, addText, addEffect, addTransition, applyTemplate,
-    split, splitOne, link, linked, remove, duplicate, copy, paste, detach, setSpeed, marker, record, recording,
+    split, splitOne, link, linked, remove, duplicate, copy, paste, detach, setSpeed, setRamp, toggleStop, marker, record, recording,
   };
 }
 
@@ -665,6 +677,11 @@ export const useTime = (engine: Engine) => useSyncExternalStore((fn) => listen(e
 export const useTimeIf = (engine: Engine, on: boolean) => useSyncExternalStore((fn) => listen(engine, fn), () => (on ? engine.time : 0));
 export const usePlaying = (engine: Engine) => useSyncExternalStore((fn) => listen(engine, fn), () => engine.playing);
 export const onTime = listen;
+
+/** What a slider needs to show and set keyframes of one value. `item` is the clip as it is now. */
+export const keyedOf = (ed: Editor, item: Item, path: string): Keyed => ({
+  state: P.stopAt(item, path, ed.engine.time) ? 'here' : item.auto?.[path] ? 'other' : 'none', toggle: () => ed.toggleStop(path),
+});
 
 export const tc = (s: number, frames = true) => {
   const whole = Math.floor(s + 1e-6);

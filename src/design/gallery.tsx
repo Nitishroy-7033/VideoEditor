@@ -67,6 +67,7 @@ function Gallery() {
       </Card>
       <Card title="Sliders and switches">
         <SliderRow label="From zero" min={0} value={value} onChange={setValue} />
+        <SliderRow label="Keyframes" min={0} value={value} onChange={setValue} keyed={{ state: value > 50 ? 'here' : 'other', toggle: () => setValue(value > 50 ? 20 : 80) }} />
         <SliderRow label="Both sides" value={value - 70} onChange={(v) => setValue(Math.max(0, v + 70))} />
         <SliderRow label="Temperature" tone="temp" value={0} onChange={() => {}} />
         <SliderRow label="Hue" tone="hue" min={0} max={360} value={120} onChange={() => {}} />
