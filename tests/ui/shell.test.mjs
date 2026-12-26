@@ -31,17 +31,18 @@ test('J, K and L play backwards, stop and play', async () => {
   await app.seek(3);
   const at = () => app.ed((e) => ({ time: e.engine.time, playing: e.engine.playing, rate: e.engine.rate }));
   await app.page.keyboard.press('l');
-  await app.page.waitForTimeout(700);
+  // On a busy computer the first picture takes longer, so this waits for the time of the project, not for a clock.
+  await app.page.waitForFunction(() => window.editor.engine.time > 3.1, null, { timeout: 15000 });
   await app.page.keyboard.press('k');
   const on = await at();
   assert.ok(on.time > 3.1 && !on.playing, JSON.stringify(on));
   await app.page.keyboard.press('j');
   await app.page.keyboard.press('j');
   assert.equal((await at()).rate, -2);
-  await app.page.waitForTimeout(900);
+  await app.page.waitForFunction((t) => window.editor.engine.time < t, on.time - 0.3, { timeout: 15000 });
   await app.page.keyboard.press('k');
   const back = await at();
-  assert.ok(back.time < on.time - 0.3, JSON.stringify([on, back]));
+  assert.ok(back.time < on.time - 0.3 && !back.playing, JSON.stringify([on, back]));
   await app.healthy();
 });
 
