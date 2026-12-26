@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { boxOf } from '../engine/draw';
 import { cellsOf, layoutItems, layoutsFor, setAnchor, toCorner, type Layout } from '../model/arrange';
-import { isLocked, RATIOS, ratioValue, sceneSize, type Item } from '../model/project';
+import { editItem, endOf, isLocked, RATIOS, ratioValue, sceneSize, updateItem, type Item } from '../model/project';
 import { Button, IconButton, NumField, Row, Section, SliderRow, SwitchRow } from './ui';
 import type { Editor } from './useEditor';
 
@@ -56,14 +56,22 @@ export function CornerRow({ ed, item }: { ed: Editor; item: Item }) {
   );
 }
 
-/** `item` as it is stored, because every keyframe moves with the point. */
-export function AnchorSection({ ed, item }: { ed: Editor; item: Item }) {
+/** What changes in a clip when its anchor point moves. `item` as it is stored, because every keyframe moves with the point. */
+function anchored(ed: Editor, item: Item, x: number, y: number): Partial<Item> {
   const [W, H] = sceneSize(ed.project.ratio);
+  const box = boxOf({ ...item, scale: 1 }, ed.media.find((m) => m.id === item.media), W, H);
+  return box ? setAnchor(item, x, y, [box.w, box.h, W, H]) : {};
+}
+
+/** "Reset" of the place. The anchor point goes first, so other keyframes stay where they are. */
+export function resetPlace(ed: Editor, item: Item) {
+  const middle = item.ax === undefined ? {} : anchored(ed, item, 0.5, 0.5);
+  ed.change((p) => editItem(updateItem(p, item.id, middle), item.id, { x: 0.5, y: 0.5, scale: 1, turn: 0, flipX: false, flipY: false, fit: 'fit' }, ed.engine.time));
+}
+
+export function AnchorSection({ ed, item }: { ed: Editor; item: Item }) {
   const { ax = 0.5, ay = 0.5 } = item;
-  const set = (x: number, y: number, group?: string) => {
-    const box = boxOf({ ...item, scale: 1 }, ed.media.find((m) => m.id === item.media), W, H);
-    if (box) ed.edit(setAnchor(item, x, y, [box.w, box.h, W, H]), group);
-  };
+  const set = (x: number, y: number, group?: string) => ed.edit(anchored(ed, item, x, y), group);
   return (
     <Section title="Anchor point" closed onReset={() => set(0.5, 0.5)}>
       <SliderRow label="Left / right" min={0} max={100} value={Math.round(ax * 100)} onChange={(v) => set(v / 100, ay, 'anchor')} />
@@ -85,10 +93,12 @@ export function LayoutSection({ ed, items }: { ed: Editor; items: Item[] }) {
   const s = 34 / Math.max(ratio, 1 / ratio, 1.3);
   const use = (layout: Layout) => {
     if (pictures.some((i) => isLocked(ed.project, i))) return ed.say('One of these clips is on a locked layer');
-    ed.change((p) => layoutItems(p, pictures.map((i) => i.id), layout, (i) => shapeOf(ed, i)));
-    // Shows the result at once when the playhead is somewhere else.
-    const first = Math.min(...pictures.map((i) => i.at));
-    if (!pictures.every((i) => ed.engine.time >= i.at && ed.engine.time < i.at + 1)) ed.engine.seek(first);
+    const next = layoutItems(ed.project, pictures.map((i) => i.id), layout, (i) => shapeOf(ed, i));
+    ed.change(() => next);
+    // Goes to a moment with all of them, when the playhead is somewhere else.
+    const shown = next.items.filter((i) => pictures.some((o) => o.id === i.id));
+    const from = Math.max(...shown.map((i) => i.at));
+    if (ed.engine.time < from || ed.engine.time >= Math.min(...shown.map(endOf))) ed.engine.seek(from);
   };
   return (
     <Section title="Show together">

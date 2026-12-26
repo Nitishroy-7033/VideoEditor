@@ -19,9 +19,12 @@ function mergedTrack(p: Project, items: Item[]): Track | undefined {
   return goal?.muted || goal?.volume === 0 ? undefined : goal;
 }
 
+/** It changes what is below it, not only itself. */
+export const needsScene = (i: Item) => i.type === 'effect' || i.blend !== 'source-over';
+
 /**
- * Only these clips, from their first moment on, to make a file of them. The scene behind them is see-through,
- * but a blurred background belongs to the clips: it is kept when it hides nothing.
+ * Only these clips, from their first moment on, to make a file of them. The scene behind them is see-through.
+ * A blurred background, an effect and a blend mode need the scene, so there it is kept when it hides nothing.
  * The layer the result goes to keeps its own volume, so that one is taken out of the sound here.
  */
 export function mergeScene(p: Project, ids: string[]): Project {
@@ -32,8 +35,9 @@ export function mergeScene(p: Project, ids: string[]): Project {
   const to = Math.max(...own.map(endOf));
   const lowest = p.tracks.findIndex((t) => t.id === goal?.id);
   const hides = p.items.some((i) => !own.includes(i) && isPicture(i) && i.at < to && endOf(i) > from && p.tracks.findIndex((t) => t.id === i.track) > lowest);
+  const needed = (goal && p.background.kind === 'blur') || own.some(needsScene);
   return {
-    ...p, volume: 1, markers: [], background: goal && p.background.kind === 'blur' && !hides ? p.background : { kind: 'color', color: 'transparent' },
+    ...p, volume: 1, markers: [], background: needed && !hides ? p.background : { kind: 'color', color: 'transparent' },
     tracks: p.tracks.filter((t) => own.some((i) => i.track === t.id))
       .map((t) => ({ ...t, solo: false, volume: (t.volume ?? 1) / loud, pan: t.id === goal?.id ? 0 : t.pan })),
     items: own.map((i) => ({ ...i, at: i.at - from })),
@@ -77,7 +81,9 @@ export function takeApart(p: Project, id: string): [Project, string[]] | null {
   });
   if (!parts.length) return null;
   const first = Math.min(...parts.map((i) => i.at));
-  return copyItems({ ...p, items: p.items.filter((i) => i.id !== id) }, parts, item.at + first - item.start);
+  // Its sound on another layer was made from the same file. The clips have their own sound again.
+  const sound = (i: Item) => !!i.link && i.link === found.link && i.type === 'audio' && (i.media === found.media || i.media === item.media);
+  return copyItems({ ...p, items: p.items.filter((i) => i.id !== id && !sound(i)) }, parts, item.at + first - item.start);
 }
 
 /* ---------- Layouts ---------- */
@@ -132,7 +138,7 @@ export function together(p: Project, ids: string[]): [Project, string[]] {
   let below = -1; // the layer of the clip before
   for (const i of own) {
     const moved = { ...i, at };
-    const free = (t: Track) => t.kind === 'video' && !t.locked && isFree(next, t.id, moved);
+    const free = (t: Track) => t.kind === 'video' && !t.locked && !t.hidden && isFree(next, t.id, moved);
     let place = next.tracks.findIndex((t) => t.id === i.track);
     if (below >= 0 || !free(next.tracks[place])) {
       const top = below >= 0 ? below : place;

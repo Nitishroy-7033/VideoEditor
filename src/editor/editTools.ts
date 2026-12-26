@@ -1,7 +1,7 @@
 // The slower tools of the Edit screen: several clips as one, cuts at scene changes, a steady picture. Part of useEditor.
 import { useCallback, useRef, type RefObject } from 'react';
 import type { Engine } from '../engine/Engine';
-import { cutAt, cutsOf, mergeItems, mergeScene, takeApart, type Change } from '../model/arrange';
+import { cutAt, cutsOf, mergeItems, mergeScene, needsScene, takeApart, type Change } from '../model/arrange';
 import type { Media } from '../model/media';
 import * as P from '../model/project';
 import type { Item, Project } from '../model/project';
@@ -61,12 +61,15 @@ export function useEditTools({ engine, history, media, selected, settings, worki
     const own = chosenItems();
     if (own.length < 2) return say('Select two or more clips first. Hold Ctrl and click them.');
     if (own.some((i) => P.isLocked(p, i))) return say('One of these clips is on a locked layer');
+    if (own.some((i) => i.type !== 'audio' && p.tracks.find((t) => t.id === i.track)?.hidden)) return say('One of these clips is on a hidden layer');
     if (own.every((i) => i.type === 'effect')) return say('Select a picture, a text or a sound too');
     const ids = own.map((i) => i.id);
+    const scene = mergeScene(p, ids);
+    const cutOff = scene.background.color === 'transparent' && own.some(needsScene);
     const name = `Merged clip ${media.current.filter((m) => m.name.startsWith('Merged clip ')).length + 1}`;
     await work(`Merging ${own.length} clips`, own, async (tell) => {
       const { mergeClips } = await import('../engine/merge');
-      return mergeClips(mergeScene(p, ids), media.current, { name, short: settings.exportShort, fps: settings.exportFps, color: p.background.color }, tell);
+      return mergeClips(scene, media.current, { name, short: settings.exportShort, fps: settings.exportFps, color: p.background.color }, tell);
     }, async ({ file, clear }) => {
       const [id] = await importFiles([file]);
       const made = media.current.find((m) => m.id === id);
@@ -76,6 +79,7 @@ export function useEditTools({ engine, history, media, selected, settings, worki
       change(() => next);
       select([item]);
       if (!clear && made.kind === 'video') say('Merged. This device cannot keep empty parts see-through, so they have the color of the scene.');
+      else if (cutOff) say('Merged. Effects and blending in it do not change the layers below any more.');
       else say(`${own.length} clips are one clip now`, true);
     });
   }, [change, chosenItems, history, importFiles, media, say, select, settings.exportFps, settings.exportShort, work]);

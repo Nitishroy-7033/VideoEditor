@@ -51,6 +51,24 @@ test('merge: a blurred background is kept, but not over other pictures. A merged
   assert.deepEqual(back.map((x) => [at(r, x).at, at(r, x).start, at(r, x).end, at(r, x).media]), [[0, 0, 4, 'm'], [4, 0, 4, 'm']]);
 });
 
+test('merge: effects and blend modes keep the scene behind them, when nothing lies below', () => {
+  const { p, ids, track } = setup({ track: 'v2' }, { track: 'v2', at: 4, blend: 'multiply' }, { track: 'v1', at: 4 });
+  const back = (q: P.Project, own: string[]) => A.mergeScene(q, own).background.color;
+  assert.equal(back(p, [ids[0]]), 'transparent');
+  assert.equal(back(P.removeItem(p, ids[2]), ids.slice(0, 2)), '#000000');
+  assert.equal(back(p, ids.slice(0, 2)), 'transparent', 'the clip below would be hidden');
+  const q = { ...p, items: [...p.items, P.newItem({ type: 'effect', name: 'x', track: track.t1, effect: { kind: 'invert', amount: 50 } })] };
+  assert.equal(back(q, [ids[0], q.items[3].id]), '#000000');
+});
+
+test('merge: the sound that was taken out of a merged clip goes away with it', () => {
+  const { p, ids } = setup({ track: 'v1' }, { track: 'v1', at: 4 });
+  const [q, id] = A.mergeItems(p, ids, { id: 'new', name: 'M', kind: 'video', duration: 8 });
+  const [r] = P.detachAudio(q, id)!;
+  assert.equal(r.items.length, 2);
+  for (const now of [r, P.reverseItem(r, id, 'turned')]) assert.deepEqual(A.takeApart(now, id)![0].items.map((i) => [i.type, i.volume]), [['video', 1], ['video', 1]]);
+});
+
 test('merge: a cut merged clip gives only what is left, and can be merged again', () => {
   const { p, ids } = setup({ track: 'v1', at: 0 }, { track: 'v1', at: 4 });
   let [q, id] = A.mergeItems(p, ids, { id: 'new', name: 'M', kind: 'video', duration: 8 });
@@ -89,6 +107,9 @@ test('layouts: clips after each other come above each other, and every picture f
   near(a.x, 1 / 6, 0.002); near(b.x, 0.5); near(c.x, 5 / 6, 0.002);
   // A third of 16:9 is cut out of the middle.
   near(a.crop.l, 1 / 3, 0.002); near(a.crop.r, a.crop.l); near(a.crop.t, 0); near(a.scale, 1, 0.01);
+  // Not onto a layer that nobody sees.
+  const hidden = A.layoutItems(P.updateTrack(p, track.v2, { hidden: true }), ids.slice(0, 2), 'beside', () => 1);
+  assert.ok(ids.slice(0, 2).every((id) => at(hidden, id).track !== track.v2));
   // A second layout does not move them again.
   const r = A.layoutItems(q, ids.slice(0, 3), 'corner', () => 1);
   assert.deepEqual(r.tracks, q.tracks);

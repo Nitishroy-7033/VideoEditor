@@ -1,6 +1,6 @@
 // Writes a part of a file backwards into a new file. A player cannot run backwards, so this has to be done first.
 import {
-  AudioBufferSink, AudioBufferSource, BufferTarget, CanvasSink, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, Mp4OutputFormat, Output, VideoSample, VideoSampleSource, type WrappedCanvas,
+  AudioBufferSink, AudioBufferSource, BufferTarget, canEncodeVideo, CanvasSink, getFirstEncodableAudioCodec, getFirstEncodableVideoCodec, Mp4OutputFormat, Output, VideoSample, VideoSampleSource, WebMOutputFormat, type WrappedCanvas,
 } from 'mediabunny';
 import type { Media } from '../model/media';
 import { openInput } from './files';
@@ -8,7 +8,8 @@ import { openInput } from './files';
 export async function reverseMedia(media: Media, from: number, to: number, onProgress: (done: number) => void): Promise<File> {
   const input = await openInput(media);
   const target = new BufferTarget();
-  const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target });
+  let output: Output | null = null;
+  let clear = false; // it has see-through parts, like a merged clip
   try {
     const picture = await input.getPrimaryVideoTrack();
     const sound = await input.getPrimaryAudioTrack();
@@ -18,18 +19,20 @@ export async function reverseMedia(media: Media, from: number, to: number, onPro
     const even = (n: number) => Math.max(2, Math.round(n / 2) * 2);
     const w = even(media.width);
     const h = even(media.height);
+    const bitrate = Math.round(w * h * 30 * 0.2);
+    clear = hasPicture && (await picture.canBeTransparent()) && (await canEncodeVideo('vp9', { width: w, height: h, bitrate }));
+    output = new Output({ format: clear ? new WebMOutputFormat() : new Mp4OutputFormat({ fastStart: 'in-memory' }), target });
     let video: VideoSampleSource | null = null;
     if (hasPicture) {
-      const bitrate = Math.round(w * h * 30 * 0.2);
-      const codec = await getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], { width: w, height: h, bitrate });
+      const codec = clear ? 'vp9' : await getFirstEncodableVideoCodec(['avc', 'hevc', 'vp9', 'av1'], { width: w, height: h, bitrate });
       if (!codec) throw new Error('This device cannot write a video of this size');
-      video = new VideoSampleSource({ codec, bitrate, keyFrameInterval: 1 });
+      video = new VideoSampleSource({ codec, bitrate, keyFrameInterval: 1, alpha: clear ? 'keep' : 'discard' });
       output.addVideoTrack(video);
     }
     let audio: AudioBufferSource | null = null;
     if (sound && (await sound.canDecode())) {
       const [numberOfChannels, sampleRate] = [await sound.getNumberOfChannels(), await sound.getSampleRate()];
-      const codec = await getFirstEncodableAudioCodec(['aac', 'opus', 'mp3'], { numberOfChannels, sampleRate, bitrate: 192000 });
+      const codec = await getFirstEncodableAudioCodec(clear ? ['opus', 'vorbis'] : ['aac', 'opus', 'mp3'], { numberOfChannels, sampleRate, bitrate: 192000 });
       if (codec) { audio = new AudioBufferSource({ codec, bitrate: 192000 }); output.addAudioTrack(audio); }
     }
     if (!video && !audio) throw new Error('This format cannot be turned around');
@@ -37,7 +40,7 @@ export async function reverseMedia(media: Media, from: number, to: number, onPro
 
     // From the end to the start in short parts, because all frames of a part are in memory together.
     const part = video ? 0.8 * Math.min(1, (1920 * 1080) / (w * h)) : 1;
-    const canvases = video && new CanvasSink(picture!, { width: w, height: h, fit: 'fill' });
+    const canvases = video && new CanvasSink(picture!, { width: w, height: h, fit: 'fill', alpha: clear });
     const buffers = audio && new AudioBufferSink(sound!);
     for (let end = to; end > from + 1e-6; end -= part) {
       const start = Math.max(from, end - part);
@@ -75,11 +78,11 @@ export async function reverseMedia(media: Media, from: number, to: number, onPro
     }
     await output.finalize();
   } catch (e) {
-    if (output.state !== 'finalized') await output.cancel().catch(() => {});
+    if (output && output.state !== 'finalized') await output.cancel().catch(() => {});
     throw e;
   } finally {
     input.dispose();
   }
   const name = `${media.name.replace(/\.\w+$/, '')} (reversed)`;
-  return media.kind === 'video' ? new File([target.buffer!], `${name}.mp4`, { type: 'video/mp4' }) : new File([target.buffer!], `${name}.m4a`, { type: 'audio/mp4' });
+  return media.kind === 'video' ? new File([target.buffer!], `${name}.${clear ? 'webm' : 'mp4'}`, { type: clear ? 'video/webm' : 'video/mp4' }) : new File([target.buffer!], `${name}.m4a`, { type: 'audio/mp4' });
 }
