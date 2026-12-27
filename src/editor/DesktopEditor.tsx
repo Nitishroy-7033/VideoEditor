@@ -1,8 +1,8 @@
 // Desktop layout: a top bar above a work area of panels. See Dock.tsx for moving the panels.
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, Fragment, useContext, useEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { clipBeside, endOf, isVisual, totalLength, type ItemType } from '../model/project';
-import type { Settings } from '../model/settings';
+import { keyOf, type Settings } from '../model/settings';
 import { DockArea, LayoutMenu, PAGE, useDock, type Dock } from './Dock';
 import {
   BrandPanel, CaptionPanel, EffectLibrary, HelpPanel, MediaPanel, ProjectsPanel, ShapePanel, SoundLibrary, TemplatePanel, TextLibrary, TransitionLibrary,
@@ -214,14 +214,25 @@ function TimelineTool({ ed, tool }: { ed: Editor; tool: Tool }) {
   }
 }
 
+/** The tools of the timeline. The trim tools work on the sides of a clip (ripple, roll) or on the clip itself (slip, slide). */
+const EDIT_TOOLS = [
+  ['select', 'cursor', 'Select'], ['cut', 'scissors', 'Cut'],
+  ['ripple', 'ripple', 'Ripple: trim and move what follows'], ['roll', 'roll', 'Roll: move the cut between two clips'],
+  ['slip', 'slip', 'Slip: show another part of the file'], ['slide', 'slide', 'Slide: move between the neighbours'],
+] as const;
+
 function TimelinePanel() {
   const { ed } = useShared();
   return (
     <div className="tlcard">
       <div className="tlbar">
-        <Pop label="Tool" button={<Icon name={ed.tool === 'cut' ? 'scissors' : 'cursor'} size={14} />}>
-          <MenuItem icon="cursor" active={ed.tool === 'select'} onClick={() => ed.setTool('select')}>Select (V)</MenuItem>
-          <MenuItem icon="scissors" active={ed.tool === 'cut'} onClick={() => ed.setTool('cut')}>Cut (C)</MenuItem>
+        <Pop label="Tool" button={<Icon name={EDIT_TOOLS.find(([id]) => id === ed.tool)![1]} size={14} />}>
+          {EDIT_TOOLS.map(([id, icon, name], n) => (
+            <Fragment key={id}>
+              {n === 2 && <><hr /><span className="pop__title">Trim</span></>}
+              <MenuItem icon={icon} active={ed.tool === id} onClick={() => ed.setTool(id)}>{name}{keyOf(ed.settings.keys, id) ? ` (${keyOf(ed.settings.keys, id)})` : ''}</MenuItem>
+            </Fragment>
+          ))}
         </Pop>
         <span className="tlbar__sep" />
         <IconButton icon="undo" label="Undo" variant="soft" size={15} disabled={!ed.canUndo} onClick={ed.undo} />

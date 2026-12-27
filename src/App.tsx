@@ -71,6 +71,8 @@ export default function App() {
         copy: now.copy, paste: now.paste, duplicate: now.duplicate, undo: now.undo, redo: now.redo,
         all: () => now.select(now.project.items.map((i) => i.id)), link: now.link, marker: now.marker, chapter: now.chapter, rangeIn: () => now.markRange('from'), rangeOut: () => now.markRange('to'), keyframe: now.toggleKey,
         freeze: () => void now.freeze(), select: () => now.setTool('select'), cut: () => now.setTool('cut'),
+        ripple: () => now.setTool('ripple'), roll: () => now.setTool('roll'), slip: () => now.setTool('slip'), slide: () => now.setTool('slide'),
+        insert: () => now.placeSource('insert', now.item?.track), overwrite: () => now.placeSource('overwrite', now.item?.track),
         viewEdit: () => now.setView('edit'), viewAudio: () => now.setView('audio'), viewColor: () => now.setView('color'), viewEffects: () => now.setView('effects'), viewExport: () => now.setView('export'),
         snap: () => now.setSettings({ snap: !settings.snap }),
         zoomIn: () => now.setZoom((z) => Math.min(MAX_ZOOM, z * 1.25)), zoomOut: () => now.setZoom((z) => Math.max(MIN_ZOOM, z / 1.25)),

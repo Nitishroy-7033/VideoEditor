@@ -244,17 +244,19 @@ export class Engine {
   private node(item: Item): Node | null {
     const media = item.media ? this.media.get(item.media) : undefined;
     if (!media?.url) return null;
+    // A large video plays from its small copy when there is one.
+    const url = media.proxyUrl ?? media.url;
     const known = this.nodes.get(item.id);
-    if (known?.url === media.url) return known;
+    if (known?.url === url) return known;
     if (known) this.drop(item.id);
     const el = document.createElement('video');
     el.playsInline = true;
     el.preload = 'auto';
-    const node: Node = { el, url: media.url, chain: null, wanted: -1, failed: false, track: item.track };
+    const node: Node = { el, url, chain: null, wanted: -1, failed: false, track: item.track };
     el.addEventListener('loadeddata', () => this.request());
     el.addEventListener('seeked', () => this.request());
     el.addEventListener('error', () => { node.failed = true; this.request(); });
-    el.src = media.url;
+    el.src = url;
     this.connect(node);
     this.nodes.set(item.id, node);
     return node;

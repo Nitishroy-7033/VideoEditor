@@ -7,7 +7,7 @@ import {
   Pause, Pencil, PenTool, PictureInPicture2, Pipette, Play, Plus, RectangleHorizontal, Redo2, Replace, Rewind, RotateCw, Scissors, ScrollText, Search, Settings, Shapes, Share2, SkipBack,
   ScanFace, SkipForward, SlidersHorizontal, Snowflake, Sparkles, Square, SquareDashed, SquareSplitHorizontal, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart,
   Columns2, Images, ImagePlus, Paintbrush, PaintRoller, Rainbow, Spline,
-  Target, Trash2, Type, UserRound, Undo2, UnfoldVertical, Ungroup, Upload, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut, FileMusic, History, Archive, FileUp, type LucideIcon,
+  Target, Trash2, Type, UserRound, Undo2, UnfoldVertical, Ungroup, Upload, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut, FileMusic, History, Archive, FileUp, BetweenVerticalStart, SeparatorVertical, ChevronsLeftRight, ArrowLeftRight, ArrowBigRightDash, ArrowDownToLine, SquarePlay, Layers, type LucideIcon,
 } from 'lucide-react';
 
 const ICONS: Record<string, LucideIcon> = {
@@ -25,6 +25,7 @@ const ICONS: Record<string, LucideIcon> = {
   cornerTL: ArrowUpLeft, cornerTR: ArrowUpRight, cornerBL: ArrowDownLeft, cornerBR: ArrowDownRight, merge: Group, unmerge: Ungroup,
   curve: Spline, compare: Columns2, falseColors: Rainbow, still: ImagePlus, stills: Images, copyGrade: Paintbrush, pasteGrade: PaintRoller,
   history: History, backup: Archive, openFile: FileUp,
+  ripple: BetweenVerticalStart, roll: SeparatorVertical, slip: ChevronsLeftRight, slide: ArrowLeftRight, insert: ArrowBigRightDash, overwrite: ArrowDownToLine, source: SquarePlay, proxy: Layers,
 };
 const FILLED = new Set(['play', 'pause', 'skipBack', 'skipFwd']);
 

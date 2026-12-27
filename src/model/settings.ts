@@ -18,6 +18,8 @@ export interface Settings {
   wheel: 'scroll' | 'sideways' | 'zoom';
   film: boolean;
   waves: boolean;
+  /** Smaller copies of large videos for smooth playback. Export always uses the real files. */
+  proxies: boolean;
   closeGap: boolean;
   /** The lane with the chapters, under the layers. */
   chapterLane: boolean;
@@ -59,7 +61,7 @@ export interface Settings {
 
 export const DEFAULTS: Settings = {
   version: 2, accent: '#E0B65A', tone: 'dark', size: 100, motion: true,
-  snap: true, snapPixels: 8, edgeSpeed: 1, rowHeight: 0, follow: 'page', wheel: 'scroll', film: true, waves: true, closeGap: false, chapterLane: false,
+  snap: true, snapPixels: 8, edgeSpeed: 1, rowHeight: 0, follow: 'page', wheel: 'scroll', film: true, waves: true, proxies: true, closeGap: false, chapterLane: false,
   volume: 1, loop: false, previewShort: 720, guides: 'none', previewSnap: true, time: 'frames', frameStep: 1, secondStep: 1,
   stillLength: 4, textLength: 4, effectLength: 4, transition: 0.6, font: 'Segoe UI', textColor: '#FFFFFF', ratio: '16:9', fitRatio: true, start: 'home',
   exportShort: 1080, exportFps: 30, exportQuality: 'good', exportName: 'project', exportShow: false, chapterFile: true, output: {},
@@ -135,6 +137,8 @@ export const ACTIONS = [
   { id: 'freeze', group: 'Edit', name: 'Freeze frame', key: 'F' },
   { id: 'rangeIn', group: 'Edit', name: 'Export from here', key: 'I' },
   { id: 'rangeOut', group: 'Edit', name: 'Export up to here', key: 'O' },
+  { id: 'insert', group: 'Edit', name: 'Insert the marked part of the source', key: ',' },
+  { id: 'overwrite', group: 'Edit', name: 'Overwrite with the marked part of the source', key: '.' },
   { id: 'viewEdit', group: 'View', name: 'Edit screen', key: 'Alt+1' },
   { id: 'viewAudio', group: 'View', name: 'Audio screen', key: 'Alt+2' },
   { id: 'viewColor', group: 'View', name: 'Color screen', key: 'Alt+3' },
@@ -142,6 +146,10 @@ export const ACTIONS = [
   { id: 'viewExport', group: 'View', name: 'Export screen', key: 'Alt+5' },
   { id: 'select', group: 'View', name: 'Select tool', key: 'V' },
   { id: 'cut', group: 'View', name: 'Cut tool', key: 'C' },
+  { id: 'ripple', group: 'View', name: 'Ripple trim tool', key: 'B' },
+  { id: 'roll', group: 'View', name: 'Roll tool', key: 'R' },
+  { id: 'slip', group: 'View', name: 'Slip tool', key: 'Y' },
+  { id: 'slide', group: 'View', name: 'Slide tool', key: 'U' },
   { id: 'snap', group: 'View', name: 'Snapping on or off', key: 'N' },
   { id: 'zoomIn', group: 'View', name: 'Zoom in the timeline', key: '+' },
   { id: 'zoomOut', group: 'View', name: 'Zoom out the timeline', key: '-' },

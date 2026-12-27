@@ -33,6 +33,8 @@ export function unpackBackup(bytes: Uint8Array): { saved: Saved; files: Map<stri
   for (const e of entries) if (e.name.startsWith('media/')) files.set(e.name.slice(6), e.data);
   const now = Date.now();
   const id = newId();
-  const saved: Saved = { ...head.saved, id, changed: now, project: { ...head.saved.project, id, changed: now } };
+  // Proxies are not in a backup. They are made again on the device that opens it.
+  const media = head.saved.media.map(({ proxy: _proxy, ...m }) => m);
+  const saved: Saved = { ...head.saved, id, changed: now, media, project: { ...head.saved.project, id, changed: now } };
   return { saved, files };
 }

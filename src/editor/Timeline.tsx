@@ -4,6 +4,7 @@ import { Icon } from '../components/Icon';
 import { PEAKS_PER_SECOND, type Media } from '../model/media';
 import { addTrack, chapterTime, clamp, closeGapAt, closeGaps, copyTrack, endOf, HIGHEST, insertItems, isLocked, removeChapter, updateChapter, isOnly, type Item, itemById, keyTimes, kindFor, lengthOf, LOWEST, moveTrack, onlyTrack, removeTrack, sourceAt, totalLength, type Track, type TrackKind, trimLinked, updateTrack, withLinks } from '../model/project';
 import { rangeOf, setRange } from '../model/output';
+import { canSlip, rippleTrim, rollEdit, slideItem, slipItem } from '../model/trims';
 import { token } from './look';
 import { mediaItem, onTime, type Editor } from './useEditor';
 import { VolumeLine } from './VolumeLine';
@@ -27,7 +28,9 @@ type Drag =
   | { mode: 'l' | 'r'; id: string }
   | { mode: 'range'; side: 'from' | 'to' } // an end of the part to export
   | { mode: 'chapter'; id: string } // the start of a chapter
-  | { mode: 'move'; id: string; grab: number; x: number; y: number };
+  | { mode: 'move'; id: string; grab: number; x: number; y: number }
+  /** The slip and slide tools: `last` is the time of the pointer at the step before. */
+  | { mode: 'slip' | 'slide'; id: string; last: number };
 interface Point { clientX: number; clientY: number }
 interface Ghost { id: string; at: number; track: string }
 /**
@@ -239,8 +242,15 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
     }
     if (d.mode === 'range') { const at = snap(time, 'range'); return ed.change((p) => setRange(p, d.side, at), 'range'); }
     if (d.mode === 'chapter') { const at = snap(time, d.id); return ed.change((p) => updateChapter(p, d.id, { at }), `${d.id}:chapter`); }
+    if (d.mode === 'slip' || d.mode === 'slide') {
+      const by = time - d.last;
+      d.last = time;
+      return ed.change((p) => (d.mode === 'slip' ? slipItem(p, d.id, by) : slideItem(p, d.id, by)), `${d.id}:${d.mode}`);
+    }
     const to = snap(time, d.id);
-    ed.change((p) => trimLinked(p, d.id, d.mode as 'l' | 'r', to), `${d.id}:trim`);
+    const side = d.mode as 'l' | 'r';
+    const trim = ed.tool === 'ripple' ? rippleTrim : ed.tool === 'roll' ? rollEdit : trimLinked;
+    ed.change((p) => trim(p, d.id, side, to), `${d.id}:trim`);
   }
 
   // The scrolling below runs between two drawings, so it needs the newest version of this.
@@ -314,7 +324,10 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
     if (e.ctrlKey || e.metaKey || e.shiftKey) return ed.toggleSelected(item.id);
     if (!several(item.id)) ed.setSelected(item.id);
     if (movers(item.id).some((id) => { const i = itemById(project, id)!; return i.link && i.link === item.link && isLocked(project, i); }) && !locked) return ed.say('A linked clip is on a locked layer');
-    if (!locked) grab(e, { mode: 'move', id: item.id, grab: time - item.at, x: e.clientX, y: e.clientY });
+    if (locked) return;
+    if (ed.tool === 'slip' && !canSlip(item)) return ed.say('Only a video or sound clip without a speed curve can slip');
+    if (ed.tool === 'slip' || ed.tool === 'slide') return grab(e, { mode: ed.tool, id: item.id, last: time });
+    grab(e, { mode: 'move', id: item.id, grab: time - item.at, x: e.clientX, y: e.clientY });
   }
 
   function openMenu(e: React.MouseEvent, track: string, clip?: string) {
@@ -399,7 +412,7 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
 
   return (
     <div
-      ref={scroller} className={`tl tl--${variant} ${ed.tool === 'cut' ? 'is-cutting' : ''} ${ed.view === 'audio' && variant === 'desktop' ? 'is-sound' : ''} ${settings.film ? '' : 'no-film'} ${settings.waves ? '' : 'no-waves'}`}
+      ref={scroller} className={`tl tl--${variant} ${ed.tool === 'cut' ? 'is-cutting' : ''} ${ed.tool === 'slip' || ed.tool === 'slide' ? 'is-sliding' : ''} ${ed.view === 'audio' && variant === 'desktop' ? 'is-sound' : ''} ${settings.film ? '' : 'no-film'} ${settings.waves ? '' : 'no-waves'}`}
       style={{ ['--head' as string]: `${head}px`, ...(settings.rowHeight && { ['--row' as string]: `${settings.rowHeight}px` }) }}
       onScroll={() => { look(); showHead(); }} onPointerMove={onMove} onPointerUp={up} onPointerCancel={up}
       onDragOver={dragOver} onDragLeave={dragLeave} onDrop={drop}

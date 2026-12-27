@@ -14,8 +14,11 @@ export interface MediaMeta {
   peaks: number[];
   /** Taken out of the library, but a step back may still need it. */
   removed?: boolean;
+  /** A small copy for playback is stored next to the file. */
+  proxy?: boolean;
 }
-export interface Media extends MediaMeta { url: string }
+/** `proxyUrl`: the small copy, which only the playback in the editor uses. */
+export interface Media extends MediaMeta { url: string; proxyUrl?: string }
 
 export const PEAKS_PER_SECOND = 25;
 const FRAME_HEIGHT = 72;

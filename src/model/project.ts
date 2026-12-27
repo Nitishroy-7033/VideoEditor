@@ -87,7 +87,31 @@ export interface Mask {
   points?: [number, number][];
   /** Moves the edge out or in, -100 to 100. */
   grow?: number;
+  /** For the shape `polygon`: how many corners, 3 to 12. */
+  sides?: number;
 }
+/**
+ * The edge of a picture: round corners, a soft edge, a border and a shadow.
+ * The amounts go from 0 to 100 and are parts of the shorter side of the picture, so they look the same at every size.
+ */
+export interface Frame {
+  round: number; // 100: half the shorter side, a full circle at the ends
+  /** Own roundness of each corner: top left, top right, bottom right, bottom left. Without it all have `round`. */
+  corners?: [number, number, number, number];
+  soft: number; // soft edge
+  border: number; // width
+  borderColor: string;
+  /** The border lies around the picture instead of on its edge. */
+  outside?: boolean;
+  shadow: number; // how dark
+  shadowColor: string;
+  shadowBlur: number;
+  shadowX: number; // -100 to 100
+  shadowY: number;
+}
+export const NO_FRAME: Frame = { round: 0, soft: 0, border: 0, borderColor: '#FFFFFF', shadow: 0, shadowColor: '#000000', shadowBlur: 30, shadowX: 0, shadowY: 15 };
+/** Does the frame change how the picture looks? */
+export const hasFrame = (f?: Frame): f is Frame => !!f && (f.round > 0 || !!f.corners?.some((c) => c > 0) || f.soft > 0 || f.border > 0 || f.shadow > 0);
 /** From one point to the next the speed changes evenly. `at` is a place in the file in seconds, so a trim or a cut does not change it. */
 export interface RampPoint { at: number; speed: number }
 export interface Eq { low: number; mid: number; high: number } // decibel, -12 to 12
@@ -136,6 +160,9 @@ export interface Item {
   flipX: boolean;
   flipY: boolean;
   crop: { l: number; t: number; r: number; b: number }; // parts cut off, 0 to 0.9
+  /** The crop keeps this width / height, in pixels of the picture. */
+  cropRatio?: number;
+  frame?: Frame;
   blend: string;
   opacity: number; // 0 to 1
   adjust: Adjust;
@@ -381,7 +408,7 @@ const REST: Record<string, unknown> = {
 const CURVES = 'grade.curves.';
 const restOf = (path: string): unknown => (path in REST ? REST[path] : path.startsWith(CURVES) ? startCurve(path.slice(CURVES.length) as CurveKey) : 0);
 /** Parts of a clip that are only there while something in them is used. Their values can have keyframes before that. */
-const EMPTY: Record<string, object> = { eq: { low: 0, mid: 0, high: 0 }, fx: {}, wheels: NO_WHEELS, grade: {}, 'grade.curves': {} };
+const EMPTY: Record<string, object> = { frame: NO_FRAME, eq: { low: 0, mid: 0, high: 0 }, fx: {}, wheels: NO_WHEELS, grade: {}, 'grade.curves': {} };
 
 type Bag = Record<string, unknown>;
 const readPath = (item: Item, path: string): unknown => path.split('.').reduce<unknown>((o, k) => (o as Bag | null | undefined)?.[k], item);

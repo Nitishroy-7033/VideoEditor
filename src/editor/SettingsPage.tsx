@@ -90,6 +90,7 @@ export function SettingsPage({ ed, dock }: { ed: Editor; dock?: Dock }) {
     { page: 'Timeline', title: 'Chapter lane', hint: 'Named parts for YouTube, under the layers. Not shown in the video.', words: 'youtube timestamps markers', keys: ['chapterLane'], control: on('chapterLane', 'Chapter lane') },
 
     { page: 'Preview', title: 'Preview quality', hint: 'Lower is faster. The exported video does not change.', words: 'resolution performance', keys: ['previewShort'], control: pick('previewShort', 'Preview quality', { 480: 'Fast', 720: 'Normal', 1080: 'Sharp' }) },
+    { page: 'Preview', title: 'Proxies for large videos', hint: 'Plays videos larger than Full HD from a small copy, so playback is smooth. The export always uses the real file.', words: 'proxy 4k performance smooth', keys: ['proxies'], control: on('proxies', 'Proxies for large videos') },
     { page: 'Preview', title: 'Help lines', hint: 'Only on your screen, never in the video.', words: 'guides grid safe', keys: ['guides'], control: pick('guides', 'Help lines', { none: 'None', thirds: 'Thirds', center: 'Middle', safe: 'Safe area' }) },
     { page: 'Preview', title: 'Snap to the middle', hint: 'When you drag a clip in the picture.', keys: ['previewSnap'], control: on('previewSnap', 'Snap to the middle') },
     { page: 'Preview', title: 'Listening volume', hint: 'Only how loud you hear it here.', words: 'sound audio', keys: ['volume'], control: slide('volume', 'Listening volume', (v) => `${Math.round(v * 100)}%`, 0.01) },

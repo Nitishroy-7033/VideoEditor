@@ -96,7 +96,7 @@ export async function cleanFiles() {
   // An older state can bring a file back, so its files count as used.
   const used = new Set([...(await listProjects()), ...(await allVersions()).map((v) => v.saved)].flatMap((p) => p.media.map((m) => m.id)));
   const keys = await run<IDBValidKey[]>('files', 'readonly', (s) => s.getAllKeys());
-  for (const key of keys) if (!used.has(String(key))) await run('files', 'readwrite', (s) => s.delete(key));
+  for (const key of keys) if (!used.has(String(key).replace(/\.proxy$/, ''))) await run('files', 'readwrite', (s) => s.delete(key));
   await cleanLuts();
 }
 

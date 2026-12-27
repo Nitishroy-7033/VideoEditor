@@ -140,6 +140,21 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .media__del { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--radius-s); background: var(--shade-strong); color: var(--ink-light); opacity: 0; }
 .media__item:hover .media__del, .media__del:focus-visible, .sheet .media__del { opacity: 1; }
 .media__find { width: 100%; }
+.media__src { position: absolute; top: 4px; left: 4px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--radius-s); background: var(--shade-strong); color: var(--ink-light); opacity: 0; }
+.media__item:hover .media__src, .media__src:focus-visible, .media__src.is-active, .sheet .media__src { opacity: 1; }
+.media__src.is-active { background: var(--accent); color: var(--on-accent); }
+.media__proxy { position: absolute; top: 4px; right: 30px; padding: var(--space-2) var(--space-4); border-radius: var(--radius-s); background: var(--shade-strong); color: var(--ink-light); font-size: var(--type-caption); }
+/* The source of three-point editing */
+.source { display: grid; gap: var(--space-8); margin: 0 var(--space-12) var(--space-10); padding: var(--space-8); border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--inset); }
+.source__head { display: flex; align-items: center; gap: var(--space-6); }
+.source__name { flex: 1; min-width: 0; overflow: hidden; font-size: var(--type-body); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.source__video { width: 100%; aspect-ratio: 16 / 9; border-radius: var(--radius); background: var(--app); cursor: pointer; }
+.source__video.is-sound { aspect-ratio: auto; height: var(--control-xl); cursor: default; }
+.source__bar { position: relative; }
+.source__mark { position: absolute; top: 0; bottom: 0; border-radius: var(--radius-s); background: var(--tint-2); pointer-events: none; }
+.source__times { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); }
+.source__times .btn { font-family: var(--font-mono); }
+.source__length { color: var(--text-3); font: var(--type-small) var(--font-mono); }
 .media__missing { margin: 0 var(--space-12) var(--space-8); }
 /* Older versions of a project */
 .versions { display: grid; gap: var(--space-4); max-height: 320px; overflow-y: auto; }
@@ -288,6 +303,7 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .tl__row.is-hidden .tl__lane { opacity: .35; }
 .tl__row.is-locked .tl__lane { background: repeating-linear-gradient(135deg, var(--tint-1) 0 6px, transparent 6px 12px), var(--inset); }
 .tl.is-cutting .clip { cursor: crosshair; }
+.tl.is-sliding .clip { cursor: ew-resize; }
 .tl__snap { position: absolute; z-index: 5; top: 0; bottom: 0; width: 1px; background: var(--warn); pointer-events: none; }
 /* While dragging: where the clip will start. A chip in the ruler, and a line in the layer for files of the computer. */
 .tl__droptime { position: absolute; z-index: 2; bottom: 2px; padding: 0 var(--space-4); border-radius: var(--radius-s); background: var(--accent); color: var(--on-accent); font-weight: 600; pointer-events: none; white-space: nowrap; }

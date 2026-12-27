@@ -7,6 +7,7 @@ import { endOf, type Item, MAX_STILL, newItem, noAuto, SHORTEST, updateItem, typ
 import { ACTIONS, keyOf } from '../model/settings';
 import { Button, ColorField, IconButton, MenuItem, Pop, Row, Search, Section, Segmented, Select, SliderRow } from './ui';
 import { carried, type Carry } from './Timeline';
+import { SourcePanel } from './SourcePanel';
 import { tc, type Editor } from './useEditor';
 
 const has = (name: string, find: string) => name.toLowerCase().includes(find.trim().toLowerCase());
@@ -57,6 +58,8 @@ export function MediaPanel({ ed, onOpen, only }: { ed: Editor; onOpen(): void; o
           ))}
         </Pop>
       </div>
+      <SourcePanel ed={ed} />
+      {ed.proxying && <p className="hint media__missing" role="status">Making a proxy for "{ed.proxying.name}": {Math.round(ed.proxying.done * 100)}%</p>}
       {ed.missing.length > 0 && (
         <p className="note note--bad media__missing">{ed.missing.length} file{ed.missing.length > 1 ? 's' : ''} of this project could not be found. Press "Find file" on {ed.missing.length > 1 ? 'each' : 'it'} to pick it again.</p>
       )}
@@ -73,6 +76,8 @@ export function MediaPanel({ ed, onOpen, only }: { ed: Editor; onOpen(): void; o
               <em>{m.kind === 'image' ? 'Picture' : tc(m.duration, false)}</em>
             </button>
             {!m.url && <Button icon="search" className="media__find" title={`Pick ${m.name} again`} onClick={() => pickAgain(m.id)}>Find file</Button>}
+            {m.kind !== 'image' && m.url && <button type="button" className={`media__src ${ed.source?.id === m.id ? 'is-active' : ''}`} aria-label={`Use ${m.name} as source`} title="Use as source: mark a part and insert it at the playhead" onClick={() => ed.setSource(m.id)}><Icon name="source" size={12} /></button>}
+            {m.proxyUrl && <span className="media__proxy" title="Plays from a small copy. The export uses the real file.">Proxy</span>}
             <button type="button" className="media__del" aria-label={`Remove ${m.name}`} title="Remove from this project" onClick={() => ed.removeMedia(m.id)}><Icon name="x" size={12} /></button>
             <figcaption title={m.name}>{m.name}</figcaption>
           </figure>

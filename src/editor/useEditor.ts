@@ -17,6 +17,8 @@ import { getPlatform } from '../platform';
 import { onlyLike } from '../model/grade';
 import { useBackupTools } from './backupTools';
 import { useEditTools } from './editTools';
+import { useSourceTools } from './sourceTools';
+import type { TrimTool } from '../model/trims';
 import type { Keyed } from './ui';
 import { useColor } from './useColor';
 
@@ -25,7 +27,7 @@ const SETTINGS = 'video-editor:settings';
 
 export const CHROMA: P.Chroma = { color: NEW_COLORS.screen, amount: 40, soft: 20, spill: 80 };
 
-const toMeta = ({ url: _url, ...meta }: Media): MediaMeta => meta;
+const toMeta = ({ url: _url, proxyUrl: _proxy, ...meta }: Media): MediaMeta => meta;
 const message = (e: unknown) => (e instanceof Error && e.message ? e.message : 'Something went wrong');
 
 function readSettings(): Settings {
@@ -90,7 +92,7 @@ export function useEditor() {
   const [busy, setBusy] = useState(0);
   const [settings, setSettingsState] = useState(readSettings);
   const [zoom, setZoom] = useState(60); // pixels for one second
-  const [tool, setTool] = useState<'select' | 'cut'>('select');
+  const [tool, setTool] = useState<'select' | 'cut' | TrimTool>('select');
   const [drawing, setDrawing] = useState<Drawing | null>(null);
   const [picking, setPicking] = useState<false | 'neutral' | 'chroma' | 'only'>(false); // choosing a color in the picture
   const [recording, setRecording] = useState(false);
@@ -637,6 +639,11 @@ export function useEditor() {
     }
   }, [say]);
 
+  const sources = useSourceTools({ engine, history, media, settings, mediaItem, change, setSelected, touched, say });
+  const { runProxies } = sources;
+  const files = media.current.length;
+  useEffect(() => { void runProxies(); }, [files, project.id, runProxies]);
+
   const backup = useBackupTools({ history, media, save, openProject, listProjects, saveAs, touched, say });
 
   const snapshot = useCallback(async () => {
@@ -934,7 +941,7 @@ export function useEditor() {
     canUndo: history.current.past.length > 0, canRedo: history.current.future.length > 0,
     toast, setToast, say, saved, save, busy,
     settings, setSettings, zoom, setZoom, tool, setTool, loop, setLoop, picking, setPicking, pickColor, drawing, setDrawing, drawn, follow,
-    projects, openProject, newProject, ...backup, duplicateProject, deleteProject, renameProject, home, setHome, goHome,
+    projects, openProject, newProject, ...backup, ...sources, duplicateProject, deleteProject, renameProject, home, setHome, goHome,
     importFiles, addMedia, removeMedia, addShape, addSticker, addSound, addText, addEffect, addTransition, applyTemplate,
     textItem, effectItem, dropItem, dropTransition,
     color, split, splitOne, link, linked, remove, duplicate, copy, paste, detach, setSpeed, setRamp, toggleRamp, changeSpeed, toggleStop, marker, chapter, record, recording, ...editTools,
