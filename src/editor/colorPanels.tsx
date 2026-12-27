@@ -4,20 +4,20 @@ import { Icon } from '../components/Icon';
 import { FILTERS, lookCss } from '../data/catalog';
 import { hasLut, recolor, wheelColor } from '../engine/chroma';
 import {
-  addPoint, cleanGrade, curveReader, FALSE_COLORS, gradeChange, HUE_CURVES, hueReader, isHueCurve, movePoint, NO_GRADE, removePoint, SKIN, startCurve, takesGrade, VALUE_CURVES, withCurve,
+  addPoint, cleanGrade, curveReader, FALSE_COLORS, gradeChange, HUE_CURVES, hueReader, isHueCurve, isIdle, movePoint, NO_GRADE, removePoint, SKIN, startCurve, takesGrade, ungraded, VALUE_CURVES, withCurve,
   type CurveKey, type Grade, type Only, type Point,
 } from '../model/grade';
 import { READY_LOOKS } from '../model/lut';
-import { noAuto, NO_WHEEL, NO_WHEELS, type Adjust, type Item, type Wheel, type Wheels } from '../model/project';
-import { Button, IconButton, MenuItem, PointCurve, Pop, Range, Section, Segmented, SliderRow, SpanRow } from './ui';
-import { keyedOf, tc, type Editor } from './useEditor';
+import { noAuto, NO_WHEEL, NO_WHEELS, posed, type Adjust, type Item, type Wheel, type Wheels } from '../model/project';
+import { Button, IconButton, Keyable, KeyButton, MenuItem, PointCurve, Pop, Range, Section, Segmented, SliderRow, SpanRow, type Keyed } from './ui';
+import { keyedOf, tc, useTimeIf, type Editor } from './useEditor';
 
 /* ---------- Adjust ---------- */
 
 export function AdjustPanel({ ed, item }: { ed: Editor; item: Item }) {
   const a = item.adjust;
   const slider = (key: keyof Adjust, label: string, rest: { min?: number; max?: number; tone?: 'temp' | 'tint' | 'hue' } = {}) => (
-    <SliderRow label={label} value={a[key] ?? 0} onChange={(v) => ed.edit({ adjust: { ...a, [key]: v } }, `adjust-${key}`)} keyed={keyedOf(ed, item, `adjust.${key}`)} {...rest} />
+    <SliderRow label={label} value={Math.round(a[key] ?? 0)} onChange={(v) => ed.edit({ adjust: { ...a, [key]: v } }, `adjust-${key}`)} keyed={keyedOf(ed, item, `adjust.${key}`)} {...rest} />
   );
   const reset = (...keys: (keyof Adjust)[]) => () => ed.edit({ ...noAuto(item, ...keys.map((k) => `adjust.${k}`)), adjust: { ...a, ...Object.fromEntries(keys.map((k) => [k, 0])) } });
   const thumb = ed.media.find((m) => m.id === item.media)?.frames[0];
@@ -26,11 +26,11 @@ export function AdjustPanel({ ed, item }: { ed: Editor; item: Item }) {
     <div className="panel-body">
       <header className="panel-head">
         <h2>Adjust Colors</h2>
-        <button type="button" className="link" onClick={() => ed.edit({ ...gradeChange(item, NO_GRADE), opacity: 1 })}>Reset all</button>
+        <button type="button" className="link" onClick={() => ed.edit({ ...gradeChange(item, NO_GRADE), ...noAuto(ungraded(item), 'opacity'), opacity: 1 })}>Reset all</button>
       </header>
       {!text && (
         <div className="grid2">
-          <Button icon="wand" title="Sets exposure and the highlights wheel, so that grey is grey in the picture at the playhead" disabled={ed.color.busy} onClick={() => void ed.color.auto()}>Auto color</Button>
+          <Button icon="wand" title="Sets exposure and the highlights wheel for the whole clip, so that grey is grey in the picture at the playhead" disabled={ed.color.busy} onClick={() => void ed.color.auto()}>Auto color</Button>
           <MatchMenu ed={ed} item={item} />
         </div>
       )}
@@ -64,27 +64,27 @@ export function AdjustPanel({ ed, item }: { ed: Editor; item: Item }) {
         {slider('hue', 'Hue', { min: 0, max: 360, tone: 'hue' })}
       </Section>
       {!text && <OnlySection ed={ed} item={item} />}
-      <Section title="Detail" closed onReset={() => ed.edit({ ...noAuto(item, 'adjust.sharpness', 'adjust.blur'), opacity: 1, adjust: { ...a, sharpness: 0, blur: 0 } })}>
+      <Section title="Detail" closed onReset={() => ed.edit({ ...noAuto(item, 'adjust.sharpness', 'adjust.blur', 'opacity'), opacity: 1, adjust: { ...a, sharpness: 0, blur: 0 } })}>
         {slider('sharpness', 'Sharpness', { min: 0 })}
         {slider('blur', 'Blur', { min: 0 })}
-        <SliderRow label="Opacity" min={0} max={100} value={Math.round(item.opacity * 100)} onChange={(v) => ed.edit({ opacity: v / 100 }, 'opacity')} />
+        <SliderRow label="Opacity" min={0} max={100} value={Math.round(item.opacity * 100)} onChange={(v) => ed.edit({ opacity: v / 100 }, 'opacity')} keyed={keyedOf(ed, item, 'opacity')} />
       </Section>
       {!text && <LutSection ed={ed} item={item} thumb={thumb} />}
       {!text && <PresetSection ed={ed} />}
-      <Section title="Filters" onReset={() => ed.edit({ filter: 'none', filterAmount: 1 })}>
+      <Section title="Filters" onReset={() => ed.edit({ ...noAuto(item, 'filterAmount'), filter: 'none', filterAmount: 1 })}>
         {item.filter !== 'none' && (
-          <SliderRow label="Strength" min={0} max={100} value={Math.round(item.filterAmount * 100)} onChange={(v) => ed.edit({ filterAmount: v / 100 }, 'filterAmount')} />
+          <SliderRow label="Strength" min={0} max={100} value={Math.round(item.filterAmount * 100)} onChange={(v) => ed.edit({ filterAmount: v / 100 }, 'filterAmount')} keyed={keyedOf(ed, item, 'filterAmount')} />
         )}
         <div className="filters">
           {FILTERS.map((f) => (
-            <button key={f.id} type="button" aria-pressed={item.filter === f.id} className={`filter ${item.filter === f.id ? 'is-active' : ''}`} onClick={() => ed.edit({ filter: f.id })}>
+            <button key={f.id} type="button" aria-pressed={item.filter === f.id} className={`filter ${item.filter === f.id ? 'is-active' : ''}`} onClick={() => ed.edit(f.id === 'none' ? { ...noAuto(item, 'filterAmount'), filter: 'none', filterAmount: item.filterAmount } : { filter: f.id })}>
               <span className="filter__img" style={{ filter: lookCss(f.id) || undefined, backgroundImage: thumb ? `url(${thumb})` : undefined }} />
               <span>{f.name}</span>
             </button>
           ))}
         </div>
         {!text && item.filter !== 'none' && (
-          <Button onClick={() => { ed.change((p) => ({ ...p, items: p.items.map((i) => (i.type === 'video' || i.type === 'image' ? { ...i, filter: item.filter, filterAmount: item.filterAmount } : i)) })); ed.say('Filter used on all clips', true); }}>
+          <Button onClick={() => { ed.change((p) => ({ ...p, items: p.items.map((i) => (takesGrade(i) && i.id !== item.id ? { ...i, ...noAuto(i, 'filterAmount'), filter: item.filter, filterAmount: item.filterAmount } : i)) })); ed.say('Filter used on all clips', true); }}>
             Use on all clips
           </Button>
         )}
@@ -127,22 +127,22 @@ function OnlyBody({ ed, item }: { ed: Editor; item: Item }) {
     <>
       <div className="grid3">
         <Button icon="dropper" className={picking ? 'is-on' : ''} title="Click a color in the picture" onClick={pick}>Pick</Button>
-        <Button title="Chooses the colors of skin" onClick={() => { ed.setPicking(false); ed.edit({ grade: { ...others, only: { ...SKIN, toHue: only?.toHue ?? 0, toSat: only?.toSat ?? 0, toLight: only?.toLight ?? 0 } } }); }}>Skin</Button>
+        <Button title="Chooses the colors of skin" onClick={() => { ed.setPicking(false); ed.edit({ ...noAuto(item, ...['hue', 'width', 'sat', 'light', 'soft'].map((k) => `grade.only.${k}`)), grade: { ...others, only: { ...SKIN, toHue: only?.toHue ?? 0, toSat: only?.toSat ?? 0, toLight: only?.toLight ?? 0 } } }); }}>Skin</Button>
         <Button icon="eye" disabled={!only} className={chosen ? 'is-on' : ''} title="Show the selection: everything else is grey" onClick={() => setChosen(!chosen)}>Show</Button>
       </div>
       {picking && <p className="hint">Click a color in the picture.</p>}
       {!only && !picking && <p className="hint">Changes only one color, for example the sky or the skin.</p>}
       {only && (
         <>
-          <SliderRow label="Color" tone="hue" min={0} max={360} value={Math.round(only.hue)} onChange={(hue) => set({ hue }, 'hue')} />
-          <SliderRow label="Width" min={1} max={180} value={only.width} onChange={(width) => set({ width }, 'width')} />
-          <SpanRow label="Saturated" value={only.sat} onChange={(sat) => set({ sat }, 'sat')} />
-          <SpanRow label="Bright" value={only.light} onChange={(light) => set({ light }, 'light')} />
-          <SliderRow label="Soft edge" min={0} max={100} value={only.soft} onChange={(soft) => set({ soft }, 'soft')} />
+          <SliderRow label="Color" tone="hue" min={0} max={360} value={Math.round(only.hue)} onChange={(hue) => set({ hue }, 'hue')} keyed={keyedOf(ed, item, 'grade.only.hue')} />
+          <SliderRow label="Width" min={1} max={180} value={Math.round(only.width)} onChange={(width) => set({ width }, 'width')} keyed={keyedOf(ed, item, 'grade.only.width')} />
+          <SpanRow label="Saturated" value={only.sat} onChange={(sat) => set({ sat }, 'sat')} keyed={keyedOf(ed, item, 'grade.only.sat')} />
+          <SpanRow label="Bright" value={only.light} onChange={(light) => set({ light }, 'light')} keyed={keyedOf(ed, item, 'grade.only.light')} />
+          <SliderRow label="Soft edge" min={0} max={100} value={Math.round(only.soft)} onChange={(soft) => set({ soft }, 'soft')} keyed={keyedOf(ed, item, 'grade.only.soft')} />
           <h4 className="caption">Change it</h4>
-          <SliderRow label="Shift hue" min={-180} max={180} value={only.toHue} onChange={(toHue) => set({ toHue }, 'toHue')} keyed={keyedOf(ed, item, 'grade.only.toHue')} />
-          <SliderRow label="Strength" value={only.toSat} onChange={(toSat) => set({ toSat }, 'toSat')} keyed={keyedOf(ed, item, 'grade.only.toSat')} />
-          <SliderRow label="Lightness" value={only.toLight} onChange={(toLight) => set({ toLight }, 'toLight')} keyed={keyedOf(ed, item, 'grade.only.toLight')} />
+          <SliderRow label="Shift hue" min={-180} max={180} value={Math.round(only.toHue)} onChange={(toHue) => set({ toHue }, 'toHue')} keyed={keyedOf(ed, item, 'grade.only.toHue')} />
+          <SliderRow label="Strength" value={Math.round(only.toSat)} onChange={(toSat) => set({ toSat }, 'toSat')} keyed={keyedOf(ed, item, 'grade.only.toSat')} />
+          <SliderRow label="Lightness" value={Math.round(only.toLight)} onChange={(toLight) => set({ toLight }, 'toLight')} keyed={keyedOf(ed, item, 'grade.only.toLight')} />
         </>
       )}
     </>
@@ -241,12 +241,13 @@ function PresetSection({ ed }: { ed: Editor }) {
 
 const PARTS = [['low', 'Shadows'], ['mid', 'Midtones'], ['high', 'Highlights'], ['all', 'Everything']] as const;
 
-/** The clip that the panel works on. Without one: what to do. */
+/** The clip that the panel works on, as it is at the playhead. Without one: what to do. */
 function useGradedClip(ed: Editor): { clip: Item } | { none: string } {
   const { item } = ed;
+  const time = useTimeIf(ed.engine, !!item?.auto);
   if (!item || !takesGrade(item)) return { none: 'Select a video or picture on the timeline to change its colors.' };
   if (ed.project.tracks.find((t) => t.id === item.track)?.locked) return { none: 'This layer is locked. Unlock it on the timeline.' };
-  return { clip: item };
+  return { clip: posed(item, time) };
 }
 const Nothing = ({ title, text }: { title: string; text: string }) => <div className="screen"><header className="screen__head"><h2>{title}</h2></header><p className="screen__none">{text}</p></div>;
 
@@ -256,7 +257,9 @@ export function ColorWheels({ ed }: { ed: Editor }) {
   const { clip } = now;
   const wheels = clip.wheels ?? NO_WHEELS;
   const mode = wheels.log ? 'log' : 'normal';
-  const set = (part: 'low' | 'mid' | 'high' | 'all', patch: Partial<Wheel>) => ed.edit({ wheels: { ...wheels, [part]: { ...(wheels[part] ?? NO_WHEEL), ...patch } } }, `wheel-${part}`);
+  type Part = (typeof PARTS)[number][0];
+  const set = (part: Part, patch: Partial<Wheel>) => ed.edit({ wheels: { ...wheels, [part]: { ...(wheels[part] ?? NO_WHEEL), ...patch } } }, `wheel-${part}`);
+  const reset = (part: Part) => ed.edit({ ...noAuto(clip, `wheels.${part}`), wheels: { ...wheels, [part]: NO_WHEEL } });
   const setMode = (m: 'normal' | 'log'): void => { const { log: _, ...rest } = wheels; ed.edit({ wheels: (m === 'log' ? { ...rest, log: true } : rest) as Wheels }); };
   return (
     <div className="screen">
@@ -264,16 +267,16 @@ export function ColorWheels({ ed }: { ed: Editor }) {
         <h2 title={clip.name}>{clip.name}</h2>
         <span title="Normal: the parts reach far into each other. Log: each wheel changes only its own range."><Segmented label="Wheels" options={['normal', 'log'] as const} value={mode} onChange={setMode} render={(m) => (m === 'log' ? 'Log' : 'Normal')} /></span>
         <Button icon="copy" title="Give all videos and pictures these colors" onClick={() => ed.color.useOnAll(clip)}>Use on all</Button>
-        <button type="button" className="link" onClick={() => ed.edit({ wheels: undefined })}>Reset</button>
+        <button type="button" className="link" onClick={() => ed.edit({ ...noAuto(clip, 'wheels'), wheels: undefined })}>Reset</button>
       </header>
       <div className="wheels">
-        {PARTS.map(([part, name]) => <WheelDisc key={part} name={name} value={wheels[part] ?? NO_WHEEL} onChange={(patch) => set(part, patch)} />)}
+        {PARTS.map(([part, name]) => <WheelDisc key={part} name={name} value={wheels[part] ?? NO_WHEEL} keyed={keyedOf(ed, clip, `wheels.${part}`)} onChange={(patch) => set(part, patch)} onReset={() => reset(part)} />)}
       </div>
     </div>
   );
 }
 
-function WheelDisc({ name, value, onChange }: { name: string; value: Wheel; onChange(patch: Partial<Wheel>): void }) {
+function WheelDisc({ name, value, keyed, onChange, onReset }: { name: string; value: Wheel; keyed: Keyed; onChange(patch: Partial<Wheel>): void; onReset(): void }) {
   const disc = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; from: Wheel } | null>(null);
   const put = (x: number, y: number) => {
@@ -281,11 +284,15 @@ function WheelDisc({ name, value, onChange }: { name: string; value: Wheel; onCh
     onChange({ x: Math.round((x / far) * 1000) / 1000, y: Math.round((y / far) * 1000) / 1000 });
   };
   const [r, g, b] = wheelColor(value).map((v) => Math.round(128 + v * 127));
-  const changed = value.x || value.y || value.light;
+  const changed = value.x || value.y || value.light || keyed.state !== 'none';
   const percent = Math.round(value.light * 100);
   return (
     <div className="wheel" role="group" aria-label={name}>
-      <div className="wheel__head"><b>{name}</b>{changed ? <IconButton icon="undo" label={`Reset ${name}`} size={11} onClick={() => onChange(NO_WHEEL)} /> : null}</div>
+      <div className="wheel__head">
+        <b>{name}</b>
+        <KeyButton label={`the ${name.toLowerCase()} wheel`} keyed={keyed} />
+        {changed ? <IconButton icon="undo" label={`Reset ${name}`} size={11} onClick={onReset} /> : null}
+      </div>
       <div className="wheel__room">
         <div ref={disc} className="wheel__disc" tabIndex={0} role="application" aria-label={`Color of the ${name.toLowerCase()}, arrow keys move it`} title="Drag to add a color, double-click for none"
           onPointerDown={(e) => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, from: value }; }}
@@ -329,18 +336,23 @@ export function CurvesPanel({ ed }: { ed: Editor }) {
   const setKey = (k: CurveKey) => { lastCurve = k; setKeyState(k); };
   const now = useGradedClip(ed);
   if ('none' in now) return <Nothing title="Curves" text={now.none} />;
-  const { grade } = now.clip;
-  const own = grade?.curves?.[key];
-  const points = own ?? startCurve(key);
-  const put = (next: Point[] | undefined, group?: string) => ed.edit({ grade: withCurve(grade, key, next) }, group);
+  const { clip } = now;
+  const { grade } = clip;
+  const points = grade?.curves?.[key] ?? startCurve(key);
+  const pathOf = (k: CurveKey) => `grade.curves.${k}`;
+  // A curve without a bend is not kept. When it has keyframes, the one at the playhead gets the straight line.
+  const put = (next: Point[], group?: string) => ed.edit({ grade: withCurve(grade, key, next) }, group);
   const hue = isHueCurve(key);
-  const names = { render: (k: CurveKey) => CURVE_NAME[k], used: (k: CurveKey) => !!grade?.curves?.[k] };
+  const used = (k: CurveKey) => { const own = grade?.curves?.[k]; return !!clip.auto?.[pathOf(k)] || (!!own && !isIdle(k, own)); };
+  const names = { render: (k: CurveKey) => CURVE_NAME[k], used };
+  const title = `${CURVE_NAME[key]} curve`;
   return (
     <div className="screen">
       <header className="screen__head">
         <h2>Curves</h2>
-        {own && <button type="button" className="link" onClick={() => put(undefined)}>Reset this curve</button>}
-        <button type="button" className="link" disabled={!grade?.curves} onClick={() => ed.edit({ grade: cleanGrade({ ...grade, curves: undefined }) })}>Reset all</button>
+        <Keyable label={title} keyed={keyedOf(ed, clip, pathOf(key))}><span className="hint">{title}</span></Keyable>
+        {used(key) && <button type="button" className="link" onClick={() => ed.edit({ ...noAuto(clip, pathOf(key)), grade: withCurve(grade, key, undefined) })}>Reset this curve</button>}
+        <button type="button" className="link" disabled={![...VALUE_CURVES, ...HUE_CURVES].some(used)} onClick={() => ed.edit({ ...noAuto(clip, 'grade.curves'), grade: cleanGrade({ ...grade, curves: undefined }) })}>Reset all</button>
       </header>
       <div className="curves">
         <div className="curves__side">
@@ -350,7 +362,7 @@ export function CurvesPanel({ ed }: { ed: Editor }) {
           <Segmented label="Curve by color" options={HUE_CURVES} value={key as 'hueHue'} onChange={setKey} {...names} />
           <p className="hint">{CURVE_HINT[key] ?? 'Left are the dark parts, right the light ones. Up makes them lighter.'} Double-click adds a point or takes it away.</p>
         </div>
-        <PointCurve label={`${CURVE_NAME[key]} curve`} points={points} read={hue ? hueReader(points) : curveReader(points)} tone={hue ? 'hue' : (key as 'all')}
+        <PointCurve label={title} points={points} read={hue ? hueReader(points) : curveReader(points)} tone={hue ? 'hue' : (key as 'all')}
           onMove={(i, x, y) => put(movePoint(points, i, x, y), `curve-${key}`)}
           onAdd={(x, y) => { const next = addPoint(points, x, y); if (next) put(next); }}
           onRemove={(i) => { const next = removePoint(key, points, i); if (next !== points) put(next); }} />

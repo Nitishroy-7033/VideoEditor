@@ -2,7 +2,7 @@
 import { tailOf } from '../model/audio';
 import type { Media } from '../model/media';
 import { endOf, type Item, type Project, sceneSize, sourceAt, speedAt, totalLength } from '../model/project';
-import { ungraded } from '../model/grade';
+import { onlyChosen, ungraded } from '../model/grade';
 import { inFalseColors } from './chroma';
 import { drawScene, itemsAt } from './draw';
 import { MixMeter } from './meter';
@@ -337,7 +337,7 @@ export class Engine {
       const { canvas } = this.clean;
       if (canvas.width !== size[0] || canvas.height !== size[1]) [canvas.width, canvas.height] = size;
       this.clean.drawImage(ctx.canvas, 0, 0);
-      if (only) this.paint(ctx, { ...p, items: p.items.map((i) => (i.id === chosen ? { ...ungraded(i), grade: { only } } : i)) }, size, chosen);
+      if (only) this.paint(ctx, { ...p, items: p.items.map((i) => (i.id === chosen ? onlyChosen(i) : i)) }, size, chosen);
       const colors = falseColors && inFalseColors(ctx.canvas);
       if (colors) ctx.drawImage(colors, 0, 0, ...size);
     }

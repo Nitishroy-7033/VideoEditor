@@ -1,6 +1,6 @@
 /** The project and every change that can be made to it. Plain functions only: no screen code, no storage. */
 import type { SoundFx } from './audio.ts';
-import { mixCurves, startCurve, type CurveKey, type Point } from './curves.ts';
+import { isHueCurve, mixCurves, startCurve, type CurveKey, type Point } from './curves.ts';
 import type { Grade } from './grade.ts';
 import { steadyStill, steadyTurned } from './steady.ts';
 
@@ -405,7 +405,7 @@ function mix(a: unknown, b: unknown, k: number): unknown {
   return k < 1 ? a : b;
 }
 function mixAt(path: string, a: unknown, b: unknown, k: number): unknown {
-  if (path.startsWith(CURVES)) return mixCurves(a as Point[], b as Point[], k);
+  if (path.startsWith(CURVES)) return mixCurves(a as Point[], b as Point[], k, isHueCurve(path.slice(CURVES.length) as CurveKey));
   // The colors are a circle, so the short way from red to pink does not go through green.
   if (path === 'grade.only.hue') return ((a as number) + ((((b as number) - (a as number) + 540) % 360) - 180) * k + 360) % 360;
   return mix(a, b, k);

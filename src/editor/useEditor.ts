@@ -341,7 +341,7 @@ export function useEditor() {
   }, [engine, put, settings]);
 
   const addEffect = useCallback((kind: string, name: string) => {
-    if (item?.effect) return edit({ effect: { ...item.effect, kind }, name });
+    if (item?.effect) return edit({ effect: { ...P.posed(item, engine.time).effect!, kind }, name });
     put(P.newItem({ type: 'effect', name, at: engine.time, end: settings.effectLength, effect: { kind, amount: 60 } }));
   }, [edit, engine, item, put, settings]);
 
@@ -795,7 +795,7 @@ export function useEditor() {
     const now = P.posed(plain, engine.time);
     const file = media.current.find((m) => m.id === plain.media);
     const line = drawnMask(points.map(([x, y]) => inPicture(now, file, W, H, x, y)));
-    edit({ ...P.noAuto(plain, 'mask'), mask: { feather: 0, invert: false, ...plain.mask, shape: 'path', turn: 0, ...line } });
+    edit({ ...P.noAuto(plain, 'mask'), mask: { feather: 0, invert: false, ...now.mask, shape: 'path', turn: 0, ...line } });
   }, [change, drawing, edit, engine, follow, lockedNote, selected]);
 
   // An item that an undo took away cannot stay selected.

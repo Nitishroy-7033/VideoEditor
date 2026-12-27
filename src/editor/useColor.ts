@@ -190,7 +190,8 @@ export function useColor({ engine, history, media, selected, selection, view, ch
   }, [change, engine, fileOf, history, say, selected]);
 
   const auto = useCallback(() => measured(async (item, frame) => ({
-    ...noAuto(item, 'adjust.temperature', 'adjust.tint', 'adjust.exposure'),
+    // It is for the whole clip, so the keyframes of what it sets go away.
+    ...noAuto(item, 'adjust.temperature', 'adjust.tint', 'adjust.exposure', ...(item.wheels?.log ? [] : ['wheels.high'])),
     ...autoColor(item, (now) => pixels(drawn({ ...item, ...now }, frame))),
   }), 'Exposure and color balance were set from this picture'), [measured]);
 
@@ -208,7 +209,7 @@ export function useColor({ engine, history, media, selected, selection, view, ch
     let lines: Lines = [[1, 0], [1, 0], [1, 0]];
     // What comes after the curves changes the result a little, so it is measured again and corrected.
     for (let i = 0; i < 6; i++) lines = nearer(lines, statsOf(pixels(drawn({ ...item, grade: write(lines) }, frame))), want);
-    return { grade: write(lines) };
+    return { ...noAuto(item, 'grade.curves.red', 'grade.curves.green', 'grade.curves.blue'), grade: write(lines) };
   }, 'The colors are now like the other picture. The curves show the change.'), [engine, fileOf, history, measured, saved]);
 
   /* ---------- Ways to look ---------- */

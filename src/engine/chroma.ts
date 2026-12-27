@@ -119,13 +119,17 @@ const LARGEST_GRADED = 4096;
 
 let gl: WebGLRenderingContext | null = null;
 let at: Record<string, WebGLUniformLocation | null> = {};
-/** Tables and looks that are on the graphics card already. Several clips on the screen take turns. */
-const kept = new Map<string, WebGLTexture>();
-const MOST_KEPT = 24;
+/**
+ * Tables (unit 1) and looks (unit 2) that are on the graphics card already. Several clips on the screen take turns.
+ * A curve with keyframes is another table in every picture. So the tables have a list of their own and do not push out the looks, which are large.
+ */
+const kept = { 1: new Map<string, WebGLTexture>(), 2: new Map<string, WebGLTexture>() };
+const MOST_KEPT = 24; // of each
 
 function start(): WebGLRenderingContext | null {
   if (gl && !gl.isContextLost()) return gl;
-  kept.clear();
+  kept[1].clear();
+  kept[2].clear();
   gl = document.createElement('canvas').getContext('webgl', { premultipliedAlpha: true, antialias: false });
   if (!gl) return null;
   const g = gl;
@@ -158,22 +162,27 @@ function settle(g: WebGLRenderingContext) {
 }
 
 /** Puts a table on the graphics card, or takes the one that is there. */
-function useTable(g: WebGLRenderingContext, unit: number, key: string, make: () => { w: number; h: number; data: Uint8Array }) {
+function useTable(g: WebGLRenderingContext, unit: 1 | 2, key: string, make: () => { w: number; h: number; data: Uint8Array }) {
   g.activeTexture(g.TEXTURE0 + unit);
-  let texture = kept.get(key);
+  const list = kept[unit];
+  let texture = list.get(key);
   if (texture) {
-    kept.delete(key); // to the end of the list: used last
+    list.delete(key); // to the end of the list: used last
     g.bindTexture(g.TEXTURE_2D, texture);
   } else {
-    texture = g.createTexture()!;
+    if (list.size < MOST_KEPT) texture = g.createTexture()!;
+    else { // the one that was not used for the longest time gets the new content
+      const [old] = list.keys();
+      texture = list.get(old)!;
+      list.delete(old);
+    }
     const { w, h, data } = make();
     g.bindTexture(g.TEXTURE_2D, texture);
     g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, false);
     g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, w, h, 0, g.RGBA, g.UNSIGNED_BYTE, data);
     settle(g);
   }
-  kept.set(key, texture);
-  if (kept.size > MOST_KEPT) { const [old] = kept.keys(); g.deleteTexture(kept.get(old)!); kept.delete(old); }
+  list.set(key, texture);
   g.activeTexture(g.TEXTURE0);
 }
 

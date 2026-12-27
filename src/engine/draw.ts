@@ -791,7 +791,8 @@ export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: str
     const lowest = list.find((d) => (d.item.type === 'video' || d.item.type === 'image') && d.time === time);
     const source = lowest && sourceOf(lowest.item);
     if (lowest && source) {
-      const back: Item = { ...lowest.item, auto: undefined, mask: undefined, chroma: undefined, person: undefined, fit: 'fill', x: 0.5, y: 0.5, ax: undefined, ay: undefined, scale: 1.15, turn: 0, opacity: 1, blend: 'source-over', adjust: { ...lowest.item.adjust, blur: 100, sharpness: 0 } };
+      const own = posed(lowest.item, time);
+      const back: Item = { ...own, auto: undefined, mask: undefined, chroma: undefined, person: undefined, fit: 'fill', x: 0.5, y: 0.5, ax: undefined, ay: undefined, scale: 1.15, turn: 0, opacity: 1, blend: 'source-over', adjust: { ...own.adjust, blur: 100, sharpness: 0 } };
       drawItem(ctx, back, mediaOf(back.media), steadied(lowest.item, source, time - lowest.item.at), STILL, W, H);
       ctx.fillStyle = 'rgba(0,0,0,.25)';
       ctx.fillRect(0, 0, W, H);
