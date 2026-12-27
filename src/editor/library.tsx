@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { CAPTION_LOOKS, EFFECTS, EMOJI, FONTS, LANGUAGES, NEW_COLORS, SHAPES, SOUNDS, STICKERS, TEXTS, TEMPLATES, TRANSITIONS } from '../data/catalog';
 import { captionsOf } from '../model/captions';
-import { endOf, noAuto, SHORTEST, updateItem, type TextStyle } from '../model/project';
+import { endOf, noAuto, posed, SHORTEST, updateItem, type TextStyle } from '../model/project';
 import { ACTIONS, keyOf } from '../model/settings';
 import { Button, ColorField, IconButton, MenuItem, Pop, Row, Search, Section, Segmented, Select, SliderRow } from './ui';
 import { tc, type Editor } from './useEditor';
@@ -220,13 +220,15 @@ export function BrandPanel({ ed }: { ed: Editor }) {
   const [brand, setBrand] = useState(readBrand);
   const save = (next: Brand) => { setBrand(next); localStorage.setItem(BRAND, JSON.stringify(next)); };
   const text = ed.item?.text;
+  // From the text as it is at the playhead. Else its other values with keyframes would change too.
+  const use = (patch: Partial<TextStyle>) => ed.edit({ text: { ...posed(ed.item!, ed.engine.time).text!, ...patch } });
   return (
     <div className="pad stack">
       <span className="caption">Colors</span>
       {brand.colors.map((c, i) => (
         <div key={i} className="optional">
           <ColorField label={`Brand color ${i + 1}`} value={c} onChange={(v) => save({ ...brand, colors: brand.colors.map((x, k) => (k === i ? v : x)) })} />
-          <IconButton icon="text" label="Use on the selected text" size={14} disabled={!text} onClick={() => text && ed.edit({ text: { ...text, color: c } })} />
+          <IconButton icon="text" label="Use on the selected text" size={14} disabled={!text} onClick={() => use({ color: c })} />
           <IconButton icon="ratio" label="Use as background" size={14} onClick={() => ed.change((p) => ({ ...p, background: { kind: 'color', color: c } }))} />
           <IconButton icon="x" label="Remove color" size={14} onClick={() => save({ ...brand, colors: brand.colors.filter((_, k) => k !== i) })} />
         </div>
@@ -234,7 +236,7 @@ export function BrandPanel({ ed }: { ed: Editor }) {
       <Button icon="plus" onClick={() => save({ ...brand, colors: [...brand.colors, NEW_COLORS.brandMore] })}>Add color</Button>
       <span className="caption">Font</span>
       <Select label="Brand font" value={brand.font} options={FONTS.map((f) => [f, f] as const)} onChange={(font) => save({ ...brand, font })} />
-      <Button disabled={!text} onClick={() => text && ed.edit({ text: { ...text, font: brand.font } })}>Use on the selected text</Button>
+      <Button disabled={!text} onClick={() => use({ font: brand.font })}>Use on the selected text</Button>
       <Button onClick={() => ed.change((p) => ({ ...p, items: p.items.map((i) => (i.text ? { ...i, ...noAuto(i, 'text.font'), text: { ...i.text, font: brand.font } } : i)) }))}>Use on all texts</Button>
       <p className="hint">Kept on this device, for all projects.</p>
     </div>

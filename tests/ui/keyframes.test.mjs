@@ -131,6 +131,8 @@ describe('keyframes in the panels', { concurrency: 2 }, () => {
     assert.ok(await app.ed((e) => e.engine.time) < 3, 'the picture comes earlier now');
     await app.ed((e) => e.undo());
     await app.page.waitForFunction(() => window.editor.item.ramp.length === 1, null, { timeout: 5000 });
+    near(await app.ed((e) => e.engine.time), 3, 0.001, 'undo puts the playhead back too');
+    assert.equal(await app.page.locator('.clip__key').count(), 1, 'the point has a mark on the clip');
     // A style of another control must not make the diamonds large.
     const sizes = await app.page.locator('.keybtn').evaluateAll((all) => all.map((b) => b.getBoundingClientRect().width));
     assert.ok(sizes.length > 5 && sizes.every((w) => w > 0 && w <= 24), sizes.join());

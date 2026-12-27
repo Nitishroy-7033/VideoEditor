@@ -279,16 +279,17 @@ describe('arrange', { concurrency: 2 }, () => {
     const pulled = await app.ed((e) => [e.item.x, e.item.y, e.item.scale]);
     assert.deepEqual(pulled.slice(0, 2), anchor);
     assert.ok(Math.abs(pulled[2] - 0.5) < 0.02, `${pulled[2]}`);
-    // Reset puts the point back too. The picture at another keyframe does not move.
+    // Reset puts the point back too, and takes the keyframes of the place away. Those of the opacity stay.
     await app.ed((e) => { e.engine.seek(2); e.toggleKey(); });
     await go(app, 2);
     const later = await frame();
     await go(app, 0);
     await app.ed((e) => e.toggleKey());
     await app.page.locator('.sect', { has: app.page.getByRole('heading', { name: 'Place' }) }).first().getByRole('button', { name: 'Reset' }).first().click();
-    assert.deepEqual(await app.ed((e) => [e.item.ax, e.item.auto.x[0].value, e.item.auto.scale[0].value]), [undefined, 0.5, 1]);
+    assert.deepEqual(await app.ed((e) => [e.item.ax, Object.keys(e.item.auto), e.item.x, e.item.scale]), [undefined, ['opacity'], 0.5, 1]);
+    await app.ed((e) => e.undo());
     await go(app, 2);
-    (await frame()).forEach((v, i) => assert.ok(Math.abs(v - later[i]) < 0.6, 'the later keyframe moved'));
+    (await frame()).forEach((v, i) => assert.ok(Math.abs(v - later[i]) < 0.6, 'undo brings the later keyframe back'));
     await app.healthy();
   });
 

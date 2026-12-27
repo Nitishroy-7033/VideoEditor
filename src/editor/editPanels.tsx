@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { boxOf } from '../engine/draw';
 import { cellsOf, layoutItems, layoutsFor, setAnchor, toCorner, type Layout } from '../model/arrange';
-import { editItem, endOf, isLocked, posed, RATIOS, ratioValue, sceneSize, updateItem, type Item } from '../model/project';
+import { endOf, isLocked, noAuto, posed, RATIOS, ratioValue, sceneSize, type Item } from '../model/project';
 import { Button, IconButton, NumField, Row, Section, SliderRow, SwitchRow } from './ui';
 import { between, keyedOf, type Editor } from './useEditor';
 
@@ -63,11 +63,10 @@ function anchored(ed: Editor, item: Item, x: number, y: number): Partial<Item> {
   return box ? setAnchor(item, x, y, [box.w, box.h, W, H]) : {};
 }
 
-/** "Reset" of the place. The anchor point goes first, so other keyframes stay where they are. */
-export function resetPlace(ed: Editor, item: Item) {
-  const middle = item.ax === undefined ? {} : anchored(ed, item, 0.5, 0.5);
-  ed.change((p) => editItem(updateItem(p, item.id, middle), item.id, { x: 0.5, y: 0.5, scale: 1, turn: 0, flipX: false, flipY: false, fit: 'fit' }, ed.engine.time));
-}
+/** "Reset" of the place: its keyframes and the anchor point go too. */
+export const resetPlace = (ed: Editor, item: Item) => ed.edit({
+  ...noAuto(item, 'x', 'y', 'scale', 'turn', 'flipX', 'flipY', 'fit'), x: 0.5, y: 0.5, scale: 1, turn: 0, flipX: false, flipY: false, fit: 'fit', ax: undefined, ay: undefined,
+});
 
 export function AnchorSection({ ed, item }: { ed: Editor; item: Item }) {
   const { ax = 0.5, ay = 0.5 } = item;

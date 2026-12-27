@@ -60,7 +60,7 @@ export function CutoutPanel({ ed, item }: { ed: Editor; item: Item }) {
             <SliderRow label="Soft edge" min={0} max={100} value={Math.round(chroma.soft)} onChange={(soft) => ed.edit({ chroma: { ...chroma, soft } }, 'chroma-soft')} keyed={keyedOf(ed, item, 'chroma.soft')} />
             <SliderRow label="Cut the edge" min={0} max={100} value={Math.round(chroma.trim ?? 0)} onChange={(trim) => ed.edit({ chroma: { ...chroma, trim: trim || undefined } }, 'chroma-trim')} keyed={keyedOf(ed, item, 'chroma.trim')} />
             <SliderRow label="Edge color" min={0} max={100} value={Math.round(chroma.spill)} onChange={(spill) => ed.edit({ chroma: { ...chroma, spill } }, 'chroma-spill')} keyed={keyedOf(ed, item, 'chroma.spill')} />
-            <SliderRow label="Keep shadows" min={0} max={100} value={Math.round(chroma.shadow ?? 0)} onChange={(shadow) => ed.edit({ chroma: { ...chroma, shadow: shadow || undefined } }, 'chroma-shadow')} keyed={keyedOf(ed, item, 'chroma.shadow')} />
+            <SliderRow label="Shadows" min={0} max={100} value={Math.round(chroma.shadow ?? 0)} onChange={(shadow) => ed.edit({ chroma: { ...chroma, shadow: shadow || undefined } }, 'chroma-shadow')} keyed={keyedOf(ed, item, 'chroma.shadow')} />
           </>
         )}
       </Section>

@@ -357,7 +357,7 @@ describe('keyframes of colors', { concurrency: 2 }, () => {
     await tool('Cutout');
     await app.page.getByRole('switch', { name: 'Remove one color' }).click();
     await key(app, 'Color to remove').click();
-    await app.page.getByLabel('Keep shadows', { exact: true }).scrollIntoViewIfNeeded();
+    await app.page.getByLabel('Shadows', { exact: true }).scrollIntoViewIfNeeded();
     await app.shot('phone-keyframes-chroma');
     await app.page.getByLabel('Mask shape').selectOption('circle');
     await key(app, 'Show the outside').click();

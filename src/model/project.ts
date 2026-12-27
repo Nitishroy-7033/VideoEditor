@@ -454,9 +454,10 @@ export function posed(item: Item, time: number): Item {
   return out;
 }
 
-/** The moments with a keyframe, in seconds from the start of the clip. Without paths: of all values. */
-export function keyTimes(item: Item, paths: readonly string[] = Object.keys(item.auto ?? {})): number[] {
-  return paths.flatMap((path) => item.auto?.[path]?.map((s) => s.at) ?? []).sort((a, b) => a - b).filter((at, i, all) => !i || at - all[i - 1] > 1e-3);
+/** The moments with a keyframe, in seconds from the start of the clip. Without paths: of all values, and the points of the speed. */
+export function keyTimes(item: Item, paths?: readonly string[]): number[] {
+  const speed = paths ? [] : item.ramp?.map((r) => intoAt(item, r.at)) ?? [];
+  return [...speed, ...(paths ?? Object.keys(item.auto ?? {})).flatMap((path) => item.auto?.[path]?.map((s) => s.at) ?? [])].sort((a, b) => a - b).filter((at, i, all) => !i || at - all[i - 1] > 1e-3);
 }
 /** The keyframes at this moment, of all values. */
 export const stopsAt = (item: Item, time: number): Stop[] => Object.keys(item.auto ?? {}).flatMap((path) => stopAt(item, path, time) ?? []);
@@ -555,8 +556,29 @@ export function toggleRampPoint(p: Project, id: string, time: number): Project {
   if (!item || isLocked(p, item) || item.source === MAX_STILL) return p;
   const old = rampPointAt(item, time);
   const at = clamp(sourceAt(item, time - item.at), item.start, item.end);
-  const ramp = old ? item.ramp!.filter((r) => r !== old) : [...(item.ramp ?? []), { at, speed: item.ramp?.length ? rampAt(item.ramp, at) : 1 }].sort((a, b) => a.at - b.at);
+  // The first point takes the speed of the clip over, so every point can have any speed.
+  if (!item.ramp?.length) return placeItem(p, retimed(item, { ramp: [{ at, speed: item.speed }], speed: 1 }));
+  const ramp = old ? item.ramp.filter((r) => r !== old) : [...item.ramp, { at, speed: rampAt(item.ramp, at) }].sort((a, b) => a.at - b.at);
   return placeItem(p, retimed(item, ramp.length ? { ramp } : { ramp: undefined, speed: clamp(item.speed * old!.speed, 0.25, 4) }));
+}
+/**
+ * Changes the speed of a clip, and of the linked ones that run with it, like its sound on another layer.
+ * They get the same points at the same places, also when they start or end somewhere else.
+ */
+export function retimeLinked(p: Project, id: string, run: (p: Project, id: string) => Project): Project {
+  const was = itemById(p, id);
+  const next = run(p, id);
+  const now = itemById(next, id);
+  if (!was || !now || next === p) return next;
+  const pace = (i: Item) => (i.ramp ?? []).map((r) => `${(r.at - i.ramp![0].at).toFixed(3)} ${(r.speed * i.speed).toFixed(3)}`).join() || i.speed.toFixed(3);
+  return withLinks(p, [id]).reduce((q, other) => {
+    const i = itemById(q, other)!;
+    if (other === id || !i.media || i.source === MAX_STILL || isLocked(q, i) || pace(i) !== pace(was)) return q;
+    // How much later the same moment is in the other file.
+    const time = Math.max(i.at, was.at);
+    const later = was.ramp?.length ? i.ramp![0].at - was.ramp[0].at : sourceAt(i, time - i.at) - sourceAt(was, time - was.at);
+    return placeItem(q, retimed(i, { speed: now.speed, ramp: now.ramp?.map((r) => ({ ...r, at: r.at + later })) }));
+  }, next);
 }
 
 /** The speed at this time, for a clip with a speed curve: the point there gets it. Without a point there is a new one, like for other keyframes. */

@@ -96,11 +96,32 @@ test('the speed at a time changes the point there, or makes one', () => {
   let p = clip({ speed: 2 });
   const id = p.items[0].id;
   p = P.setSpeedAt(P.toggleRampPoint(p, id, 2), id, 6, 1);
-  assert.deepEqual(p.items[0].ramp!.map((r) => r.speed), [1, 0.5]);
+  assert.deepEqual(p.items[0].ramp!.map((r) => r.speed), [2, 1]);
   const at = p.items[0].ramp![1].at;
   p = P.setSpeedAt(p, id, p.items[0].at + P.intoAt(p.items[0], at), 4);
-  assert.deepEqual(p.items[0].ramp!.map((r) => [r.at, r.speed]), [[p.items[0].ramp![0].at, 1], [at, 2]]);
+  assert.deepEqual(p.items[0].ramp!.map((r) => [r.at, r.speed]), [[p.items[0].ramp![0].at, 2], [at, 4]]);
   near(P.speedAt(p.items[0], P.intoAt(p.items[0], at)), 4);
+});
+test('a sound that starts and ends elsewhere keeps running with its video', () => {
+  let p = P.placeItem(clip({ at: 0 }), P.newItem({ type: 'audio', name: 'a', media: 'n', at: 0, start: 0.7, end: 5, source: 12 }));
+  const [video, sound] = p.items.map((i) => i.id);
+  p = P.linkItems(p, [video, sound]);
+  p = P.retimeLinked(p, video, (q, id) => P.toggleRampPoint(q, id, 2));
+  p = P.retimeLinked(p, video, (q, id) => P.setSpeedAt(q, id, 8, 3)); // behind the end of the sound
+  p = P.retimeLinked(p, video, (q, id) => P.setSpeedAt(q, id, 2, 1.5));
+  const both = () => [video, sound].map((id) => P.itemById(p, id)!);
+  for (const time of [0, 1, 2, 2.6]) { const [v, s] = both(); near(P.sourceAt(s, time) - P.sourceAt(v, time), 0.7, 1e-3); }
+  p = P.retimeLinked(p, video, (q, id) => P.setRamp(q, id, null));
+  p = P.retimeLinked(p, video, (q, id) => P.setSpeed(q, id, 2));
+  assert.deepEqual(both().map((i) => [i.speed, i.ramp]), [[2, undefined], [2, undefined]]);
+});
+test('with a speed point every speed can be reached, and the points are keyframes', () => {
+  let p = P.toggleRampPoint(clip({ speed: 4 }), '', 0);
+  const id = p.items[0].id;
+  p = P.setSpeedAt(P.toggleRampPoint(p, id, 3), id, 3, 0.25);
+  near(P.speedAt(p.items[0], 0.5), 0.25);
+  assert.equal(P.keyTimes(p.items[0]).length, 1);
+  assert.deepEqual(P.keyTimes(p.items[0], ['x']), []);
 });
 test('only a full pose counts as a keyframe of the place', () => {
   const one = P.setStop(clip().items[0], 'scale', 5);

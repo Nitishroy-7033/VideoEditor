@@ -131,7 +131,15 @@ export function useEditor() {
   }, [touched]);
   /** Ends a group, so the next drag of the same slider is its own step. */
   const settle = useCallback(() => { history.current = { ...history.current, group: null }; }, []);
-  const undo = useCallback(() => { history.current = P.undo(history.current); touched(); }, [touched]);
+  /** Where the playhead was before a change of the speed moved it, for the project that undo goes back to. `by`: the projects such a change made. */
+  const moved = useRef({ from: new WeakMap<Project, number>(), by: new WeakSet<Project>() });
+  const undo = useCallback(() => {
+    const left = history.current.now;
+    history.current = P.undo(history.current);
+    const time = moved.current.by.has(left) ? moved.current.from.get(history.current.now) : undefined;
+    touched();
+    if (time !== undefined) engine.seek(time);
+  }, [engine, touched]);
   const redo = useCallback(() => { history.current = P.redo(history.current); touched(); }, [touched]);
 
   const edit = useCallback((patch: Partial<Item>, group?: string) => {
@@ -460,11 +468,7 @@ export function useEditor() {
   /** Linked sound keeps running with its video, as long as both have the same speed. */
   const retime = useCallback((run: (p: P.Project, id: string) => P.Project, group?: string) => {
     if (!selected) return;
-    change((p) => {
-      const own = P.itemById(p, selected);
-      const pace = (i?: P.Item) => JSON.stringify([i?.speed, i?.ramp]);
-      return P.withLinks(p, [selected]).filter((id) => { const i = P.itemById(p, id)!; return id === selected || (pace(i) === pace(own) && !!i.media && i.type !== 'image'); }).reduce(run, p);
-    }, group ? `${selected}:${group}` : null);
+    change((p) => P.retimeLinked(p, selected, run), group ? `${selected}:${group}` : null);
   }, [change, selected]);
   const setSpeed = useCallback((speed: number) => retime((p, id) => P.setSpeed(p, id, speed), 'speed'), [retime]);
   const setRamp = useCallback((points: P.RampPoint[] | null) => retime((p, id) => P.setRamp(p, id, points), 'ramp'), [retime]);
@@ -622,7 +626,11 @@ export function useEditor() {
     const { time } = engine;
     if (time < own.at - 1e-3 || time > P.endOf(own) + 1e-3) return say('Put the playhead on the clip first');
     const at = P.rampPointAt(own, time)?.at ?? P.sourceAt(own, time - own.at);
+    const step = history.current.past.at(-1);
     retime((p, id) => P.setSpeedAt(p, id, time, speed), 'speed-at');
+    const back = history.current.past.at(-1);
+    if (back && back !== step) moved.current.from.set(back, time); // not for the next steps of a drag
+    moved.current.by.add(history.current.now);
     // Another speed moves the picture in time. The playhead stays on it, so the next step of a drag changes the same point.
     const now = P.itemById(history.current.now, own.id)!;
     engine.seek(now.at + P.intoAt(now, at));

@@ -504,7 +504,7 @@ function Clip({ item, at, zoom, view, moving, media, selected, alone, locked, mo
       {item.tIn && <span className="clip__fade" style={{ width: Math.min(width, item.tIn.seconds * zoom) }} />}
       {item.tOut && <span className="clip__fade clip__fade--out" style={{ width: Math.min(width, item.tOut.seconds * zoom) }} />}
       {sound && (item.type === 'audio' || item.type === 'video') && to > from && <VolumeLine ed={sound} item={item} zoom={zoom} from={from} to={to} locked={locked} />}
-      {item.auto && keyTimes(item, Object.keys(item.auto).filter((path) => !sound || path !== 'volume')).map((at) => at > -0.001 && at * zoom <= width + 0.5 && (
+      {(item.auto || item.ramp) && keyTimes(item, sound && Object.keys(item.auto ?? {}).filter((path) => path !== 'volume')).map((at) => at > -0.001 && at * zoom <= width + 0.5 && (
         <button key={at} type="button" className="clip__key" style={{ left: at * zoom }} title="Keyframe" aria-label={`Keyframe at ${label(item.at + at, 0.1)}`}
           onPointerDown={(e) => { if (!e.button) { e.stopPropagation(); onKey(Math.min(at, lengthOf(item) - 0.001)); } }} onClick={(e) => e.stopPropagation()} />
       ))}

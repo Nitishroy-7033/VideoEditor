@@ -49,7 +49,7 @@ describe('effects', { concurrency: 3 }, () => {
     const wait = (x, y, body) => app.page.waitForFunction(([px, py, b]) => { const c = document.querySelector('.scene canvas'); const d = c.getContext('2d').getImageData(Math.round(px * c.width), Math.round(py * c.height), 1, 1).data; return new Function('d', `return ${b}`)(d); }, [x, y, body], { timeout: 10000 });
     await wait(0.9, 0.9, 'd[0] > 245 && d[1] > 245 && d[2] > 245');
     const put = async (name, value) => { const box = app.page.getByLabel(`${name} value`, { exact: true }); await box.fill(String(value)); await box.press('Enter'); };
-    await put('Keep shadows', 100);
+    await put('Shadows', 100);
     // Half of the light is gone there, so the white below gets grey, not green.
     await wait(0.734, 0.5, 'd[0] < 190 && d[0] > 90 && Math.abs(d[0] - d[1]) < 12 && Math.abs(d[1] - d[2]) < 12');
     assert.ok((await light(0.9, 0.9)) > 245, 'the bright green is still gone');
