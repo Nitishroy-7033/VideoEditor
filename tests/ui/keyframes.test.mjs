@@ -31,7 +31,7 @@ const cut = (app) => app.page.evaluate(() => {
     const inside = [...el.childNodes].map((n) => { if (n.nodeType === 1) return n.getBoundingClientRect(); const r = document.createRange(); r.selectNode(n); return r.getBoundingClientRect(); }).filter((r) => r.width);
     return inside.some((r) => r.left < own.left - 1 || r.right > own.right + 1 || inside.some((o) => o !== r && o.left > r.left && o.left < r.right - 1 && o.top < r.bottom - 1 && r.top < o.bottom - 1));
   };
-  const lines = (el) => { const r = document.createRange(); r.selectNode(el.firstChild); return r.getClientRects().length; };
+  const lines = (el) => { let words = el.firstChild; while (words.nodeType === 1) words = words.firstChild; const r = document.createRange(); r.selectNode(words); return r.getClientRects().length; };
   return [
     ...[...panel.querySelectorAll('.srow__label')].filter((el) => lines(el) > 1).map((el) => `two lines: ${el.textContent}`),
     ...[...panel.querySelectorAll('.srow, .srow__label, .frow, .frow__label, .btn, .seg__opt, .nfield__box, .nfield__cap, .swatchbox, .addline, .keyable, .frow__ctl, .grid2, .grid3, .colorline, .optional')].filter(bad).map((el) => `${el.className}: ${el.textContent}`),
