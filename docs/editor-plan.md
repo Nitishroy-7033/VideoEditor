@@ -52,6 +52,7 @@ Different: the camera studio joins its main clips without gaps. Here all layers 
 | `src/model/output.ts`, `src/engine/queue.ts` | Choices of an export and its parts, the queue of exports |
 | `src/engine/reverse.ts`, `chroma.ts`, `sound.ts`, `stretch.ts`, `public/denoise.js` | Reversed file, green screen and all colors on the graphics card, sound chain, speed without another pitch, noise |
 | `src/model/arrange.ts`, `src/engine/merge.ts` | Merged clips, layouts, anchor point, cuts at scene changes |
+| `src/model/repeat.ts` | How many rounds of a repeating movement are over, also while the seconds for one round change |
 | `src/model/steady.ts`, `src/engine/analyze.ts` | Movement between two pictures, the calm way of the camera. `analyze.ts` looks through a file once |
 | `src/editor/editTools.ts`, `editPanels.tsx` | These tools as jobs of the editor and as parts of the panels |
 | `src/engine/effects.ts`, `public/effects.js` | Every sound effect as a stage of the chain, and those that need their own code on the audio thread |

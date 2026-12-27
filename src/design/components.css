@@ -163,8 +163,12 @@
 .frow__ctl { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr)); gap: var(--space-6); }
 .grid2 .btn { min-width: 0; padding: 0 var(--space-8); overflow: hidden; }
-.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-6); }
-.colorline { display: grid; grid-template-columns: minmax(0, 1fr) 76px; gap: var(--space-6); }
+/* Three short numbers beside each other, or below in a very narrow panel. */
+.grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 60px), 1fr)); gap: var(--space-6); }
+.grid3 .nfield__box { gap: var(--space-2); padding: 0 var(--space-6); }
+.colorline { display: flex; flex-wrap: wrap; gap: var(--space-6); }
+.colorline > .swatchbox { flex: 1 1 112px; }
+.colorline > .nfield { flex: 0 1 76px; }
 .keybar { display: flex; align-items: center; gap: var(--space-6); }
 .keybar .btn { flex: 1; }
 

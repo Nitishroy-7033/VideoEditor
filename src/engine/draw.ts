@@ -3,7 +3,8 @@ import { lookCss } from '../data/catalog';
 import type { MediaMeta } from '../model/media';
 import { toMiddle } from '../model/arrange';
 import { wordAt } from '../model/captions';
-import { endOf, isVisual, itemBefore, lengthOf, posed, sourceAt, type Item, type Loop, type Mask, type Project, type TextStyle } from '../model/project';
+import { endOf, isVisual, itemBefore, lengthOf, posed, sourceAt, valueAt, type Item, type Mask, type Project, type TextStyle } from '../model/project';
+import { roundsAt } from '../model/repeat';
 import { steadyAt } from '../model/steady';
 import { isGraded, recolor } from './chroma';
 import { personMask } from './vision';
@@ -39,6 +40,7 @@ const unit = (W: number, H: number) => Math.min(W, H) / 1080;
 
 /* ---------- Text ---------- */
 
+/** The weight can be any number between two keyframes. A font without it takes its nearest one. */
 const font = (t: TextStyle, size: number) => `${t.weight} ${size}px "${t.font}", system-ui, sans-serif`;
 
 function textLines(t: TextStyle): string[] {
@@ -296,10 +298,10 @@ function motion(kind: string, k: number): Motion {
   }
 }
 
-/** A movement that repeats for as long as the clip lasts. */
-function loopMotion({ kind, amount, seconds }: Loop, t: number): Motion {
+/** A movement that repeats for as long as the clip lasts. `rounds`: how many are over. */
+function loopMotion(kind: string, amount: number, rounds: number): Motion {
   const a = amount / 100;
-  const round = (t / Math.max(0.1, seconds)) * Math.PI * 2;
+  const round = rounds * Math.PI * 2;
   const wave = Math.sin(round);
   const swell = 0.5 - 0.5 * Math.cos(round);
   switch (kind) {
@@ -308,7 +310,7 @@ function loopMotion({ kind, amount, seconds }: Loop, t: number): Motion {
     case 'float': return { ...STILL, dy: 0.08 * a * wave };
     case 'sway': return { ...STILL, dx: 0.12 * a * wave };
     case 'swing': return { ...STILL, turn: 25 * a * wave };
-    case 'spin': return { ...STILL, turn: (t / Math.max(0.1, seconds)) * 360 };
+    case 'spin': return { ...STILL, turn: rounds * 360 };
     case 'blink': return { ...STILL, alpha: 1 - a * swell };
     case 'shake': return { ...STILL, dx: 0.02 * a * Math.sin(round * 7), dy: 0.02 * a * Math.cos(round * 9), turn: 3 * a * Math.sin(round * 8) };
     default: return STILL;
@@ -318,7 +320,7 @@ function loopMotion({ kind, amount, seconds }: Loop, t: number): Motion {
 function motionAt(item: Item, time: number): Motion {
   const m = edgeMotion(item, time);
   if (!item.loop) return m;
-  const l = loopMotion(item.loop, time - item.at);
+  const l = loopMotion(item.loop.kind, valueAt(item, 'loop.amount', time), roundsAt(item, time));
   return { ...m, alpha: m.alpha * l.alpha, dx: m.dx + l.dx, dy: m.dy + l.dy, scale: m.scale * l.scale, turn: m.turn + l.turn };
 }
 
@@ -390,7 +392,7 @@ function sizeOf(source: Source, media?: MediaMeta): [number, number] {
   return [el.videoWidth || el.naturalWidth || frame?.width || media?.width || 1, el.videoHeight || el.naturalHeight || frame?.height || media?.height || 1];
 }
 
-/** The picture of a shaky video, moved against the shaking. It keeps its size, so everything after this works as always. */
+/** The picture of a shaky video, moved against the shaking. It keeps its size, so everything after this works as always. `item` as it is at this time. */
 function steadied(item: Item, source: Source, into: number): Source {
   if (!item.steady || !source) return source;
   const [sw, sh] = sizeOf(source);
@@ -739,8 +741,8 @@ function applyEffect(ctx: Ctx, kind: string, amount: number, t: number, W: numbe
 
 const BLURS = 16;
 /** Where a clip is while the shutter is open. Null when it stands still, so there is nothing to smear. */
-function smeared(item: Item, time: number): { own: Item; m: Motion }[] | null {
-  const open = (item.smear! / 100) / 10; // seconds
+function smeared(item: Item, time: number, smear: number): { own: Item; m: Motion }[] | null {
+  const open = (smear / 100) / 10; // seconds
   const last = endOf(item) - 1e-4;
   const poses = Array.from({ length: BLURS }, (_, i) => {
     const at = Math.min(last, Math.max(item.at, time + open * (i / (BLURS - 1) - 0.5)));
@@ -791,8 +793,9 @@ export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: str
     const lowest = list.find((d) => (d.item.type === 'video' || d.item.type === 'image') && d.time === time);
     const source = lowest && sourceOf(lowest.item);
     if (lowest && source) {
-      const back: Item = { ...lowest.item, auto: undefined, mask: undefined, chroma: undefined, person: undefined, fit: 'fill', x: 0.5, y: 0.5, ax: undefined, ay: undefined, scale: 1.15, turn: 0, opacity: 1, blend: 'source-over', adjust: { ...lowest.item.adjust, blur: 100, sharpness: 0 } };
-      drawItem(ctx, back, mediaOf(back.media), steadied(lowest.item, source, time - lowest.item.at), STILL, W, H);
+      const own = posed(lowest.item, time);
+      const back: Item = { ...own, auto: undefined, mask: undefined, chroma: undefined, person: undefined, fit: 'fill', x: 0.5, y: 0.5, ax: undefined, ay: undefined, scale: 1.15, turn: 0, opacity: 1, blend: 'source-over', adjust: { ...own.adjust, blur: 100, sharpness: 0 } };
+      drawItem(ctx, back, mediaOf(back.media), steadied(own, source, time - own.at), STILL, W, H);
       ctx.fillStyle = 'rgba(0,0,0,.25)';
       ctx.fillRect(0, 0, W, H);
     }
@@ -816,9 +819,10 @@ export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: str
     }
     else {
       const m = next ? leaving(next.tIn!.kind, (time - next.at) / next.tIn!.seconds) : motionAt(item, time);
-      const [own, media, source] = [posed(item, at), mediaOf(item.media), item.text ? null : steadied(item, sourceOf(item), at - item.at)];
+      const [own, media] = [posed(item, at), mediaOf(item.media)];
+      const source = item.text ? null : steadied(own, sourceOf(item), at - item.at);
       const person = own.person && source ? personMask(source as HTMLCanvasElement, own.person.soft / 100) : null;
-      const way = item.smear && !next ? smeared(item, time) : null;
+      const way = own.smear && !next ? smeared(item, time, own.smear) : null;
       if (way) {
         const sum = blank('sum', W, H);
         sum.globalCompositeOperation = 'lighter'; // adds up, so the parts together are the average
@@ -828,7 +832,7 @@ export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: str
           drawItem(one, { ...p.own, blend: 'source-over' }, media, source, p.m, W, H, at - item.at, person, item.id === show);
           sum.drawImage(one.canvas, 0, 0);
         }
-        ctx.globalCompositeOperation = item.blend as GlobalCompositeOperation;
+        ctx.globalCompositeOperation = own.blend as GlobalCompositeOperation;
         ctx.drawImage(sum.canvas, 0, 0);
         ctx.globalCompositeOperation = 'source-over';
         continue;

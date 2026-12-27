@@ -1,7 +1,7 @@
 /** The structure of the Edit screen: several clips as one, layouts for several pictures, the anchor point, cuts at scene changes. */
 import {
   clamp, copyItems, endOf, forwardItem, intoAt, isFree, isLocked, itemById, keyTimes, lengthOf, MAX_STILL, moveItems, newItem, newTrack, noAuto, placeItem, posed, ratioValue, SHORTEST, splitItems, stopAt,
-  trimItem, updateItem, withLinks, type Item, type Project, type Stop, type Track,
+  trimItem, updateItem, valuesOf, withLinks, type Item, type Project, type Stop, type Track,
 } from './project.ts';
 
 const isPicture = (i: Item) => i.type === 'video' || i.type === 'image';
@@ -20,7 +20,7 @@ function mergedTrack(p: Project, items: Item[]): Track | undefined {
 }
 
 /** It changes what is below it, not only itself. */
-export const needsScene = (i: Item) => i.type === 'effect' || i.blend !== 'source-over';
+export const needsScene = (i: Item) => i.type === 'effect' || valuesOf<string>(i, 'blend').some((b) => b !== 'source-over');
 
 /**
  * Only these clips, from their first moment on, to make a file of them. The scene behind them is see-through.

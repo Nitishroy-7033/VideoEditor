@@ -4,15 +4,15 @@ import { Icon } from '../components/Icon';
 import { BLENDS, EFFECTS, FONTS, LOOPS, MASKS, MOVES, NEW_COLORS, RAMPS, TEXT, TRANSITIONS } from '../data/catalog';
 import { captionsOf, styleCaptions } from '../model/captions';
 import {
-  clamp, endOf, isPosed, isVisual, CURVE, KEY_NEAR, keyTimes, lengthOf, noAuto, placeItem, POSE, posed, RATIOS, setEase, SHORTEST, stopsAt, trimItem, updateItem,
+  clamp, endOf, isPosed, isVisual, CURVE, KEY_NEAR, keyTimes, lengthOf, noAuto, placeItem, POSE, posed, rampPointAt, RATIOS, setEase, SHORTEST, stopsAt, trimItem, updateItem,
   type Ease, type Item, type Mask, type Project, type Stop, type TextStyle,
 } from '../model/project';
 import { ManySound, MoveBy, SoundPanel, WholeSoundPanel } from './audioPanels';
 import { AdjustPanel } from './colorPanels';
 import { AnchorSection, CornerRow, LayoutSection, MergeSection, OwnRatio, resetPlace, ScenesSection, SteadySection } from './editPanels';
 import { CutoutPanel, EffectPanel, FollowSection } from './effectPanels';
-import { Button, ColorField, CurveBox, IconButton, MenuItem, NumField, Pop, Row, Section, Segmented, Select, SliderRow, SwitchRow } from './ui';
-import { keyedOf, tc, useTimeIf, type Editor, type Tab, type View } from './useEditor';
+import { Button, ColorField, CurveBox, IconButton, Keyable, MenuItem, NumField, Pop, Row, Section, Segmented, Select, SliderRow, SwitchRow, type Keyed } from './ui';
+import { between, keyedOf, tc, useTimeIf, type Editor, type Tab, type View } from './useEditor';
 
 /** What each screen is for. Its panel shows only these tabs. A clip that has none of them shows all of its own. */
 const TABS_OF: Record<View, readonly Tab[]> = {
@@ -127,33 +127,33 @@ function ClipPanel({ ed, item }: { ed: Editor; item: Item }) {
       {picture && <FileSection ed={ed} item={item} />}
       <Section title="Place" onReset={() => resetPlace(ed, ed.item!)}>
         <div className="grid2">
-          <NumField label="Position X" unit="x %" value={item.x * 100} onChange={(v) => ed.edit({ x: v / 100 }, 'x')} min={-50} max={150} />
-          <NumField label="Position Y" unit="y %" value={item.y * 100} onChange={(v) => ed.edit({ y: v / 100 }, 'y')} min={-50} max={150} />
+          <NumField label="Position X" unit="x %" value={between(ed, item, 'x', item.x * 100, 1)} onChange={(v) => ed.edit({ x: v / 100 }, 'x')} min={-50} max={150} keyed={keyedOf(ed, item, 'x')} />
+          <NumField label="Position Y" unit="y %" value={between(ed, item, 'y', item.y * 100, 1)} onChange={(v) => ed.edit({ y: v / 100 }, 'y')} min={-50} max={150} keyed={keyedOf(ed, item, 'y')} />
         </div>
-        <SliderRow label="Size" min={5} max={400} value={Math.round(item.scale * 100)} onChange={(v) => ed.edit({ scale: v / 100 }, 'scale')} />
-        <SliderRow label="Turn" min={-180} max={180} value={item.turn} onChange={(turn) => ed.edit({ turn }, 'turn')} />
+        <SliderRow label="Size" min={5} max={400} value={Math.round(item.scale * 100)} onChange={(v) => ed.edit({ scale: v / 100 }, 'scale')} keyed={keyedOf(ed, item, 'scale')} />
+        <SliderRow label="Turn" min={-180} max={180} value={between(ed, item, 'turn', item.turn)} onChange={(turn) => ed.edit({ turn }, 'turn')} keyed={keyedOf(ed, item, 'turn')} />
         {picture && (
           <Segmented label="Fit" options={['fit', 'fill'] as const} value={item.fit} onChange={(fit) => ed.edit({ fit })}
-            render={(f) => (f === 'fit' ? 'Fit in scene' : 'Fill scene')} />
+            render={(f) => (f === 'fit' ? 'Fit in scene' : 'Fill scene')} keyed={keyedOf(ed, item, 'fit')} />
         )}
         <div className="grid2">
-          <Button icon="flipX" className={item.flipX ? 'is-on' : ''} onClick={() => ed.edit({ flipX: !item.flipX })}>Flip</Button>
-          <Button icon="flipY" className={item.flipY ? 'is-on' : ''} onClick={() => ed.edit({ flipY: !item.flipY })}>Upside down</Button>
+          <Keyable label="Flip" keyed={keyedOf(ed, item, 'flipX')}><Button icon="flipX" className={item.flipX ? 'is-on' : ''} onClick={() => ed.edit({ flipX: !item.flipX })}>Flip</Button></Keyable>
+          <Keyable label="Upside down" keyed={keyedOf(ed, item, 'flipY')}><Button icon="flipY" className={item.flipY ? 'is-on' : ''} onClick={() => ed.edit({ flipY: !item.flipY })}>Upside down</Button></Keyable>
         </div>
         {picture && <CornerRow ed={ed} item={item} />}
         <AnchorSection ed={ed} item={ed.item!} />
       </Section>
       {picture && (
-        <Section title="Crop" onReset={() => ed.edit({ crop: { l: 0, t: 0, r: 0, b: 0 } })}>
-          <SliderRow label="Left" min={0} max={90} value={Math.round(item.crop.l * 100)} onChange={crop('l', 'r')} />
-          <SliderRow label="Right" min={0} max={90} value={Math.round(item.crop.r * 100)} onChange={crop('r', 'l')} />
-          <SliderRow label="Top" min={0} max={90} value={Math.round(item.crop.t * 100)} onChange={crop('t', 'b')} />
-          <SliderRow label="Bottom" min={0} max={90} value={Math.round(item.crop.b * 100)} onChange={crop('b', 't')} />
+        <Section title="Crop" onReset={() => ed.edit({ ...noAuto(item, 'crop'), crop: { l: 0, t: 0, r: 0, b: 0 } })}>
+          <SliderRow label="Left" min={0} max={90} value={Math.round(item.crop.l * 100)} onChange={crop('l', 'r')} keyed={keyedOf(ed, item, 'crop.l')} />
+          <SliderRow label="Right" min={0} max={90} value={Math.round(item.crop.r * 100)} onChange={crop('r', 'l')} keyed={keyedOf(ed, item, 'crop.r')} />
+          <SliderRow label="Top" min={0} max={90} value={Math.round(item.crop.t * 100)} onChange={crop('t', 'b')} keyed={keyedOf(ed, item, 'crop.t')} />
+          <SliderRow label="Bottom" min={0} max={90} value={Math.round(item.crop.b * 100)} onChange={crop('b', 't')} keyed={keyedOf(ed, item, 'crop.b')} />
         </Section>
       )}
       <Section title="Blend">
-        <Select label="Blend" value={item.blend} options={BLENDS} onChange={(blend) => ed.edit({ blend })} />
-        <SliderRow label="Opacity" min={0} max={100} value={Math.round(item.opacity * 100)} onChange={(v) => ed.edit({ opacity: v / 100 }, 'opacity')} />
+        <Select label="Blend" value={item.blend} options={BLENDS} onChange={(blend) => ed.edit({ blend })} keyed={keyedOf(ed, item, 'blend')} />
+        <SliderRow label="Opacity" min={0} max={100} value={Math.round(item.opacity * 100)} onChange={(v) => ed.edit({ opacity: v / 100 }, 'opacity')} keyed={keyedOf(ed, item, 'opacity')} />
       </Section>
       <Section title="Transitions">
         <TransitionRow ed={ed} item={item} side="tIn" label="Start" />
@@ -247,17 +247,17 @@ function AnimatePanel({ ed, item }: { ed: Editor; item: Item }) {
         <p className="hint">Moves over the whole clip. It replaces the keyframes of its place.</p>
       </Section>
       <FollowSection ed={ed} item={item} />
-      <Section title="Motion blur" onReset={item.smear ? () => ed.edit({ ...noAuto(item, 'smear'), smear: undefined }) : undefined}>
-        <SliderRow label="Strength" min={0} max={100} value={item.smear ?? 0} onChange={(v) => ed.edit({ smear: v || undefined }, 'smear')} />
+      <Section title="Motion blur" onReset={item.smear || item.auto?.smear ? () => ed.edit({ ...noAuto(item, 'smear'), smear: undefined }) : undefined}>
+        <SliderRow label="Strength" min={0} max={100} value={between(ed, item, 'smear', item.smear ?? 0)} onChange={(v) => ed.edit({ smear: v || undefined }, 'smear')} keyed={keyedOf(ed, item, 'smear')} />
         <p className="hint">Smears the clip while it moves, like a camera does.</p>
       </Section>
-      <Section title="Repeat" onReset={loop && (() => ed.edit({ loop: undefined }))}>
+      <Section title="Repeat" onReset={loop && (() => ed.edit({ ...noAuto(item, 'loop'), loop: undefined }))}>
         <Select label="Repeating movement" value={loop?.kind ?? ''} options={[['', 'None'], ...LOOPS.map((l) => [l.id, l.name] as const)]}
-          onChange={(kind) => ed.edit({ loop: kind ? { kind, amount: loop?.amount ?? 50, seconds: LOOPS.find((l) => l.id === kind)!.seconds } : undefined })} />
+          onChange={(kind) => ed.edit({ ...noAuto(item, kind ? 'loop.seconds' : 'loop'), loop: kind ? { kind, amount: loop?.amount ?? 50, seconds: LOOPS.find((l) => l.id === kind)!.seconds } : undefined })} />
         {loop && (
           <>
-            {loop.kind !== 'spin' && <SliderRow label="Strength" min={5} max={100} value={loop.amount} onChange={(amount) => ed.edit({ loop: { ...loop, amount } }, 'loop-amount')} />}
-            <SliderRow label="One round s" min={0.2} max={10} step={0.1} value={loop.seconds} onChange={(seconds) => ed.edit({ loop: { ...loop, seconds } }, 'loop-seconds')} />
+            {loop.kind !== 'spin' && <SliderRow label="Strength" min={5} max={100} value={between(ed, item, 'loop.amount', loop.amount)} onChange={(amount) => ed.edit({ loop: { ...loop, amount } }, 'loop-amount')} keyed={keyedOf(ed, item, 'loop.amount')} />}
+            <SliderRow label="Round s" min={0.2} max={10} step={0.1} value={between(ed, item, 'loop.seconds', loop.seconds, 1)} onChange={(seconds) => ed.edit({ loop: { ...loop, seconds } }, 'loop-seconds')} keyed={keyedOf(ed, item, 'loop.seconds')} />
           </>
         )}
       </Section>
@@ -313,6 +313,7 @@ function TransitionRow({ ed, item, side, label }: { ed: Editor; item: Item; side
 
 export function TimeSection({ ed, item, children }: { ed: Editor; item: Item; children?: ReactNode }) {
   const hasSpeed = item.type === 'video' || item.type === 'audio';
+  const speed: Keyed = { state: rampPointAt(item, ed.engine.time) ? 'here' : item.ramp ? 'other' : 'none', toggle: ed.toggleRamp };
   return (
     <Section title="Time" onReset={hasSpeed ? () => { ed.setRamp(null); ed.setSpeed(1); } : undefined}>
       <div className="grid2">
@@ -322,28 +323,31 @@ export function TimeSection({ ed, item, children }: { ed: Editor; item: Item; ch
           onChange={(v) => ed.change((p) => trimItem(p, item.id, 'r', item.at + v), `${item.id}:length`)} />
       </div>
       {children}
-      {hasSpeed && <SliderRow label="Speed ×" min={0.25} max={4} step={0.05} value={item.speed} onChange={ed.setSpeed} />}
+      {hasSpeed && <SliderRow label="Speed ×" min={0.25} max={4} step={0.05} value={item.speed} onChange={ed.setSpeed} keyed={speed} />}
       {hasSpeed && <RampRow ed={ed} item={item} />}
     </Section>
   );
 }
 
 const RAMP_OPTIONS = [['', 'Even'], ...RAMPS.map((r) => [r.id, r.name] as const)] as const;
-/** A speed that changes inside the clip. The names of the points tell where they are. */
+/** A speed that changes inside the clip. The diamond of the speed sets a point. The names of the points tell where they are. */
 function RampRow({ ed, item }: { ed: Editor; item: Item }) {
   const long = item.end - item.start;
   const points = item.ramp?.map((r) => ({ at: (r.at - item.start) / long, speed: r.speed })) ?? [];
-  const kind = points.length ? RAMPS.find((r) => r.points.length === points.length && r.points.every((q, i) => Math.abs(q.at - points[i].at) < 0.01))?.id ?? 'own' : '';
+  // One of the ready-made curves: the same places, and faster and slower at the same ones.
+  const turns = (list: readonly { speed: number }[], i: number) => (i ? Math.sign(list[i].speed - list[i - 1].speed) : 0);
+  const kind = points.length ? RAMPS.find((r) => r.points.length === points.length && r.points.every((q, i) => Math.abs(q.at - points[i].at) < 0.01 && turns(r.points, i) === turns(points, i)))?.id ?? 'own' : '';
   return (
     <>
       <Row label="Speed curve">
-        <Select label="Speed curve" value={kind} options={kind === 'own' ? [...RAMP_OPTIONS, ['own', 'From before the cut']] : RAMP_OPTIONS}
-          onChange={(id) => ed.setRamp(RAMPS.find((r) => r.id === id)?.points ?? null)} />
+        <Select label="Speed curve" value={kind} options={kind === 'own' ? [...RAMP_OPTIONS, ['own', 'Own points']] : RAMP_OPTIONS}
+          onChange={(id) => { if (id !== 'own') ed.setRamp(RAMPS.find((r) => r.id === id)?.points ?? null); }} />
       </Row>
       {points.map((r, i) => (
-        <SliderRow key={i} label={`At ${Math.round(clamp(r.at, 0, 1) * 100)}% ×`} min={0.1} max={8} step={0.1} value={r.speed}
+        <SliderRow key={i} label={`At ${Math.round(r.at * 1000) / 10}% ×`} min={0.1} max={8} step={0.1} value={r.speed}
           onChange={(speed) => ed.setRamp(points.map((q, k) => (k === i ? { ...q, speed } : q)))} />
       ))}
+      {kind === 'own' && <p className="hint">Each row is a point of the clip: 0% is its start, 100% its end. The diamond at "Speed ×" adds one at the playhead, or takes the one there away.{points.some((r) => r.at < -1e-3 || r.at > 1.001) && ' Points below 0% or above 100% lie in a part that is cut off.'}</p>}
     </>
   );
 }
@@ -363,7 +367,7 @@ function TypographyPanel({ ed, item, text: t }: { ed: Editor; item: Item; text: 
     <div className="panel-body">
       <header className="panel-head">
         <h2>Typography</h2>
-        <button type="button" className="link" onClick={() => ed.edit({ text: { ...TEXT, content: t.content } })}>Reset</button>
+        <button type="button" className="link" onClick={() => ed.edit({ ...noAuto(item, 'text'), text: { ...TEXT, content: t.content } })}>Reset</button>
       </header>
       <textarea className="textarea" rows={3} aria-label="Text" value={t.content} onChange={(e) => set({ content: e.target.value }, 'content')} />
       {item.caption && captionsOf(ed.project).length > 1 && (
@@ -371,64 +375,64 @@ function TypographyPanel({ ed, item, text: t }: { ed: Editor; item: Item; text: 
       )}
       <div className="form">
         <Row label="Text">
-          <Select label="Font" value={t.font} options={FONTS.map((f) => [f, f] as const)} onChange={(font) => set({ font })} />
+          <Select label="Font" value={t.font} options={FONTS.map((f) => [f, f] as const)} onChange={(font) => set({ font })} keyed={keyedOf(ed, item, 'text.font')} />
           <div className="grid3">
-            <NumField label="Size" caption="Size" unit="px" min={8} max={600} value={t.size} onChange={(size) => set({ size }, 'size')} />
-            <NumField label="Spacing" caption="Spacing" min={-20} max={100} value={t.spacing} onChange={(spacing) => set({ spacing }, 'spacing')} />
-            <NumField label="Line height" caption="Height" min={0.5} max={4} step={0.1} value={t.height} onChange={(height) => set({ height }, 'height')} />
+            <NumField label="Size" caption="Size" min={8} max={600} value={between(ed, item, 'text.size', t.size)} onChange={(size) => set({ size }, 'size')} keyed={keyedOf(ed, item, 'text.size')} />
+            <NumField label="Spacing" caption="Spacing" min={-20} max={100} value={between(ed, item, 'text.spacing', t.spacing, 1)} onChange={(spacing) => set({ spacing }, 'spacing')} keyed={keyedOf(ed, item, 'text.spacing')} />
+            <NumField label="Line height" caption="Height" min={0.5} max={4} step={0.1} value={between(ed, item, 'text.height', t.height, 1)} onChange={(height) => set({ height }, 'height')} keyed={keyedOf(ed, item, 'text.height')} />
           </div>
         </Row>
-        <Row label="Weight"><Select label="Weight" value={String(t.weight)} options={WEIGHTS} onChange={(v) => set({ weight: Number(v) })} /></Row>
+        <Row label="Weight"><Select label="Weight" value={String(clamp(Math.round(t.weight / 100), 3, 8) * 100)} options={WEIGHTS} onChange={(v) => set({ weight: Number(v) })} keyed={keyedOf(ed, item, 'text.weight')} /></Row>
         <Row label="Align">
-          <Segmented label="Align" options={['left', 'center', 'right'] as const} value={t.align} onChange={(align) => set({ align })} render={(o) => <Icon name={ALIGN_ICON[o]} size={15} />} />
+          <Segmented label="Align" options={['left', 'center', 'right'] as const} value={t.align} onChange={(align) => set({ align })} render={(o) => <Icon name={ALIGN_ICON[o]} size={15} />} keyed={keyedOf(ed, item, 'text.align')} />
         </Row>
-        <Row label="Case"><Segmented label="Case" options={CASES} value={t.textCase} onChange={(textCase) => set({ textCase })} render={(o) => CASE_LABEL[o]} /></Row>
+        <Row label="Case"><Segmented label="Case" options={CASES} value={t.textCase} onChange={(textCase) => set({ textCase })} render={(o) => CASE_LABEL[o]} keyed={keyedOf(ed, item, 'text.textCase')} /></Row>
         <Row label="Position">
           <div className="grid3">
-            <NumField label="Position X" unit="x" value={item.x * 100} min={-50} max={150} onChange={(v) => ed.edit({ x: v / 100 }, 'x')} />
-            <NumField label="Position Y" unit="y" value={item.y * 100} min={-50} max={150} onChange={(v) => ed.edit({ y: v / 100 }, 'y')} />
-            <NumField label="Turn" unit="°" value={item.turn} min={-180} max={180} onChange={(turn) => ed.edit({ turn }, 'turn')} />
+            <NumField label="Position X" unit="x" value={Math.round(item.x * 1000) / 10} min={-50} max={150} onChange={(v) => ed.edit({ x: v / 100 }, 'x')} keyed={keyedOf(ed, item, 'x')} />
+            <NumField label="Position Y" unit="y" value={Math.round(item.y * 1000) / 10} min={-50} max={150} onChange={(v) => ed.edit({ y: v / 100 }, 'y')} keyed={keyedOf(ed, item, 'y')} />
+            <NumField label="Turn" unit="°" value={between(ed, item, 'turn', item.turn)} min={-180} max={180} onChange={(turn) => ed.edit({ turn }, 'turn')} keyed={keyedOf(ed, item, 'turn')} />
           </div>
         </Row>
         <Row label="Color">
           <div className="colorline">
-            <ColorField label="Text color" value={t.color} onChange={(color) => set({ color }, 'color')} />
-            <NumField label="Text opacity" unit="%" min={0} max={100} value={t.colorAlpha} onChange={(colorAlpha) => set({ colorAlpha }, 'colorAlpha')} />
+            <ColorField label="Text color" value={t.color} onChange={(color) => set({ color }, 'color')} keyed={keyedOf(ed, item, 'text.color')} />
+            <NumField label="Text opacity" unit="%" min={0} max={100} value={between(ed, item, 'text.colorAlpha', t.colorAlpha)} onChange={(colorAlpha) => set({ colorAlpha }, 'colorAlpha')} keyed={keyedOf(ed, item, 'text.colorAlpha')} />
           </div>
         </Row>
-        <Row label="Box"><Optional ed={ed} value={t.back} label="Box color" start={NEW_COLORS.edge} onChange={(back, group) => set({ back }, group)} /></Row>
+        <Row label="Box"><Optional value={t.back} label="Box color" start={NEW_COLORS.edge} onChange={(back, group) => set({ back }, group)} keyed={keyedOf(ed, item, 'text.back')} /></Row>
         <Row label="Border">
-          <Optional ed={ed} value={t.border} label="Border color" start={NEW_COLORS.edge} onChange={(border, group) => set({ border }, group)} />
-          {t.border && <NumField label="Border width" unit="px" min={0} max={60} value={t.borderWidth} onChange={(borderWidth) => set({ borderWidth }, 'borderWidth')} />}
+          <Optional value={t.border} label="Border color" start={NEW_COLORS.edge} onChange={(border, group) => set({ border }, group)} keyed={keyedOf(ed, item, 'text.border')} />
+          {t.border && <NumField label="Border width" unit="px" min={0} max={60} value={between(ed, item, 'text.borderWidth', t.borderWidth, 1)} onChange={(borderWidth) => set({ borderWidth }, 'borderWidth')} keyed={keyedOf(ed, item, 'text.borderWidth')} />}
         </Row>
         <Row label="Shadow">
           <div className="colorline">
-            <ColorField label="Shadow color" value={t.shadow} onChange={(shadow) => set({ shadow }, 'shadow')} />
-            <NumField label="Shadow strength" unit="%" min={0} max={100} value={t.shadowAlpha} onChange={(shadowAlpha) => set({ shadowAlpha }, 'shadowAlpha')} />
+            <ColorField label="Shadow color" value={t.shadow} onChange={(shadow) => set({ shadow }, 'shadow')} keyed={keyedOf(ed, item, 'text.shadow')} />
+            <NumField label="Shadow strength" unit="%" min={0} max={100} value={between(ed, item, 'text.shadowAlpha', t.shadowAlpha)} onChange={(shadowAlpha) => set({ shadowAlpha }, 'shadowAlpha')} keyed={keyedOf(ed, item, 'text.shadowAlpha')} />
           </div>
         </Row>
       </div>
-      <Section title="Lines and words" closed onReset={t.bar || t.rest || t.spoken ? () => set({ bar: undefined, rest: undefined, spoken: undefined }) : undefined}>
-        <Row label="Side line"><Optional ed={ed} value={t.bar ?? null} label="Side line" start={NEW_COLORS.shape} onChange={(bar, group) => set({ bar }, group)} /></Row>
+      <Section title="Lines and words" closed onReset={t.bar || t.rest || t.spoken || item.auto?.['text.bar'] ? () => ed.edit({ ...noAuto(item, 'text.bar', 'text.rest', 'text.spoken'), text: { ...t, bar: undefined, rest: undefined, spoken: undefined } }) : undefined}>
+        <Row label="Side line"><Optional value={t.bar ?? null} label="Side line" start={NEW_COLORS.shape} onChange={(bar, group) => set({ bar }, group)} keyed={keyedOf(ed, item, 'text.bar')} /></Row>
         <Row label="Next lines">
-          <Optional ed={ed} value={t.rest?.color ?? null} label="Color of the next lines" start={t.color} onChange={(color, group) => set({ rest: color ? { size: t.rest?.size ?? 60, color } : undefined }, group)} />
-          {t.rest && <NumField label="Size of the next lines" unit="%" min={20} max={200} value={t.rest.size} onChange={(size) => set({ rest: { ...t.rest!, size } }, 'rest-size')} />}
+          <Optional value={t.rest?.color ?? null} label="Color of the next lines" start={t.color} onChange={(color, group) => set({ rest: color ? { size: t.rest?.size ?? 60, color } : undefined }, group)} keyed={t.rest && keyedOf(ed, item, 'text.rest.color')} />
+          {t.rest && <NumField label="Size of the next lines" unit="%" min={20} max={200} value={between(ed, item, 'text.rest.size', t.rest.size)} onChange={(size) => set({ rest: { ...t.rest!, size } }, 'rest-size')} keyed={keyedOf(ed, item, 'text.rest.size')} />}
         </Row>
         <Row label="Said word">
           <Select label="Said word" value={t.spoken?.kind ?? ''} options={SPOKEN} onChange={(kind) => set({ spoken: kind ? { kind: kind as NonNullable<TextStyle['spoken']>['kind'], color: t.spoken?.color ?? NEW_COLORS.shape } : undefined })} />
-          {t.spoken && t.spoken.kind !== 'one' && <ColorField label="Color of the said word" value={t.spoken.color} onChange={(color) => set({ spoken: { ...t.spoken!, color } }, 'spoken')} />}
+          {t.spoken && t.spoken.kind !== 'one' && <ColorField label="Color of the said word" value={t.spoken.color} onChange={(color) => set({ spoken: { ...t.spoken!, color } }, 'spoken')} keyed={keyedOf(ed, item, 'text.spoken.color')} />}
         </Row>
       </Section>
     </div>
   );
 }
 
-/** A color that can be missing: "Add" puts it there, the cross takes it away. */
-function Optional({ value, label, start, onChange }: { ed: Editor; value: string | null; label: string; start: string; onChange(v: string | null, group?: string): void }) {
-  if (!value) return <button type="button" className="addline" aria-label={`Add ${label.toLowerCase()}`} onClick={() => onChange(start)}>Add <Icon name="plus" size={14} /></button>;
+/** A color that can be missing: "Add" puts it there, the cross takes it away. Between two keyframes with a color it blends, from and to a missing one it jumps. */
+function Optional({ value, label, start, onChange, keyed }: { value: string | null; label: string; start: string; onChange(v: string | null, group?: string): void; keyed?: Keyed }) {
+  if (!value) return <Keyable label={label} keyed={keyed}><button type="button" className="addline" aria-label={`Add ${label.toLowerCase()}`} onClick={() => onChange(start)}>Add <Icon name="plus" size={14} /></button></Keyable>;
   return (
     <div className="optional">
-      <ColorField label={label} value={value} onChange={(v) => onChange(v, label)} />
+      <ColorField label={label} value={value} onChange={(v) => onChange(v, label)} keyed={keyed} />
       <IconButton icon="x" label={`Remove ${label.toLowerCase()}`} size={14} onClick={() => onChange(null)} />
     </div>
   );

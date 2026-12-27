@@ -2,9 +2,9 @@
 import { useState } from 'react';
 import { boxOf } from '../engine/draw';
 import { cellsOf, layoutItems, layoutsFor, setAnchor, toCorner, type Layout } from '../model/arrange';
-import { editItem, endOf, isLocked, RATIOS, ratioValue, sceneSize, updateItem, type Item } from '../model/project';
+import { editItem, endOf, isLocked, posed, RATIOS, ratioValue, sceneSize, updateItem, type Item } from '../model/project';
 import { Button, IconButton, NumField, Row, Section, SliderRow, SwitchRow } from './ui';
-import type { Editor } from './useEditor';
+import { between, keyedOf, type Editor } from './useEditor';
 
 /* ---------- Ratio with own numbers ---------- */
 
@@ -56,10 +56,10 @@ export function CornerRow({ ed, item }: { ed: Editor; item: Item }) {
   );
 }
 
-/** What changes in a clip when its anchor point moves. `item` as it is stored, because every keyframe moves with the point. */
+/** What changes in a clip when its anchor point moves. `item` as it is stored, because every keyframe moves with the point. Its crop, fit and text are taken as they are now. */
 function anchored(ed: Editor, item: Item, x: number, y: number): Partial<Item> {
   const [W, H] = sceneSize(ed.project.ratio);
-  const box = boxOf({ ...item, scale: 1 }, ed.media.find((m) => m.id === item.media), W, H);
+  const box = boxOf({ ...posed(item, ed.engine.time), scale: 1 }, ed.media.find((m) => m.id === item.media), W, H);
   return box ? setAnchor(item, x, y, [box.w, box.h, W, H]) : {};
 }
 
@@ -147,7 +147,7 @@ export function SteadySection({ ed, item }: { ed: Editor; item: Item }) {
     <Section title="Steady picture" closed={!steady}>
       <SwitchRow label="Take out the shaking" on={!!steady && !steady.off}
         onChange={(on) => (steady ? ed.edit({ steady: { ...steady, off: on ? undefined : true } }) : ed.working ? ed.say('Wait until the other clip is ready') : void ed.makeSteady())} />
-      {steady && !steady.off && <SliderRow label="Strength" min={0} max={100} value={steady.strength} onChange={(strength) => ed.edit({ steady: { ...steady, strength } }, 'steady')} />}
+      {steady && !steady.off && <SliderRow label="Strength" min={0} max={100} value={between(ed, item, 'steady.strength', steady.strength)} onChange={(strength) => ed.edit({ steady: { ...steady, strength } }, 'steady')} keyed={keyedOf(ed, item, 'steady.strength')} />}
       {longer && !steady.off && <Button icon="replace" disabled={!!ed.working} onClick={() => void ed.makeSteady()}>Look at the new part too</Button>}
       <p className="hint">{steady ? 'The picture is a little larger, so its moving edges are not seen.' : 'Looks at the whole clip first. This takes a moment.'}</p>
     </Section>
