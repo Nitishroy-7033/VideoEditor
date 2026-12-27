@@ -9,7 +9,7 @@ import { addWindow, removeWindow } from './windows';
 import { Button, IconButton, MenuItem, Pop } from './ui';
 import type { View } from './useEditor';
 
-export const MAIN_PANELS = [['library', 'Library'], ['preview', 'Preview'], ['inspector', 'Properties'], ['timeline', 'Timeline'], ['mixer', 'Mixer'], ['meters', 'Meters'], ['wheels', 'Color wheels'], ['curves', 'Curves'], ['scopes', 'Scopes'], ['export', 'Export'], ['queue', 'Queue']] as const;
+export const MAIN_PANELS = [['library', 'Library'], ['preview', 'Preview'], ['inspector', 'Properties'], ['timeline', 'Timeline'], ['mixer', 'Mixer'], ['meters', 'Meters'], ['wheels', 'Color wheels'], ['curves', 'Curves'], ['scopes', 'Scopes'], ['export', 'Export'], ['queue', 'Queue'], ['chapters', 'Chapters']] as const;
 export type MainPanel = (typeof MAIN_PANELS)[number][0];
 /** A page of the library that is opened as its own panel gets this in front of its name. */
 export const PAGE = 'page:';
@@ -119,6 +119,7 @@ const HOME: Record<Exclude<MainPanel, 'timeline'>, [string, Direction][]> = {
   scopes: [['inspector', 'above'], ['preview', 'right']],
   export: [['preview', 'right'], ['timeline', 'above']],
   queue: [['preview', 'left'], ['export', 'below'], ['timeline', 'above']],
+  chapters: [['inspector', 'within'], ['preview', 'right'], ['timeline', 'above']],
 };
 function homeOf(api: DockviewApi, id: string): Place | undefined {
   if (id === 'timeline') return { direction: 'below' };
@@ -301,7 +302,7 @@ export function LayoutMenu({ dock: d }: { dock: Dock }) {
   const [name, setName] = useState('');
   const save = () => { if (name.trim()) { d.saveAs(name.trim()); setName(''); } };
   return (
-    <Pop label="Layout" className="topbar__btn" keepOpen button={<><Icon name="layout" size={15} /> <span>Layout</span> <Icon name="down" size={12} /></>}>
+    <Pop label="Layout" className="topbar__btn" keepOpen button={<><Icon name="layout" size={15} /> <span>Layout</span></>}>
       <span className="pop__title">Ready-made</span>
       <div className="grid2">{d.presets.map((name) => <Button key={name} onClick={() => d.preset(name)}>{name}</Button>)}</div>
       <span className="pop__title">My layouts</span>

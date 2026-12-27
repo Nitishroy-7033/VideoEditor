@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('desktop', {
   saveFolder: (names) => ipcRenderer.invoke('save-folder', names),
   saveWrite: (id, data, position) => ipcRenderer.invoke('save-write', id, data, position),
   saveEnd: (id, keep) => ipcRenderer.invoke('save-end', id, keep),
+  saveBeside: (id, text) => ipcRenderer.invoke('save-beside', id, text),
   reveal: (id) => ipcRenderer.send('save-reveal', id),
   zoom: (factor) => webFrame.setZoomFactor(factor),
   windowDo: (what) => ipcRenderer.send('window-do', what),

@@ -49,10 +49,19 @@
 .textarea { width: 100%; padding: var(--space-8) var(--space-10); resize: vertical; line-height: 1.5; }
 .textline { flex: 1; height: var(--control-l); padding: 0 var(--space-10); }
 
-.select { position: relative; display: flex; align-items: center; height: var(--control-l); }
-.select select { appearance: none; flex: 1; min-width: 0; height: 100%; padding: 0 var(--space-24) 0 var(--space-10); border: 0; background: none; outline: none; text-overflow: ellipsis; }
-.select select option { background: var(--panel); }
-.select__chev { position: absolute; right: var(--space-8); pointer-events: none; color: var(--text-2); }
+.select { display: flex; align-items: center; gap: var(--space-6); height: var(--control-l); padding: 0 var(--space-8) 0 var(--space-10); text-align: left; }
+.select__value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select .chev { color: var(--text-2); }
+.select[aria-expanded='true'] { border-color: var(--accent); }
+
+/* The button of an open menu stays lit, and the arrow of a menu or a list points the other way. */
+button[aria-haspopup='menu'][aria-expanded='true'] { background: var(--raised); color: var(--text); }
+[aria-expanded='true'] > .chev { rotate: 180deg; }
+
+/* Numbers that change when they are dragged left or right: number boxes, their labels and units, the time. See useScrub. */
+.scrub { cursor: ew-resize; touch-action: pan-y; user-select: none; }
+input.scrub:focus { cursor: text; user-select: text; }
+.is-scrubbing, .is-scrubbing * { cursor: ew-resize !important; user-select: none; }
 
 .search { flex: 1; min-height: var(--control-l); display: flex; align-items: center; gap: var(--space-8); height: var(--control-l); padding: 0 var(--space-10); color: var(--text-2); }
 .search input { flex: 1; min-width: 0; padding: 0; border: 0; background: none; outline: none; color: var(--text); }
@@ -207,10 +216,10 @@
 /* ---------- Menus ---------- */
 .pop__scrim { position: fixed; inset: 0; z-index: 60; }
 .pop { position: fixed; z-index: 61; display: flex; flex-direction: column; gap: var(--space-2); min-width: 170px; max-height: 70vh; padding: var(--space-6); overflow-y: auto; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--panel); box-shadow: var(--shadow-pop); animation: show var(--fast) var(--ease); }
-.pop > button, .ownlayout > button:first-child { flex-shrink: 0; display: flex; align-items: center; gap: var(--space-8); min-height: 30px; padding: 0 var(--space-8); border: 0; border-radius: var(--radius); background: none; text-align: left; }
-.pop > button .ico, .ownlayout > button:first-child .ico { color: var(--text-2); }
-.pop > button:hover:not(:disabled), .ownlayout > button:first-child:hover, .pop > button.is-active { background: var(--raised); }
-.pop > button.is-active .ico { color: var(--accent); }
+:is(.pop, .pop__list) > button, .ownlayout > button:first-child { flex-shrink: 0; display: flex; align-items: center; gap: var(--space-8); min-height: 30px; padding: 0 var(--space-8); border: 0; border-radius: var(--radius); background: none; text-align: left; }
+:is(.pop, .pop__list) > button .ico, .ownlayout > button:first-child .ico { color: var(--text-2); }
+:is(.pop, .pop__list) > button:hover:not(:disabled), :is(.pop, .pop__list) > button:focus-visible, .ownlayout > button:first-child:hover, :is(.pop, .pop__list) > button.is-active { background: var(--raised); }
+:is(.pop, .pop__list) > button.is-active .ico { color: var(--accent); }
 .pop > button .ico--trash { color: var(--bad); }
 .pop > button:disabled { opacity: .4; cursor: default; }
 .pop hr { flex-shrink: 0; width: 100%; height: 1px; margin: var(--space-4) 0; border: 0; background: var(--line); }
@@ -221,6 +230,12 @@
 .pop__row button:hover { color: var(--text); }
 .pop__row button.is-active { background: var(--raised); color: var(--text); }
 .pop:has(.ownlayout) { width: 290px; }
+/* The list of a <Select>: the search field stays on top, the choices scroll below it. */
+.pop--list { overflow: hidden; }
+.pop > .search { flex: none; margin-bottom: var(--space-4); }
+.pop__list { display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; overflow-y: auto; }
+.pop__list > button > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pop__none { padding: var(--space-8); }
 .ownlayout { display: flex; align-items: center; gap: var(--space-4); }
 .ownlayout > button:first-child { flex: 1; min-width: 0; }
 
@@ -260,7 +275,7 @@
 /* ---------- Larger parts for fingers ---------- */
 @media (pointer: coarse) {
   .ibtn { width: var(--touch); height: var(--touch); }
-  .btn, .seg__opt, .pop > button { min-height: var(--control-xl); }
+  .btn, .seg__opt, :is(.pop, .pop__list) > button { min-height: var(--control-xl); }
   .select, .chipbtn { height: var(--control-xl); }
   .srow { grid-template-columns: 112px minmax(0, 1fr) 46px; }
   .srow__num, .pop__row button { height: var(--control-l); }

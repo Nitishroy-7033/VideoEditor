@@ -19,6 +19,8 @@ export interface Settings {
   film: boolean;
   waves: boolean;
   closeGap: boolean;
+  /** The lane with the chapters, under the layers. */
+  chapterLane: boolean;
   /* Preview and playback */
   volume: number;
   loop: boolean;
@@ -37,13 +39,16 @@ export interface Settings {
   textColor: string;
   ratio: string;
   fitRatio: boolean;
-  start: 'last' | 'new';
+  /** What the app shows first: the home page with all projects, the last project, or a new one. */
+  start: 'home' | 'last' | 'new';
   /* Export */
   exportShort: number;
   exportFps: number;
   exportQuality: 'small' | 'good' | 'best';
   exportName: 'project' | 'date';
   exportShow: boolean;
+  /** Also writes the chapters as a text file next to the video. */
+  chapterFile: boolean;
   /** The other choices of an export. Only what was chosen, see output.ts. */
   output: Partial<Output>;
   /* Other */
@@ -54,10 +59,10 @@ export interface Settings {
 
 export const DEFAULTS: Settings = {
   version: 2, accent: '#E0B65A', tone: 'dark', size: 100, motion: true,
-  snap: true, snapPixels: 8, edgeSpeed: 1, rowHeight: 0, follow: 'page', wheel: 'scroll', film: true, waves: true, closeGap: false,
+  snap: true, snapPixels: 8, edgeSpeed: 1, rowHeight: 0, follow: 'page', wheel: 'scroll', film: true, waves: true, closeGap: false, chapterLane: false,
   volume: 1, loop: false, previewShort: 720, guides: 'none', previewSnap: true, time: 'frames', frameStep: 1, secondStep: 1,
-  stillLength: 4, textLength: 4, effectLength: 4, transition: 0.6, font: 'Segoe UI', textColor: '#FFFFFF', ratio: '16:9', fitRatio: true, start: 'last',
-  exportShort: 1080, exportFps: 30, exportQuality: 'good', exportName: 'project', exportShow: false, output: {},
+  stillLength: 4, textLength: 4, effectLength: 4, transition: 0.6, font: 'Segoe UI', textColor: '#FFFFFF', ratio: '16:9', fitRatio: true, start: 'home',
+  exportShort: 1080, exportFps: 30, exportQuality: 'good', exportName: 'project', exportShow: false, chapterFile: true, output: {},
   noteSeconds: 5, keys: {},
 };
 
@@ -65,7 +70,7 @@ export const DEFAULTS: Settings = {
 export const CHOICES = {
   tone: ['dark', 'black', 'grey', 'blue'], size: [80, 90, 100, 110, 125, 150], rowHeight: [26, 0, 52], follow: ['page', 'center', 'off'],
   wheel: ['scroll', 'sideways', 'zoom'], previewShort: [480, 720, 1080], guides: ['none', 'thirds', 'center', 'safe'], time: ['frames', 'tenths', 'seconds'],
-  start: ['last', 'new'], ratio: ['16:9', '9:16', '1:1', '4:5', '4:3', '3:2', '21:9'],
+  start: ['home', 'last', 'new'], ratio: ['16:9', '9:16', '1:1', '4:5', '4:3', '3:2', '21:9'],
   exportQuality: ['small', 'good', 'best'], exportName: ['project', 'date'],
 } as const;
 export const RANGES = {
@@ -125,6 +130,7 @@ export const ACTIONS = [
   { id: 'all', group: 'Edit', name: 'Select all clips', key: 'Ctrl+A' },
   { id: 'link', group: 'Edit', name: 'Link or unlink clips', key: 'Ctrl+L' },
   { id: 'marker', group: 'Edit', name: 'Marker', key: 'M' },
+  { id: 'chapter', group: 'Edit', name: 'Chapter at the playhead', key: 'Shift+M' },
   { id: 'keyframe', group: 'Edit', name: 'Keyframe on or off', key: 'Shift+K' },
   { id: 'freeze', group: 'Edit', name: 'Freeze frame', key: 'F' },
   { id: 'rangeIn', group: 'Edit', name: 'Export from here', key: 'I' },

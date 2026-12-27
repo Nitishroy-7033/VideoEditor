@@ -189,10 +189,15 @@ export interface Project {
   tracks: Track[];
   items: Item[];
   markers: number[];
+  /** Named parts of the video, for the chapters of YouTube. Not drawn in the video. Sorted by time. */
+  chapters?: Chapter[];
   volume?: number; // of everything, 0 to 2
   /** The part between the in and the out point, for an export. */
   range?: { from: number; to: number };
 }
+
+/** A part of the video that starts at `at` and lasts until the next chapter or the end. */
+export interface Chapter { id: string; at: number; title: string }
 
 export const RATIOS = ['16:9', '9:16', '1:1', '4:5', '4:3', '3:2', '21:9'];
 export const SHORTEST = 0.1;
@@ -498,7 +503,7 @@ export function upgradeItem(old: Item & { keys?: OldKey[] }): Item {
   const own = POSE.map((path) => [path, keys.map((k): Stop => ({ at: k.at, value: k[path], ease: k.ease, ...(k.curve && { curve: k.curve }) }))]);
   return { ...item, auto: { ...item.auto, ...Object.fromEntries(own) } };
 }
-export const upgrade = (p: Project): Project => ({ ...p, items: p.items.map(upgradeItem) });
+export const upgrade = (p: Project): Project => ({ ...p, chapters: p.chapters ?? [], items: p.items.map(upgradeItem) });
 
 /** Every keyframe of a clip at another moment. */
 export const keysMoved = (item: Item, to: (at: number) => number): Pick<Item, 'auto' | 'words'> => ({
@@ -697,6 +702,51 @@ export function moveItems(p: Project, ids: string[], by: number, to?: { id: stri
   return next;
 }
 
+/**
+ * Puts items exactly at their time and layer. Clips of those layers that are in the way move to the right to make room,
+ * as little as needed. A clip under the start is cut in two first. Linked clips on other layers move along, so they stay in step.
+ * When a layer can not take them (missing, locked or of another kind) the items are placed as `placeItem` does.
+ */
+export function insertItems(p: Project, items: Item[]): Project {
+  const ids = new Set(items.map((i) => i.id));
+  let q: Project = { ...p, items: p.items.filter((i) => !ids.has(i.id)) };
+  const fits = items.every((i) => { const t = p.tracks.find((x) => x.id === i.track); return t && !t.locked && t.kind === kindFor(i.type); });
+  if (!items.length || !fits) return items.reduce(placeItem, q);
+  const tracks = new Set(items.map((i) => i.track));
+  const mine = (i: Item) => tracks.has(i.track);
+  let group = items;
+  let start = Math.min(...group.map((i) => i.at));
+  // A clip that ends just after the start is too short to cut: the new ones start behind it.
+  const late = Math.max(0, ...q.items.filter((i) => mine(i) && i.at <= start - SHORTEST && endOf(i) > start && endOf(i) - start < SHORTEST).map((i) => endOf(i) - start));
+  if (late) { group = group.map((i) => ({ ...i, at: i.at + late })); start += late; }
+  const under = q.items.filter((i) => mine(i) && start - i.at >= SHORTEST && endOf(i) - start >= SHORTEST).map((i) => i.id);
+  if (under.length) q = splitItems(q, under, start)[0];
+
+  // Each layer moves its later clips just enough to clear the new ones. The push only grows, so they keep their order.
+  const shift = new Map<string, number>();
+  for (const track of tracks) {
+    const taken = group.filter((i) => i.track === track);
+    let by = 0;
+    for (const c of q.items.filter((i) => i.track === track && endOf(i) > start + 1e-4).sort((a, b) => a.at - b.at)) {
+      const len = lengthOf(c);
+      let at = c.at + by;
+      for (let hit = taken.find((g) => at < endOf(g) - 1e-4 && g.at < at + len - 1e-4); hit; hit = taken.find((g) => at < endOf(g) - 1e-4 && g.at < at + len - 1e-4)) at = endOf(hit);
+      by = at - c.at;
+      if (by > 1e-6) shift.set(c.id, by);
+    }
+  }
+  // Linked clips on other layers follow the clip they belong to.
+  const follow = new Map<string, number>();
+  for (const i of q.items) {
+    const by = shift.get(i.id);
+    if (!by || !i.link) continue;
+    for (const o of q.items) if (o.link === i.link && !mine(o) && !isLocked(q, o)) follow.set(o.id, Math.max(follow.get(o.id) ?? 0, by));
+  }
+  q = { ...q, items: q.items.map((i) => { const by = shift.get(i.id) ?? follow.get(i.id); return by ? { ...i, at: i.at + by } : i; }) };
+  for (const id of follow.keys()) { const o = itemById(q, id)!; if (!isFree(q, o.track, o)) q = placeItem(q, o); }
+  return { ...q, items: [...q.items, ...group] };
+}
+
 /** Copies of several items, with the first one at this time. */
 export function copyItems(p: Project, items: Item[], at: number): [Project, string[]] {
   const first = Math.min(...items.map((i) => i.at));
@@ -828,6 +878,43 @@ export function moveTrack(p: Project, id: string, by: 1 | -1): Project {
 export function toggleMarker(p: Project, time: number): Project {
   const near = p.markers.find((m) => Math.abs(m - time) < 0.05);
   return { ...p, markers: near === undefined ? [...p.markers, time].sort((a, b) => a - b) : p.markers.filter((m) => m !== near) };
+}
+
+/* ---------- Chapters ---------- */
+
+const byTime = (list: Chapter[]) => [...list].sort((a, b) => a.at - b.at);
+
+/** Adds a chapter. At the time of another one it gives that one, so two never start together. */
+export function addChapter(p: Project, at: number, title = 'New chapter'): Project {
+  const time = Math.max(0, Math.round(at));
+  if ((p.chapters ?? []).some((c) => Math.round(c.at) === time)) return p;
+  return { ...p, chapters: byTime([...(p.chapters ?? []), { id: newId(), at: time, title }]) };
+}
+
+export function updateChapter(p: Project, id: string, patch: Partial<Omit<Chapter, 'id'>>): Project {
+  const at = patch.at === undefined ? undefined : Math.max(0, Math.round(patch.at));
+  if (at !== undefined && (p.chapters ?? []).some((c) => c.id !== id && Math.round(c.at) === at)) return p;
+  return { ...p, chapters: byTime((p.chapters ?? []).map((c) => (c.id === id ? { ...c, ...patch, ...(at !== undefined && { at }) } : c))) };
+}
+
+export const removeChapter = (p: Project, id: string): Project => ({ ...p, chapters: (p.chapters ?? []).filter((c) => c.id !== id) });
+
+/** A time as YouTube reads it: 00:05:39. */
+export function chapterTime(s: number): string {
+  const t = Math.max(0, Math.floor(s));
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${two(Math.floor(t / 3600))}:${two(Math.floor(t / 60) % 60)}:${two(t % 60)}`;
+}
+
+/**
+ * The chapters as text to paste under a YouTube video, one per line. Times count from `from`,
+ * the start of the exported part. YouTube needs a first chapter at 0, so "Intro" is added when there is none.
+ */
+export function chaptersText(p: Project, from = 0, to = Infinity): string {
+  const list = (p.chapters ?? []).filter((c) => c.at >= from - 0.5 && c.at < to).map((c) => ({ at: Math.max(0, c.at - from), title: c.title.trim() || 'Untitled' }));
+  if (!list.length) return '';
+  if (Math.floor(list[0].at) > 0) list.unshift({ at: 0, title: 'Intro' });
+  return list.map((c) => `${chapterTime(c.at)} ${c.title}`).join('\n');
 }
 
 /** The item that ends exactly where this one starts, on the same layer. */

@@ -1,7 +1,7 @@
 // The work behind the buttons of the sound panels: everything that has to listen to the sound first, or writes a file.
 import type { SoundKind, SoundQuality } from '../engine/listen';
 import { crossfade, cutOut, isSound, LOUDEST, louder, mostVolume, onlyClip, repeatItem, shiftItem } from '../model/audio';
-import { clamp, isLocked, itemById, withLinks, type Item, type Project } from '../model/project';
+import { clamp, endOf, isLocked, itemById, withLinks, type Item, type Project } from '../model/project';
 import { getPlatform, type SaveFile } from '../platform';
 import type { Editor } from './useEditor';
 
@@ -70,30 +70,80 @@ export function pairOf(ed: Editor): [Item, Item] | null {
   return items[0].type === 'audio' && items[1].type === 'video' ? [items[1], items[0]] : [items[0], items[1]];
 }
 
-export async function matchBySound(ed: Editor) {
-  const pair = pairOf(ed);
-  if (!pair) return ed.say('Select two clips with sound first');
+/** The ways to put many clips in step. */
+export type SyncWay = 'sound' | 'start' | 'end' | 'playhead' | 'marker';
+export const SYNC_WAYS = [['sound', 'Sound'], ['start', 'Starts'], ['end', 'Ends'], ['playhead', 'Playhead'], ['marker', 'Markers']] as const;
+
+/** The first marker inside a clip. */
+const markerIn = (p: Project, i: Item) => p.markers.find((m) => m >= i.at && m < endOf(i));
+const names = (list: Item[]) => list.map((i) => `"${i.name}"`).join(', ');
+
+/** Puts all selected clips in step. The video with sound stays, else the first selected clip; the others move. Linked clips move together. */
+export async function syncClips(ed: Editor, way: SyncWay) {
   const was = ed.project;
-  const [first, second] = pair;
-  const files = pair.map((i) => ed.media.find((m) => m.id === i.media && m.url));
-  if (!files[0] || !files[1]) return ed.say('A file of these clips is missing');
-  if (withLinks(was, [second.id]).some((id) => isLocked(was, itemById(was, id)!))) return ed.say('This layer is locked');
-  if (withLinks(was, [first.id]).includes(second.id)) return ed.say('These clips are linked. Unlink them first.');
-  if (first.speed !== second.speed || first.ramp || second.ramp) return ed.say('Both clips need the same speed for this');
-  const by = await slowly(ed, 'Comparing the sound of both clips', async (told) => (await listen()).matchClips(first, files[0]!, second, files[1]!, told));
-  if (by === undefined) return;
-  if (by === null) return ed.say('No match was found. The two clips do not seem to have the same sound.');
-  let [fits, place] = [true, true];
+  const all = ed.selection.map((id) => itemById(was, id)).filter((i): i is Item => !!i);
+  if (all.length < 2) return ed.say('Select two or more clips first');
+  const anchor = way === 'playhead' ? null : (all.find((i) => i.type === 'video' && i.volume > 0) ?? all.find((i) => i.type === 'video') ?? all[0]);
+  // One clip for each group of linked clips, and none of the group of the clip that stays.
+  const taken = new Set(anchor ? withLinks(was, [anchor.id]) : []);
+  const movers: Item[] = [];
+  for (const i of all) {
+    if (taken.has(i.id)) continue;
+    withLinks(was, [i.id]).forEach((id) => taken.add(id));
+    movers.push(i);
+  }
+  if (!movers.length) return ed.say('These clips are linked. Unlink them first.');
+  const missed: Item[] = [];
+  const locked = movers.filter((i) => withLinks(was, [i.id]).some((id) => isLocked(was, itemById(was, id)!)));
+  const free = movers.filter((i) => !locked.includes(i));
+  const shifts = new Map<string, number>();
+  if (way === 'sound') {
+    const file = (i: Item) => ed.media.find((m) => m.id === i.media && m.url);
+    if (!anchor || !isSound(anchor) || !file(anchor)) return ed.say(`"${anchor?.name}" has no sound to compare with`);
+    const can = free.filter((i) => {
+      const ok = isSound(i) && !!file(i) && i.speed === anchor.speed && !i.ramp && !anchor.ramp;
+      if (!ok) missed.push(i);
+      return ok;
+    });
+    if (!can.length) return ed.say('Select clips with sound and the same speed first');
+    const found = await slowly(ed, `Comparing the sound of ${can.length + 1} clips`, async (told) => {
+      const out: (number | null)[] = [];
+      for (const [k, i] of can.entries()) out.push(await (await listen()).matchClips(anchor, file(anchor)!, i, file(i)!, (d) => told((k + d) / can.length)));
+      return out;
+    });
+    if (found === undefined) return;
+    can.forEach((i, k) => (found[k] === null ? missed.push(i) : shifts.set(i.id, found[k]!)));
+    if (!shifts.size) return ed.say('No match was found. The clips do not seem to have the same sound.');
+  } else {
+    const mark = anchor && way === 'marker' ? markerIn(was, anchor) : undefined;
+    if (way === 'marker' && mark === undefined) return ed.say(`Put a marker inside "${anchor!.name}" first`);
+    for (const i of free) {
+      const by = way === 'start' ? anchor!.at - i.at : way === 'end' ? endOf(anchor!) - endOf(i) : way === 'playhead' ? ed.engine.time - i.at : (() => { const m = markerIn(was, i); return m === undefined ? null : mark! - m; })();
+      if (by === null) missed.push(i); else shifts.set(i.id, by);
+    }
+  }
+  let fits = true;
+  const early: Item[] = [];
+  let moved = 0;
   ed.change((p) => {
-    fits = same(p, was, [first.id, second.id]);
-    if (!fits || Math.abs(by) < 5e-4) return p;
-    const next = shiftItem(p, second.id, by);
-    place = !!next;
-    return next ?? p;
+    fits = same(p, was, [...shifts.keys(), ...(anchor ? [anchor.id] : [])]);
+    if (!fits) return p;
+    let next = p;
+    for (const [id, by] of shifts) {
+      if (Math.abs(by) < 5e-4) continue;
+      const done = shiftItem(next, id, by);
+      if (done) { next = done; moved++; } else early.push(itemById(p, id)!);
+    }
+    return next;
   });
   if (!fits) return ed.say(CHANGED);
-  if (!place) return ed.say(`"${second.name}" would end before the start of the timeline. Move the other clip to the right first.`);
-  ed.say(Math.abs(by) < 5e-4 ? 'The clips are in step already' : `In step now: "${second.name}" moved by ${minus(by, 2)} s`, true);
+  const notes = [
+    moved ? `${moved} clip${moved > 1 ? 's' : ''} moved into step${anchor ? ` with "${anchor.name}"` : ''}` : 'The clips are in step already',
+    missed.length ? `${way === 'marker' ? 'No marker inside' : 'No match for'} ${names(missed)}` : '',
+    locked.length ? `On a locked layer: ${names(locked)}` : '',
+    early.length ? `Would end before the start of the timeline: ${names(early)}` : '',
+  ].filter(Boolean);
+  ed.say(notes.join('. '), !missed.length && !locked.length && !early.length);
 }
 
 export function makeCrossfade(ed: Editor) {

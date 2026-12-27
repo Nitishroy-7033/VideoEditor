@@ -15,6 +15,7 @@ import { cleanSettings, DEFAULTS, type Settings } from '../model/settings';
 import { steadyPoint } from '../model/steady';
 import { getPlatform } from '../platform';
 import { onlyLike } from '../model/grade';
+import { useBackupTools } from './backupTools';
 import { useEditTools } from './editTools';
 import type { Keyed } from './ui';
 import { useColor } from './useColor';
@@ -45,6 +46,26 @@ export type View = (typeof VIEWS)[number][0];
 const VIEW = 'video-editor:view';
 
 export type Tab = 'clip' | 'move' | 'cutout' | 'adjust' | 'text' | 'effect' | 'audio';
+/** A place on the timeline where something was dropped. `track` is the layer under the pointer. */
+export interface Place { at: number; track?: string }
+
+/**
+ * A new clip for a file of the library. A layer of another kind is not used.
+ * Without a place: videos behind the last clip of the lowest video layer, sounds at `now`.
+ */
+export function mediaItem(p: Project, m: Media, o: { at?: number; track?: string; now: number; stillLength: number; more?: Partial<Item> }): Item {
+  const kind = m.kind === 'audio' ? 'audio' : 'video';
+  const still = m.kind === 'image';
+  const wished = p.tracks.find((t) => t.id === o.track && t.kind === kind && !t.locked)?.id;
+  const lowest = p.tracks.filter((t) => t.kind === 'video' && !t.locked).at(-1)?.id ?? '';
+  const own = wished ?? (kind === 'audio' ? p.tracks.find((t) => t.kind === 'audio' && !t.locked)?.id ?? '' : lowest);
+  const behind = p.items.filter((i) => i.track === own).reduce((t, i) => Math.max(t, P.endOf(i)), 0);
+  return P.newItem({
+    type: m.kind, name: m.name, media: m.id, track: own,
+    at: o.at ?? (kind === 'audio' ? o.now : behind),
+    end: still ? o.stillLength : m.duration, source: still ? P.MAX_STILL : m.duration, ...o.more,
+  });
+}
 
 export function useEditor() {
   const engine = useMemo(() => new Engine(), []);
@@ -74,6 +95,8 @@ export function useEditor() {
   const [picking, setPicking] = useState<false | 'neutral' | 'chroma' | 'only'>(false); // choosing a color in the picture
   const [recording, setRecording] = useState(false);
   const [projects, setProjects] = useState<db.Saved[]>([]);
+  // The home page with all projects is open. The last project is loaded behind it, so going on with it is at once.
+  const [home, setHome] = useState(() => settings.start === 'home');
   const clipboard = useRef<Item[]>([]);
   const recorder = useRef<{ stop(): void } | null>(null);
 
@@ -90,13 +113,20 @@ export function useEditor() {
   /* ---------- Saving ---------- */
 
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** When each project last kept an older state. The first save after the app starts keeps one. */
+  const kept = useRef(new Map<string, number>());
   const save = useCallback(async () => {
     clearTimeout(timer.current);
     timer.current = undefined;
     const now = history.current.now;
     try {
-      await db.saveProject({ id: now.id, name: now.name, changed: now.changed, project: now, media: media.current.map(toMeta) });
+      const saved = { id: now.id, name: now.name, changed: now.changed, project: now, media: media.current.map(toMeta) };
+      await db.saveProject(saved);
       localStorage.setItem(LAST, now.id);
+      if (Date.now() - (kept.current.get(now.id) ?? 0) >= db.VERSION_EVERY) {
+        kept.current.set(now.id, Date.now());
+        await db.saveVersion(saved).catch(() => undefined); // an older state is a help, not a must
+      }
       setSaved({ at: Date.now() });
     } catch (e) {
       setSaved({ at: Date.now(), failed: true });
@@ -185,10 +215,11 @@ export function useEditor() {
     return true;
   }, [save, say, show]);
 
-  const newProject = useCallback(async () => {
+  /** Without a ratio it has the one of the settings. */
+  const newProject = useCallback(async (ratio?: string) => {
     if (timer.current) await save();
     const all = await db.listProjects().catch(() => []);
-    show(P.newProject(`Project ${all.length + 1}`, settings.ratio), []);
+    show(P.newProject(`Project ${all.length + 1}`, ratio ?? settings.ratio), []);
     await save();
     await listProjects();
   }, [listProjects, save, settings.ratio, show]);
@@ -208,11 +239,38 @@ export function useEditor() {
     else await save(); // so that files of the open project count as used
     await db.deleteProject(id);
     if (id === history.current.now.id) {
-      const [next] = await db.listProjects();
-      if (next) await openProject(next.id); else await newProject();
+      const left = await db.listProjects();
+      const [next] = left;
+      // On the home page nothing else opens, and no empty project is stored in its place.
+      if (home) show(P.newProject(`Project ${left.length + 1}`, settings.ratio), []);
+      else if (next) await openProject(next.id); else await newProject();
     }
     await listProjects();
-  }, [listProjects, newProject, openProject, save]);
+  }, [home, listProjects, newProject, openProject, save, settings.ratio, show]);
+
+  const renameProject = useCallback(async (id: string, name: string) => {
+    const next = name.trim();
+    if (!next) return;
+    if (id === history.current.now.id) {
+      change((p) => ({ ...p, name: next }));
+      await save();
+    } else {
+      const found = await db.loadProject(id);
+      if (!found) return;
+      const now = Date.now();
+      await db.saveProject({ ...found, name: next, changed: now, project: { ...found.project, name: next, changed: now } });
+    }
+    await listProjects();
+  }, [change, listProjects, save]);
+
+  /** Shows the home page. The open project is saved first, so the list shows it as it is. */
+  const goHome = useCallback(async () => {
+    engine.pause();
+    setAdjusting(false);
+    if (timer.current) await save();
+    await listProjects();
+    setHome(true);
+  }, [engine, listProjects, save]);
 
   const started = useRef(false);
   useEffect(() => {
@@ -243,27 +301,25 @@ export function useEditor() {
     touched();
   }, [touched]);
 
-  /** Puts a file of the library on the timeline. Without a place: videos behind the last one, sounds at the playhead. */
-  const addMedia = useCallback((id: string, at?: number, track?: string, more: Partial<Item> = {}) => {
+  /**
+   * Puts a file of the library on the timeline. Without a place: videos behind the last one, sounds at the playhead.
+   * With `insert` it goes exactly to that time and layer, and clips in the way move to the right. Gives the end of the new clip.
+   */
+  const addMedia = useCallback((id: string, at?: number, track?: string, more: Partial<Item> = {}, insert = false) => {
     const m = media.current.find((x) => x.id === id);
-    if (!m) return;
-    const still = m.kind === 'image';
-    let added = '';
+    if (!m) return undefined;
+    let added: Item | undefined;
     change((p) => {
       const empty = !p.items.some((i) => i.type === 'video' || i.type === 'image');
-      const lowest = p.tracks.filter((t) => t.kind === 'video' && !t.locked).at(-1)?.id ?? '';
-      const own = track ?? (m.kind === 'audio' ? '' : lowest);
-      const behind = p.items.filter((i) => i.track === own).reduce((t, i) => Math.max(t, P.endOf(i)), 0);
-      const next = P.newItem({
-        type: m.kind, name: m.name, media: m.id, track: own,
-        at: at ?? (m.kind === 'audio' ? engine.time : behind),
-        end: still ? settings.stillLength : m.duration, source: still ? P.MAX_STILL : m.duration, ...more,
-      });
-      added = next.id;
+      const next = mediaItem(p, m, { at, track, now: engine.time, stillLength: settings.stillLength, more });
       const sized = empty && settings.fitRatio && m.kind === 'video' ? { ...p, ratio: P.ratioFor(m.width, m.height) } : p;
-      return P.placeItem(sized, next);
+      const done = insert ? P.insertItems(sized, [next]) : P.placeItem(sized, next);
+      added = P.itemById(done, next.id);
+      return done;
     });
-    setSelected(added);
+    if (!added) return undefined;
+    setSelected(added.id);
+    return P.endOf(added);
   }, [change, engine, settings.fitRatio, settings.stillLength]);
 
   const [captionLook, setCaptionLook] = useState(CAPTION_LOOKS[0].name);
@@ -284,9 +340,11 @@ export function useEditor() {
     if (captionsOf(history.current.now).length) change((p) => ({ ...p, items: p.items.map((i) => (i.caption && i.text ? { ...i, ...P.noAuto(i, 'y', 'text'), y, text: { ...TEXT, ...style, content: i.text.content } } : i)) }));
   }, [change]);
 
-  const importFiles = useCallback(async (files: Iterable<File>, place?: { at?: number; track?: string } | null) => {
+  /** With `place` the files go on the timeline. With `insert` there too, one behind the other, on the layer under the pointer. */
+  const importFiles = useCallback(async (files: Iterable<File>, place?: { at?: number; track?: string; insert?: boolean } | null) => {
     const owner = history.current.now.id;
     const ids: string[] = [];
+    let nextAt = place?.at;
     for (const file of files) {
       if (/\.(srt|vtt)$/i.test(file.name)) { putCaptions(parseSrt(await file.text())); continue; }
       if (/\.cube$/i.test(file.name)) { await color.importLut(file); continue; }
@@ -298,7 +356,8 @@ export function useEditor() {
         ids.push(m.id);
         touched();
         db.saveFile(m.id, file).catch((e) => say(`"${file.name}" works now but could not be stored: ${message(e)}`));
-        if (place) addMedia(m.id, ids.length === 1 ? place.at : undefined, m.kind === 'audio' ? undefined : place.track);
+        if (place?.insert) nextAt = addMedia(m.id, nextAt, place.track, {}, true) ?? nextAt;
+        else if (place) addMedia(m.id, ids.length === 1 ? place.at : undefined, m.kind === 'audio' ? undefined : place.track);
       } catch (e) {
         say(`"${file.name}" was not imported. ${message(e)}.`);
       } finally {
@@ -317,23 +376,28 @@ export function useEditor() {
     } else touched();
   }, [change, say, touched]);
 
-  const addShape = useCallback(async (index: number, color: string) => {
+  // With `place` (a drop on the timeline) these go exactly there, and clips in the way move to the right.
+  const addShape = useCallback(async (index: number, color: string, place?: Place) => {
     const { name, draw } = SHAPES[index];
-    await importFiles([new File([draw(color)], `${name}.svg`, { type: 'image/svg+xml' })], { at: engine.time, track: topTrack(history.current.now) });
+    const file = new File([draw(color)], `${name}.svg`, { type: 'image/svg+xml' });
+    await importFiles([file], place ? { ...place, insert: true } : { at: engine.time, track: topTrack(history.current.now) });
   }, [engine, importFiles]);
 
-  const addSticker = useCallback(async (index: number) => {
+  const addSticker = useCallback(async (index: number, place?: Place) => {
     const { name, file, loop } = STICKERS[index];
     const known = media.current.find((m) => m.name === `${name}.svg` && !m.removed);
     const [id] = known ? [known.id] : await importFiles([new File([file], `${name}.svg`, { type: 'image/svg+xml' })]);
     if (!id) return;
-    addMedia(id, engine.time, topTrack(history.current.now), { scale: 0.3, x: 0.75, y: 0.3, loop: { kind: loop, amount: 40, seconds: LOOPS.find((l) => l.id === loop)!.seconds } });
+    const look = { scale: 0.3, x: 0.75, y: 0.3, loop: { kind: loop, amount: 40, seconds: LOOPS.find((l) => l.id === loop)!.seconds } };
+    if (place) addMedia(id, place.at, place.track, look, true);
+    else addMedia(id, engine.time, topTrack(history.current.now), look);
   }, [addMedia, engine, importFiles]);
 
-  const addSound = useCallback(async (index: number) => {
+  const addSound = useCallback(async (index: number, place?: Place) => {
     const name = `${SOUNDS[index].name}.wav`;
     const known = media.current.find((m) => m.name === name && !m.removed);
-    if (known) addMedia(known.id); else await importFiles([makeSound(index)], {});
+    if (known) addMedia(known.id, place?.at, place?.track, {}, !!place);
+    else await importFiles([makeSound(index)], place ? { ...place, insert: true } : {});
   }, [addMedia, importFiles]);
 
   /* ---------- Text, effects, templates ---------- */
@@ -343,15 +407,39 @@ export function useEditor() {
     setSelected(next.id);
   }, [change]);
 
-  const addText = useCallback((style: Partial<P.TextStyle> = {}, y = 0.5, more: Partial<Item> = {}) => {
+  /** A new text clip at the playhead, in the look of the settings. */
+  const textItem = useCallback((style: Partial<P.TextStyle> = {}, y = 0.5, more: Partial<Item> = {}) => {
     const text = { ...TEXT, font: settings.font, color: settings.textColor, ...style };
-    put(P.newItem({ type: 'text', name: 'Text', at: engine.time, end: settings.textLength, y, text, ...more }));
-  }, [engine, put, settings]);
+    return P.newItem({ type: 'text', name: 'Text', at: engine.time, end: settings.textLength, y, text, ...more });
+  }, [engine, settings]);
+  const effectItem = useCallback((kind: string, name: string) =>
+    P.newItem({ type: 'effect', name, at: engine.time, end: settings.effectLength, effect: { kind, amount: 60 } }), [engine, settings]);
+
+  const addText = useCallback((style: Partial<P.TextStyle> = {}, y = 0.5, more: Partial<Item> = {}) => put(textItem(style, y, more)), [put, textItem]);
 
   const addEffect = useCallback((kind: string, name: string) => {
     if (item?.effect) return edit({ effect: { ...P.posed(item, engine.time).effect!, kind }, name });
-    put(P.newItem({ type: 'effect', name, at: engine.time, end: settings.effectLength, effect: { kind, amount: 60 } }));
-  }, [edit, engine, item, put, settings]);
+    put(effectItem(kind, name));
+  }, [edit, effectItem, engine, item, put]);
+
+  /** A clip dropped on the timeline: exactly at its time and layer. Clips in the way move to the right. */
+  const dropItem = useCallback((next: Item) => {
+    change((p) => P.insertItems(p, [next]));
+    setSelected(next.id);
+  }, [change]);
+
+  /** A transition dropped on one end of a clip. */
+  const dropTransition = useCallback((id: string, kind: string, side: 'tIn' | 'tOut') => {
+    const found = P.itemById(history.current.now, id);
+    if (!found || found.type === 'audio' || found.type === 'effect') return;
+    if (P.isLocked(history.current.now, found)) return say('This layer is locked');
+    const seconds = found[side]?.seconds ?? Math.min(settings.transition, P.lengthOf(found) / 2);
+    change((p) => P.updateItem(p, id, { [side]: { kind, seconds } }));
+    setSelected(id);
+    engine.pause();
+    engine.seek(side === 'tIn' ? found.at : Math.max(found.at, P.endOf(found) - 1));
+    engine.play();
+  }, [change, engine, settings.transition]);
 
   const addTransition = useCallback((kind: string, side: 'tIn' | 'tOut') => {
     if (!item || item.type === 'audio' || item.type === 'effect') return say('Select a video, picture or text clip first');
@@ -362,17 +450,18 @@ export function useEditor() {
     engine.play();
   }, [edit, engine, item, say, settings.transition]);
 
-  const applyTemplate = useCallback((t: Template) => {
+  /** `from`: where it starts on the timeline, when it is dropped there. */
+  const applyTemplate = useCallback((t: Template, from = 0) => {
     change((p) => {
       let next: Project = { ...p, ratio: t.ratio };
       for (const x of t.texts) {
         const text = { ...TEXT, ...x.style };
-        next = P.placeItem(next, P.newItem({ type: 'text', name: 'Text', at: x.at, end: x.length, y: x.y, text, tIn: x.tIn ? { kind: x.tIn, seconds: 0.6 } : null }));
+        next = P.placeItem(next, P.newItem({ type: 'text', name: 'Text', at: from + x.at, end: x.length, y: x.y, text, tIn: x.tIn ? { kind: x.tIn, seconds: 0.6 } : null }));
       }
-      for (const x of t.effects) next = P.placeItem(next, P.newItem({ type: 'effect', name: x.kind, at: x.at, end: x.length, effect: { kind: x.kind, amount: x.amount } }));
+      for (const x of t.effects) next = P.placeItem(next, P.newItem({ type: 'effect', name: x.kind, at: from + x.at, end: x.length, effect: { kind: x.kind, amount: x.amount } }));
       return next;
     });
-    engine.seek(0.8);
+    engine.seek(from + 0.8);
     say(`"${t.name}" was added. Click a text to change it.`, true);
   }, [change, engine, say]);
 
@@ -548,6 +637,8 @@ export function useEditor() {
     }
   }, [say]);
 
+  const backup = useBackupTools({ history, media, save, openProject, listProjects, saveAs, touched, say });
+
   const snapshot = useCallback(async () => {
     const png = await engine.still(1080);
     if (png) await saveAs(`${history.current.now.name} ${tc(engine.time, false).replace(':', '-')}.png`, png);
@@ -693,6 +784,13 @@ export function useEditor() {
       return next;
     });
   }, []);
+  /** Adds a chapter at the playhead and shows the lane, so it can be named. */
+  const chapter = useCallback(() => {
+    const at = Math.round(engine.time);
+    if ((history.current.now.chapters ?? []).some((c) => Math.round(c.at) === at)) return say('There is a chapter at this second already');
+    change((p) => P.addChapter(p, at));
+    setSettings({ chapterLane: true });
+  }, [change, engine, say, setSettings]);
   useEffect(() => engine.setVolume(settings.volume), [engine, settings.volume]);
   const { loop } = settings;
   const setLoop = useCallback((on: boolean) => setSettings({ loop: on }), [setSettings]);
@@ -836,9 +934,10 @@ export function useEditor() {
     canUndo: history.current.past.length > 0, canRedo: history.current.future.length > 0,
     toast, setToast, say, saved, save, busy,
     settings, setSettings, zoom, setZoom, tool, setTool, loop, setLoop, picking, setPicking, pickColor, drawing, setDrawing, drawn, follow,
-    projects, openProject, newProject, duplicateProject, deleteProject,
+    projects, openProject, newProject, ...backup, duplicateProject, deleteProject, renameProject, home, setHome, goHome,
     importFiles, addMedia, removeMedia, addShape, addSticker, addSound, addText, addEffect, addTransition, applyTemplate,
-    color, split, splitOne, link, linked, remove, duplicate, copy, paste, detach, setSpeed, setRamp, toggleRamp, changeSpeed, toggleStop, marker, record, recording, ...editTools,
+    textItem, effectItem, dropItem, dropTransition,
+    color, split, splitOne, link, linked, remove, duplicate, copy, paste, detach, setSpeed, setRamp, toggleRamp, changeSpeed, toggleStop, marker, chapter, record, recording, ...editTools,
   };
 }
 

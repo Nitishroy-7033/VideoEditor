@@ -2,12 +2,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { PEAKS_PER_SECOND, type Media } from '../model/media';
-import { addTrack, clamp, closeGapAt, closeGaps, copyTrack, endOf, HIGHEST, isLocked, isOnly, type Item, itemById, keyTimes, kindFor, lengthOf, LOWEST, moveItems, moveTrack, onlyTrack, placeItem, removeTrack, sourceAt, type Track, type TrackKind, trimLinked, updateTrack, withLinks } from '../model/project';
+import { addTrack, chapterTime, clamp, closeGapAt, closeGaps, copyTrack, endOf, HIGHEST, insertItems, isLocked, removeChapter, updateChapter, isOnly, type Item, itemById, keyTimes, kindFor, lengthOf, LOWEST, moveTrack, onlyTrack, removeTrack, sourceAt, totalLength, type Track, type TrackKind, trimLinked, updateTrack, withLinks } from '../model/project';
 import { rangeOf, setRange } from '../model/output';
 import { token } from './look';
-import { onTime, type Editor } from './useEditor';
+import { mediaItem, onTime, type Editor } from './useEditor';
 import { VolumeLine } from './VolumeLine';
-import { Menu, MenuItem, Pop } from './ui';
+import { IconButton, Menu, MenuItem, Pop } from './ui';
+import { copyChapters } from './chapters';
+import { syncClips } from './audioTools';
 
 export const MIN_ZOOM = 2;
 export const MAX_ZOOM = 400;
@@ -24,9 +26,27 @@ type Drag =
   | { mode: 'height'; id: string; from: number; y: number }
   | { mode: 'l' | 'r'; id: string }
   | { mode: 'range'; side: 'from' | 'to' } // an end of the part to export
+  | { mode: 'chapter'; id: string } // the start of a chapter
   | { mode: 'move'; id: string; grab: number; x: number; y: number };
 interface Point { clientX: number; clientY: number }
 interface Ghost { id: string; at: number; track: string }
+/**
+ * Something dragged in from outside: a file of the library (`media`), something else of the library (`carry`) or files of the computer.
+ * For a transition: the clip under the pointer and the end of it that is nearer.
+ */
+interface Coming { at: number; track?: string; media?: string; carry?: boolean; clip?: string; side?: 'tIn' | 'tOut' }
+/** Something of the library, other than a file, that can be dragged to the timeline: a text, effect, sticker, sound, transition. */
+export interface Carry {
+  /** The clip it makes, to show where it goes. Without it the place is shown as a line. */
+  item?: Item;
+  /** A transition goes on the clip under the pointer, at the nearer end. */
+  transition?: string;
+  /** Puts it there. `track` is the layer under the pointer. */
+  drop?(at: number, track?: string): void;
+}
+/** What is being dragged from the library. The browser does not tell what is dragged before the drop. */
+export const carried: { media: string; carry: Carry | null } = { media: '', carry: null };
+const COMING = 'coming'; // the id of the clip that shows where a file of the library will go
 
 export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mobile' }) {
   const { project, engine, zoom, settings } = ed;
@@ -40,14 +60,26 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
   const roll = useRef(0); // the frame that scrolls during a drag
   const [menu, setMenu] = useState<{ x: number; y: number; time: number; track: string; clip?: string; page: Document } | null>(null);
   const [ghost, setGhost] = useState<Ghost | null>(null);
+  const [coming, setComing] = useState<Coming | null>(null);
   const [box, setBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const [snapAt, setSnapAt] = useState<number | null>(null);
+  const [chapterMenu, setChapterMenu] = useState<{ x: number; y: number; id: string; page: Document } | null>(null);
+  const [naming, setNaming] = useState<string | null>(null); // the chapter whose name is typed in the lane
   const [view, setView] = useState({ left: 0, width: 1000 }); // the visible part, so long projects stay fast
 
-  const held = ghost && itemById(project, ghost.id);
+  const going = ghost ? movers(ghost.id) : [];
+  const comingMedia = coming?.media ? ed.library.find((m) => m.id === coming.media) : undefined;
+  const carriedItem = coming?.carry ? carried.carry?.item : undefined;
+  const comingItem = coming && comingMedia ? { ...mediaItem(project, comingMedia, { at: coming.at, track: coming.track, now: engine.time, stillLength: settings.stillLength }), id: COMING }
+    : coming && carriedItem ? { ...carriedItem, at: coming.at, track: coming.track ?? '', id: COMING } : null;
+  const comingClip = coming?.clip ? itemById(project, coming.clip) : undefined;
+  // While something is dragged the layers show how they will be after the drop: clips in the way move to the right.
+  const shown = ghost ? insertItems(project, placed(ghost)) : comingItem ? insertItems(project, [comingItem]) : project;
+  /** Where the dragged clip starts, shown in the ruler. */
+  const dropAt = (ghost || comingItem ? itemById(shown, ghost ? ghost.id : COMING)?.at : undefined) ?? coming?.at;
   // It grows while a clip is dragged to the end, so there is always more room.
-  const span = Math.max(ed.total + 5, held ? ghost.at + lengthOf(held) + 5 : 0, (view.width - head) / zoom);
+  const span = Math.max(ed.total + 5, totalLength(shown) + 5, (view.width - head) / zoom);
   const width = span * zoom;
 
   const look = useCallback(() => {
@@ -139,11 +171,17 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
       return t.kind === kind && !t.locked && r && clientY >= r.top - 3 && clientY <= r.bottom + 3;
     })?.id;
 
+  /** The unlocked layer of this kind nearest to the pointer, for a drop over a layer of another kind. */
+  const nearestTrack = (clientY: number, kind: TrackKind) => {
+    const gap = (id: string) => { const r = lanes.current.get(id)?.getBoundingClientRect(); return r ? Math.abs(clientY - (r.top + r.bottom) / 2) : Infinity; };
+    return project.tracks.filter((t) => t.kind === kind && !t.locked).sort((a, b) => gap(a.id) - gap(b.id))[0]?.id;
+  };
+
   /** Moves a time to the nearest edge, marker or playhead. `length` also tries the other end of a clip. */
   function snap(time: number, own: string | null, length = 0): number {
     const skip = (id: string) => id === own || (!!own && movers(own).includes(id));
     if (!settings.snap) return time;
-    const stops = [0, ...project.markers, ...(own ? [engine.time] : []), ...project.items.filter((i) => !skip(i.id)).flatMap((i) => [i.at, endOf(i)])];
+    const stops = [0, ...project.markers, ...(project.chapters ?? []).filter((c) => c.id !== own).map((c) => c.at), ...(own ? [engine.time] : []), ...project.items.filter((i) => !skip(i.id)).flatMap((i) => [i.at, endOf(i)])];
     let best = settings.snapPixels / zoom;
     let found = time;
     let line: number | null = null;
@@ -158,15 +196,18 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
   }
 
   /** The clips that move with this one: the other selected ones, and all that are linked. */
-  const movers = (id: string) => withLinks(project, ed.selection.includes(id) ? ed.selection : [id]);
+  function movers(id: string) { return withLinks(project, ed.selection.includes(id) ? ed.selection : [id]); }
   const several = (id: string) => ed.selection.length > 1 && ed.selection.includes(id);
   /** How far the whole group can go: the first clip stops at 0. */
-  const groupBy = (g: Ghost) => {
+  function groupBy(g: Ghost) {
     const first = Math.min(...project.items.filter((i) => going.includes(i.id)).map((i) => i.at));
     return Math.max(-first, g.at - itemById(project, g.id)!.at);
-  };
-
-  const going = ghost ? movers(ghost.id) : [];
+  }
+  /** The dragged clips at the place where they would be let go. Clips on locked layers stay. */
+  function placed(g: Ghost): Item[] {
+    const by = groupBy(g);
+    return project.items.filter((i) => going.includes(i.id) && !isLocked(project, i)).map((i) => ({ ...i, at: i.at + by, track: i.id === g.id ? g.track : i.track }));
+  }
 
   function move(e: Point) {
     const d = drag.current;
@@ -197,6 +238,7 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
       return setGhost({ id: d.id, at, track: several(d.id) ? item.track : trackAt(e.clientY, kindFor(item.type)) ?? ghost?.track ?? item.track });
     }
     if (d.mode === 'range') { const at = snap(time, 'range'); return ed.change((p) => setRange(p, d.side, at), 'range'); }
+    if (d.mode === 'chapter') { const at = snap(time, d.id); return ed.change((p) => updateChapter(p, d.id, { at }), `${d.id}:chapter`); }
     const to = snap(time, d.id);
     ed.change((p) => trimLinked(p, d.id, d.mode as 'l' | 'r', to), `${d.id}:trim`);
   }
@@ -242,16 +284,10 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
     if (d?.mode === 'box' && !box && !d.add.length) { ed.setSelected(null); engine.seek(Math.min(timeAt(e.clientX), ed.total)); }
     // A click on one of several selected clips, without moving it, selects only that one.
     if (d?.mode === 'move' && !ghost && several(d.id)) ed.setSelected(d.id);
-    if (d?.mode === 'move' && ghost && going.length > 1) {
-      const by = groupBy(ghost);
-      const other = ghost.track !== itemById(project, ghost.id)?.track;
-      if (by || other) ed.change((p) => moveItems(p, going, by, ghost));
-    } else if (d?.mode === 'move' && ghost) {
-      const { id, at, track } = ghost;
-      ed.change((p) => {
-        const item = itemById(p, id);
-        return item && (item.at !== at || item.track !== track) ? placeItem(p, { ...item, at, track }) : p;
-      });
+    if (d?.mode === 'move' && ghost) {
+      // The clips go exactly where the preview showed them. Clips in the way move to the right.
+      const list = placed(ghost);
+      if (list.some((i) => { const was = itemById(project, i.id); return was && (was.at !== i.at || was.track !== i.track); })) ed.change((p) => insertItems(p, list));
     }
     drag.current = null;
     setGhost(null);
@@ -289,20 +325,70 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
     setMenu({ x: e.clientX, y: e.clientY, time: timeAt(e.clientX), track, clip, page: e.currentTarget.ownerDocument });
   }
 
+  /** The unlocked layer under the pointer, of any kind. */
+  const laneAt = (clientY: number) => project.tracks.find((t) => {
+    const r = lanes.current.get(t.id)?.getBoundingClientRect();
+    return !t.locked && r && clientY >= r.top - 3 && clientY <= r.bottom + 3;
+  })?.id;
+
+  /** Where a dragged file would go. The start of the clip is at the pointer. Near a side the timeline scrolls. */
+  function where(e: React.DragEvent): Coming | null {
+    const types = [...e.dataTransfer.types];
+    const media = types.includes('text/x-media') ? carried.media : '';
+    const m = media ? ed.library.find((x) => x.id === media) : undefined;
+    const carry = types.includes('text/x-carry') ? carried.carry : null;
+    if (!m && !carry && !types.includes('Files')) return null;
+    const el = scroller.current!;
+    const r = el.getBoundingClientRect();
+    const push = (at: number, low: number, high: number) => (at < low + EDGE ? at - low - EDGE : at > high - EDGE ? at - high + EDGE : 0) * 0.7 * settings.edgeSpeed;
+    el.scrollLeft += push(e.clientX, r.left + head, r.left + el.clientWidth);
+    el.scrollTop += push(e.clientY, r.top + 26, r.top + el.clientHeight);
+    if (carry?.transition) {
+      const time = timeAt(e.clientX);
+      const lane = laneAt(e.clientY);
+      const clip = project.items.find((i) => i.track === lane && i.type !== 'audio' && i.type !== 'effect' && i.at <= time && endOf(i) > time);
+      if (!clip) return { at: time, carry: true };
+      const side = time < clip.at + lengthOf(clip) / 2 ? 'tIn' : 'tOut';
+      return { at: side === 'tIn' ? clip.at : endOf(clip), track: lane, carry: true, clip: clip.id, side };
+    }
+    const item = carry?.item;
+    const length = m ? (m.kind === 'image' ? settings.stillLength : m.duration) : item ? lengthOf(item) : 0;
+    const at = snap(timeAt(e.clientX), null, length);
+    const kind = m ? (m.kind === 'audio' ? 'audio' : 'video') : item ? kindFor(item.type) : null;
+    const track = (kind ? trackAt(e.clientY, kind) ?? (item ? nearestTrack(e.clientY, kind) : undefined) : laneAt(e.clientY)) ?? coming?.track;
+    return { at, track, media: m?.id, carry: !!carry || undefined };
+  }
+
+  function dragOver(e: React.DragEvent) {
+    const next = where(e);
+    if (!next) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    if (next.at !== coming?.at || next.track !== coming?.track || next.media !== coming?.media || next.clip !== coming?.clip || next.side !== coming?.side) setComing(next);
+  }
+
+  function dragLeave(e: React.DragEvent) {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    setComing(null);
+    setSnapAt(null);
+  }
+
   function drop(e: React.DragEvent) {
     const id = e.dataTransfer.getData('text/x-media');
     const files = [...e.dataTransfer.files];
-    if (!id && !files.length) return;
+    const carry = e.dataTransfer.types.includes('text/x-carry') ? carried.carry : null;
+    const place = where(e) ?? coming;
+    setComing(null);
+    setSnapAt(null);
+    if ((!id && !files.length && !carry) || !place) return;
     e.preventDefault();
     e.stopPropagation();
-    const at = snap(timeAt(e.clientX), null);
-    setSnapAt(null);
-    if (id) {
-      const m = ed.library.find((x) => x.id === id);
-      if (m) ed.addMedia(id, at, trackAt(e.clientY, m.kind === 'audio' ? 'audio' : 'video'));
-    } else {
-      void ed.importFiles(files, { at, track: trackAt(e.clientY, 'video') });
-    }
+    if (carry?.transition) {
+      if (place.clip && place.side) ed.dropTransition(place.clip, carry.transition, place.side);
+      else ed.say('Drop a transition on a video, picture or text clip');
+    } else if (carry) carry.drop?.(place.at, place.track);
+    else if (id) ed.addMedia(id, place.at, place.track, {}, true);
+    else void ed.importFiles(files, { at: place.at, track: place.track, insert: true });
   }
 
   const partners = withLinks(project, ed.selection);
@@ -316,18 +402,18 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
       ref={scroller} className={`tl tl--${variant} ${ed.tool === 'cut' ? 'is-cutting' : ''} ${ed.view === 'audio' && variant === 'desktop' ? 'is-sound' : ''} ${settings.film ? '' : 'no-film'} ${settings.waves ? '' : 'no-waves'}`}
       style={{ ['--head' as string]: `${head}px`, ...(settings.rowHeight && { ['--row' as string]: `${settings.rowHeight}px` }) }}
       onScroll={() => { look(); showHead(); }} onPointerMove={onMove} onPointerUp={up} onPointerCancel={up}
-      onDragOver={(e) => e.preventDefault()} onDrop={drop}
+      onDragOver={dragOver} onDragLeave={dragLeave} onDrop={drop}
     >
       <div ref={body} className="tl__body" style={{ width: width + head }}>
         <div className="tl__cornerrow">
           <div className="tl__corner">
-            <Pop label="Add layer" className="tl__addlayer" button={<><Icon name="plus" size={14} />{variant === 'desktop' && ' Layer'}</>}>
+            <Pop label="Add layer" className="tl__addlayer" arrow={false} button={<><Icon name="plus" size={14} />{variant === 'desktop' && ' Layer'}</>}>
               {KINDS.map(([kind, name]) => (
                 <MenuItem key={kind} icon={KIND_ICON[kind]} onClick={() => ed.change((p) => addTrack(p, kind))}>{name}</MenuItem>
               ))}
             </Pop>
             {variant === 'desktop' && (
-              <Pop label="Height of all layers" className="tl__addlayer" button={<Icon name="height" size={13} />}>
+              <Pop label="Height of all layers" className="tl__addlayer" arrow={false} button={<Icon name="height" size={13} />}>
                 {HEIGHTS.map(([name, height]) => (
                   <MenuItem key={name} active={project.tracks.every((t) => t.height === height)}
                     onClick={() => ed.change((p) => ({ ...p, tracks: p.tracks.map((t) => ({ ...t, height })) }))}>{name}</MenuItem>
@@ -346,6 +432,7 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
                 ))}
               </span>
             )}
+            {dropAt !== undefined && <span className="tl__droptime" style={{ left: dropAt * zoom }}>{label(dropAt, 0.1)}</span>}
             {project.markers.map((m) => (
               <button key={m} type="button" className="tl__marker" style={{ left: m * zoom }} title={`Marker at ${label(m, 0.1)}`}
                 aria-label={`Go to marker at ${label(m, 0.1)}`} onPointerDown={(e) => { e.stopPropagation(); engine.seek(m); }} onClick={() => engine.seek(m)} />
@@ -369,18 +456,58 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
               }}
               onClick={(e) => { if (e.target === e.currentTarget) { ed.setSelected(null); engine.seek(Math.min(timeAt(e.clientX), ed.total)); } }}
             >
-              {project.items.filter((i) => (ghost?.id === i.id ? ghost.track : i.track) === track.id).map((i) => (
-                <Clip key={i.id} item={i} at={!ghost || !going.includes(i.id) || track.locked ? i.at : going.length > 1 ? i.at + groupBy(ghost) : ghost.at}
-                  zoom={zoom} view={view} moving={going.includes(i.id)} height={track.height ?? (settings.rowHeight || 40)} linked={!ed.selection.includes(i.id) && partners.includes(i.id)}
+              {shown.items.filter((i) => i.track === track.id).map((i) => (
+                <Clip key={i.id} item={i} at={i.at}
+                  zoom={zoom} view={view} moving={going.includes(i.id) || i.id === COMING} height={track.height ?? (settings.rowHeight || 40)} linked={!ed.selection.includes(i.id) && partners.includes(i.id)}
                   onMenu={(e) => openMenu(e, track.id, i.id)}
                   media={ed.media.find((m) => m.id === i.media)} selected={ed.selection.includes(i.id)} alone={ed.selection.length === 1} locked={track.locked} mobile={variant === 'mobile'} sound={ed.view === 'audio' && variant === 'desktop' ? ed : undefined}
                   onDown={(e) => clipDown(e, i, track.locked)} onTap={() => { if (ed.tool !== 'cut') ed.setSelected(i.id); }}
                   onKey={(at) => { ed.setSelected(i.id); engine.pause(); engine.seek(i.at + at); }}
                   onEdge={(e, side) => { if (!e.button) grab(e, { mode: side, id: i.id }); }} />
               ))}
+              {coming && !comingItem && !coming.clip && coming.track === track.id && <span className="tl__drop" style={{ left: coming.at * zoom }} />}
+              {comingClip && coming?.side && comingClip.track === track.id && (() => {
+                const seconds = comingClip[coming.side]?.seconds ?? Math.min(settings.transition, lengthOf(comingClip) / 2);
+                const from = coming.side === 'tIn' ? comingClip.at : endOf(comingClip) - seconds;
+                return <span className="tl__droptrans" style={{ left: from * zoom, width: seconds * zoom }} />;
+              })()}
             </div>
           </div>
         ))}
+
+        {settings.chapterLane && (
+          <div className="tl__row tl__row--chapter">
+            <div className="tl__head">
+              <IconButton icon="plus" label="Chapter at the playhead (Shift + M)" size={14} onClick={ed.chapter} />
+              {variant === 'desktop' && <span className="tl__lanename">Chapters</span>}
+              {variant === 'desktop' && <IconButton icon="copy" label="Copy the chapters for YouTube" size={14} disabled={!project.chapters?.length} onClick={() => void copyChapters(ed)} />}
+              <IconButton icon="x" label="Hide the chapter lane" size={14} onClick={() => ed.setSettings({ chapterLane: false })} />
+            </div>
+            <div className="tl__lane" style={{ width }} onDoubleClick={(e) => { if (e.target === e.currentTarget) { engine.seek(Math.min(timeAt(e.clientX), ed.total)); ed.chapter(); } }}
+              onClick={(e) => { if (e.target === e.currentTarget) engine.seek(Math.min(timeAt(e.clientX), ed.total)); }}>
+              {!project.chapters?.length && <span className="tl__lanehint">Double-click to start a chapter here</span>}
+              {(project.chapters ?? []).map((c, i, all) => {
+                const end = all[i + 1]?.at ?? Math.max(ed.total, c.at + 1);
+                const name = c.title.trim() || 'Untitled';
+                return (
+                  <div key={c.id} className={`chapter ${naming === c.id ? 'is-naming' : ''}`} style={{ left: c.at * zoom, width: Math.max(4, (end - c.at) * zoom) }}
+                    title={`${chapterTime(c.at)} ${name}. Double-click to rename, drag the left edge to move`}
+                    onClick={(e) => { e.stopPropagation(); engine.seek(c.at); }} onDoubleClick={(e) => { e.stopPropagation(); setNaming(c.id); }}
+                    onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setChapterMenu({ x: e.clientX, y: e.clientY, id: c.id, page: e.currentTarget.ownerDocument }); }}>
+                    <span className="chapter__edge" title="Drag to move the start" onPointerDown={(e) => { if (!e.button) grab(e, { mode: 'chapter', id: c.id }); }} />
+                    <span className="chapter__time">{chapterTime(c.at)}</span>
+                    {naming === c.id ? (
+                      <input className="chapter__input" aria-label="Name of the chapter" defaultValue={c.title} maxLength={100} autoFocus
+                        onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') setNaming(null); }}
+                        onBlur={(e) => { const title = e.target.value.trim(); if (naming === c.id && title !== c.title) ed.change((p) => updateChapter(p, c.id, { title })); setNaming(null); }} />
+                    ) : <span className="chapter__name">{name}</span>}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {box && <div className="tl__box" style={box} />}
         {snapAt !== null && snapAt * zoom >= (scroller.current?.scrollLeft ?? 0) && <div className="tl__snap" style={{ left: head + snapAt * zoom }} />}
@@ -397,6 +524,18 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
           )}
         </Menu>
       )}
+      {chapterMenu && (() => {
+        const c = project.chapters?.find((x) => x.id === chapterMenu.id);
+        return c && (
+          <Menu label="Chapter" at={{ left: chapterMenu.x, top: chapterMenu.y, bottom: chapterMenu.y }} page={chapterMenu.page} onClose={() => setChapterMenu(null)}>
+            <MenuItem icon="pencil" onClick={() => setNaming(c.id)}>Rename</MenuItem>
+            <MenuItem icon="target" onClick={() => ed.change((p) => updateChapter(p, c.id, { at: engine.time }))}>Move start to the playhead</MenuItem>
+            <MenuItem icon="copy" onClick={() => void copyChapters(ed)}>Copy all for YouTube</MenuItem>
+            <hr />
+            <MenuItem icon="trash" onClick={() => ed.change((p) => removeChapter(p, c.id))}>Delete chapter</MenuItem>
+          </Menu>
+        );
+      })()}
     </div>
   );
 }
@@ -416,6 +555,18 @@ function ClipMenu({ ed, time }: { ed: Editor; time: number }) {
       <MenuItem icon="copy" onClick={ed.copy}>Copy (Ctrl + C)</MenuItem>
       <MenuItem icon="copy" onClick={ed.duplicate}>Duplicate (Ctrl + D)</MenuItem>
       <MenuItem icon={ed.linked ? 'unlink' : 'link'} disabled={one && !ed.linked} onClick={ed.link}>{ed.linked ? 'Unlink' : 'Link'} (Ctrl + L)</MenuItem>
+      {!one && (
+        <>
+          <hr />
+          <span className="pop__title">Sync clips</span>
+          <MenuItem icon="magnet" disabled={!!ed.working} onClick={() => void syncClips(ed, 'sound')}>By sound</MenuItem>
+          <MenuItem icon="magnet" onClick={() => void syncClips(ed, 'start')}>Same start</MenuItem>
+          <MenuItem icon="magnet" onClick={() => void syncClips(ed, 'end')}>Same end</MenuItem>
+          <MenuItem icon="magnet" onClick={() => void syncClips(ed, 'playhead')}>Start at the playhead</MenuItem>
+          <MenuItem icon="magnet" onClick={() => void syncClips(ed, 'marker')}>By markers</MenuItem>
+          <hr />
+        </>
+      )}
       {!one && <MenuItem icon="merge" disabled={!!ed.working} onClick={() => void ed.merge()}>Merge into one clip</MenuItem>}
       {one && item.merged && <MenuItem icon="unmerge" onClick={ed.takeApart}>Take apart</MenuItem>}
       <hr />
@@ -449,7 +600,7 @@ function Head({ ed, track, index, variant, onResize }: { ed: Editor; track: Trac
           {sound ? toggle('muted', track.muted ? 'mute' : 'volume', 'Mute', 'Unmute') : <span className="ibtn" />}
         </>
       )}
-      <Pop label={`Options for ${track.name}`} className="ibtn" button={<Icon name={KIND_ICON[track.kind]} size={variant === 'desktop' ? 14 : 18} />}>
+      <Pop label={`Options for ${track.name}`} className="ibtn" arrow={false} button={<Icon name={KIND_ICON[track.kind]} size={variant === 'desktop' ? 14 : 18} />}>
         <input className="pop__name" aria-label="Name of the layer" defaultValue={track.name} maxLength={40}
           onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); }}
           onBlur={(e) => { const name = e.target.value.trim(); if (name && name !== track.name) set({ name }); }} />

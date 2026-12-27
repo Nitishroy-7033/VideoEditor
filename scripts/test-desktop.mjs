@@ -38,6 +38,7 @@ try {
 
   await step('starts from the built files', async () => {
     assert.match(page.url(), /^app:/);
+    await page.getByRole('button', { name: 'New project', exact: true }).click();
     await page.locator('.scene canvas').waitFor();
   });
   await step('imports a video', async () => {

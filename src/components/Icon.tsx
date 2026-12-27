@@ -1,19 +1,19 @@
 // The icons of the app: Lucide (ISC license). Only the ones in this list end up in the build.
 // Their movement is in design/motion.css, which finds them by the class `ico--<name>`.
 import {
-  ArrowDownLeft, ArrowDownRight, ArrowRightFromLine, ArrowRightToLine, ArrowUpLeft, ArrowUpRight, AudioLines, Blend, Bookmark, Camera, Captions, ChevronDown, ChevronLeft, ChevronsLeft, ChevronUp, CircleQuestionMark, Clapperboard, Cloud, Contrast, Copy, Crop,
+  ArrowDownLeft, ArrowDownRight, ArrowRightFromLine, ArrowRightToLine, ArrowUpLeft, ArrowUpRight, AudioLines, Blend, Bookmark, Camera, Captions, Check, ChevronDown, ChevronLeft, ChevronsLeft, ChevronUp, CircleQuestionMark, Clapperboard, Cloud, Contrast, Copy, Crop,
   Diamond, Ellipsis, ExternalLink, Eye, EyeOff, Film, FlipHorizontal2, FlipVertical2, FolderOpen, Funnel, Gauge, House, Image, Keyboard, LayoutDashboard,
   Group, LayoutTemplate, Link2, Link2Off, Lock, LockOpen, Magnet, Maximize2, Mic, Minimize2, Minus, MousePointer2, MoveHorizontal, Music, Palette, PanelBottom, PanelRight,
   Pause, Pencil, PenTool, PictureInPicture2, Pipette, Play, Plus, RectangleHorizontal, Redo2, Replace, Rewind, RotateCw, Scissors, ScrollText, Search, Settings, Shapes, Share2, SkipBack,
   ScanFace, SkipForward, SlidersHorizontal, Snowflake, Sparkles, Square, SquareDashed, SquareSplitHorizontal, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart,
   Columns2, Images, ImagePlus, Paintbrush, PaintRoller, Rainbow, Spline,
-  Target, Trash2, Type, UserRound, Undo2, UnfoldVertical, Ungroup, Upload, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut, FileMusic, type LucideIcon,
+  Target, Trash2, Type, UserRound, Undo2, UnfoldVertical, Ungroup, Upload, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut, FileMusic, History, Archive, FileUp, type LucideIcon,
 } from 'lucide-react';
 
 const ICONS: Record<string, LucideIcon> = {
   home: House, folder: FolderOpen, templates: LayoutTemplate, brand: Palette, sparkles: Sparkles, music: Music, sound: AudioLines, help: CircleQuestionMark,
   settings: Settings, back: ChevronLeft, pencil: Pencil, cloud: Cloud, share: Share2, export: Upload, panel: PanelRight, image: Image, text: Type, transitions: Blend,
-  search: Search, filter: Funnel, down: ChevronDown, up: ChevronUp, crop: Crop, expand: Maximize2, shrink: Minimize2, undo: Undo2, redo: Redo2,
+  search: Search, filter: Funnel, check: Check, down: ChevronDown, up: ChevronUp, crop: Crop, expand: Maximize2, shrink: Minimize2, undo: Undo2, redo: Redo2,
   split: SquareSplitHorizontal, trash: Trash2, bookmark: Bookmark, mic: Mic, cursor: MousePointer2, zoomIn: ZoomIn, zoomOut: ZoomOut, lock: Lock, unlock: LockOpen,
   eye: Eye, eyeOff: EyeOff, volume: Volume2, mute: VolumeX, plus: Plus, minus: Minus, x: X, sliders: SlidersHorizontal, skipBack: SkipBack, skipFwd: SkipForward,
   film: Film, logo: Clapperboard, wand: WandSparkles, alignLeft: TextAlignStart, alignCenter: TextAlignCenter, alignRight: TextAlignEnd, justify: TextAlignJustify,
@@ -24,6 +24,7 @@ const ICONS: Record<string, LucideIcon> = {
   fitWidth: MoveHorizontal, pen: PenTool, face: ScanFace, target: Target, person: UserRound, play: Play, pause: Pause, rangeIn: ArrowRightFromLine, rangeOut: ArrowRightToLine, log: ScrollText,
   cornerTL: ArrowUpLeft, cornerTR: ArrowUpRight, cornerBL: ArrowDownLeft, cornerBR: ArrowDownRight, merge: Group, unmerge: Ungroup,
   curve: Spline, compare: Columns2, falseColors: Rainbow, still: ImagePlus, stills: Images, copyGrade: Paintbrush, pasteGrade: PaintRoller,
+  history: History, backup: Archive, openFile: FileUp,
 };
 const FILLED = new Set(['play', 'pause', 'skipBack', 'skipFwd']);
 

@@ -45,7 +45,7 @@ test('the sound of a clip can be saved as MP3, WAV and M4A', async () => {
   await choose(app);
   await section(app, 'Save sound');
   for (const [kind, codec] of [['mp3', 'mp3'], ['wav', 'pcm_s16le'], ['m4a', 'aac']]) {
-    if (kind === 'm4a' && !(await app.page.locator('option[value=m4a]').count())) continue; // this computer cannot write it
+    if (kind === 'm4a' && !(await app.choices('Kind of sound file')).includes('m4a')) continue; // this computer cannot write it
     const path = await save(app, kind);
     const got = probe(path);
     assert.equal(got.audio.codec_name, codec);
@@ -91,13 +91,13 @@ test('match by sound puts a recording in step with its video', async () => {
   await app.ed((e) => { const v = e.project.items.find((i) => i.type === 'video'); e.change((p) => ({ ...p, items: p.items.map((i) => (i.id === v.id ? { ...i, at: 3 } : i)) })); });
   await app.ed((e) => e.select(e.project.items.map((i) => i.id)));
   await app.shot('audio-two');
-  await app.page.getByRole('button', { name: 'Match by sound' }).click();
+  await app.page.getByRole('button', { name: 'Sync', exact: true }).click();
   await app.page.waitForFunction(() => window.editor.project.items.find((i) => i.type === 'audio').at !== 5, null, { timeout: 60000 });
   // The AAC file of the camera may start a little later by itself, which players show, so a millisecond is not asked for.
   near(await app.ed((e) => e.project.items.find((i) => i.type === 'audio').at), 3 - LATE, 0.01, 'place of the recording');
   // Before 0 there is no place: the start is trimmed away.
   await app.ed((e) => { e.change((p) => ({ ...p, items: p.items.map((i) => ({ ...i, at: i.type === 'video' ? 0 : 5 })) })); });
-  await app.page.getByRole('button', { name: 'Match by sound' }).click();
+  await app.page.getByRole('button', { name: 'Sync', exact: true }).click();
   await app.page.waitForFunction(() => window.editor.project.items.find((i) => i.type === 'audio').at < 1e-6, null, { timeout: 60000 });
   near(await app.ed((e) => e.project.items.find((i) => i.type === 'audio').start), LATE, 0.01, 'start of the recording');
   await app.ed((e) => e.undo());
@@ -108,7 +108,7 @@ test('match by sound puts a recording in step with its video', async () => {
   await app.ed((e) => e.addMedia(e.library.find((m) => m.name === 'audio-tone.wav').id, 2));
   await app.page.waitForFunction(() => window.editor.project.items.length === 2);
   await app.ed((e) => e.select(e.project.items.map((i) => i.id)));
-  await app.page.getByRole('button', { name: 'Match by sound' }).click();
+  await app.page.getByRole('button', { name: 'Sync', exact: true }).click();
   await app.page.getByText('No match was found').first().waitFor({ timeout: 60000 });
   assert.equal(await app.ed((e) => e.project.items.find((i) => i.type === 'audio').at), 2);
   await app.healthy();
@@ -214,7 +214,7 @@ test('loudness: the meter agrees with ffmpeg, and "Set" reaches the target', asy
   await app.view('Audio');
   await choose(app);
   for (const target of ['-23', '-16']) {
-    await app.page.getByRole('combobox', { name: 'Loudness in LUFS' }).selectOption(target);
+    await app.pick('Loudness in LUFS', target);
     const before = await app.ed((e) => e.item.volume);
     await app.page.getByRole('button', { name: 'Set', exact: true }).click();
     await app.page.waitForFunction((v) => !window.editor.working && window.editor.item.volume !== v, before, { timeout: 60000 }); // the job may be over at once
@@ -224,7 +224,7 @@ test('loudness: the meter agrees with ffmpeg, and "Set" reaches the target', asy
   // The whole mix: the volume of everything changes, the clip does not.
   const volume = await app.ed((e) => e.project.items[0].volume);
   await app.ed((e) => e.setSelected(null));
-  await app.page.getByRole('combobox', { name: 'Loudness in LUFS' }).selectOption('-23');
+  await app.pick('Loudness in LUFS', '-23');
   await app.page.getByRole('button', { name: 'Set', exact: true }).click();
   await app.page.waitForFunction(() => window.editor.project.volume !== undefined, null, { timeout: 60000 });
   assert.equal(await app.ed((e) => e.project.items[0].volume), volume);

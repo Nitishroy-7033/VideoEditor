@@ -119,7 +119,7 @@ describe('effects', { concurrency: 3 }, () => {
     await two.view('Effects');
     await two.seek(0);
     await two.ed((e) => e.addEffect('pixel', 'Pixelate'));
-    await two.page.getByLabel('Place of the effect').selectOption('circle');
+    await two.pick('Place of the effect', 'circle');
     await two.seek(1);
     await button(two, 'A face').click();
     await two.page.waitForFunction(() => window.editor.item?.auto?.['mask.x']?.length > 1, null, { timeout: 60000 });
@@ -179,7 +179,7 @@ describe('effects', { concurrency: 3 }, () => {
     assert.ok(soft[1] > 5 && soft[1] < 172 && !alike(edge, soft, 5), `${edge} became ${soft}, before ${sharp}`);
     await app.shot('motion-blur');
     await app.seek(0);
-    await app.page.getByLabel('Speed to the next keyframe').selectOption('curve');
+    await app.pick('Speed to the next keyframe', 'curve');
     const box = app.page.getByRole('slider', { name: /to the next keyframe: start/ });
     await box.focus();
     for (let i = 0; i < 6; i++) await app.page.keyboard.press('ArrowRight');
@@ -213,7 +213,7 @@ describe('effects', { concurrency: 3 }, () => {
     await app.ed((e) => e.setSelected(e.project.items[0].id));
     await app.page.waitForTimeout(300);
     await app.page.getByRole('button', { name: 'Cutout' }).click();
-    await app.page.getByLabel('Mask shape').selectOption('circle');
+    await app.pick('Mask shape', 'circle');
     await app.page.waitForTimeout(300);
     await app.shot('phone-cutout');
     await button(app, 'Draw a shape in the picture').click();

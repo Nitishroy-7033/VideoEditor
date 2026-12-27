@@ -15,7 +15,7 @@ import { ColorWheels, CurvesPanel, LookTools } from './colorPanels';
 import { Mixer, Scopes } from './screens';
 import { SettingsPage } from './SettingsPage';
 import { Timeline } from './Timeline';
-import { IconButton, Pop } from './ui';
+import { IconButton, Pop, ScrubTime } from './ui';
 import { tc, useTime, VIEWS, type Editor, type Tab, type View } from './useEditor';
 
 type Entry = readonly [icon: string, name: string];
@@ -45,7 +45,7 @@ export function MobileEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
   return (
     <div className="mb">
       <header className="mb__top">
-        <IconButton icon="back" label="All projects" variant="round" size={16} onClick={() => setSheet('Projects')} />
+        <IconButton icon="back" label="Home: all projects" variant="round" size={16} onClick={() => void ed.goHome()} />
         <ProjectName ed={ed} />
         <span className="grow" />
         <ExportChip onOpen={() => setSheet('Queue')} />
@@ -57,7 +57,7 @@ export function MobileEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
       </div>
 
       <div className="mb__controls">
-        <Pop label="Ratio" className="pill" keepOpen button={<>{ed.project.ratio} <Icon name="up" size={14} /></>}><RatioPicker ed={ed} /></Pop>
+        <Pop label="Ratio" className="pill" keepOpen button={ed.project.ratio}><RatioPicker ed={ed} /></Pop>
         <span className="grow" />
         <PlayButton ed={ed} variant="round" size={22} className="mb__play" />
         <Clock ed={ed} />
@@ -137,5 +137,5 @@ function Tool({ icon, name, onClick }: { icon: string; name: string; onClick(): 
 
 function Clock({ ed }: { ed: Editor }) {
   const time = useTime(ed.engine);
-  return <span className="mb__time">{tc(time, false)} / {tc(ed.total, false)}</span>;
+  return <span className="mb__time"><ScrubTime time={time} total={ed.total} onSeek={(s) => ed.engine.seek(s)} onStart={() => ed.engine.pause()}>{tc(time, false)}</ScrubTime> / {tc(ed.total, false)}</span>;
 }

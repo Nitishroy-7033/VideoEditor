@@ -13,9 +13,10 @@ import { SettingsPage } from './SettingsPage';
 import { MAX_ZOOM, MIN_ZOOM, Timeline } from './Timeline';
 import { ColorWheels, CurvesPanel, LookTools } from './colorPanels';
 import { ExportChip, ExportPanel, QueuePanel } from './exportPanels';
+import { ChaptersPanel } from './chapters';
 import { Mixer, Scopes } from './screens';
 import { Meters } from './meters';
-import { Button, IconButton, MenuItem, Pop, Range, Tabs } from './ui';
+import { Button, IconButton, MenuItem, Pop, Range, ScrubTime, Tabs } from './ui';
 import { tc, usePlaying, useTime, VIEWS, type Editor, type Tab, type View } from './useEditor';
 
 const LIBRARY = [['image', 'Media'], ['text', 'Text'], ['sparkles', 'Effects'], ['transitions', 'Transitions'], ['music', 'Audio'], ['captions', 'Captions'], ['shapes', 'Assets'], ['templates', 'Templates'], ['brand', 'Brand Kit'], ['folder', 'Projects']] as const;
@@ -121,7 +122,7 @@ function LibraryPanel() {
         {tabs.map(([icon, name]) => (
           <button key={name} type="button" role="tab" aria-selected={left === name} className={`tabs__tab ${left === name ? 'is-active' : ''}`} onClick={() => setLeft(name)}><Icon name={icon} size={14} /> <span>{name}</span></button>
         ))}
-        <Pop label="More of the library" className={`tabs__tab tabs__more ${more ? 'is-active' : ''}`} button={<><Icon name={more ? more[0] : 'more'} size={14} /> <span>{more ? more[1] : 'More'}</span> <Icon name="down" size={10} /></>}>
+        <Pop label="More of the library" className={`tabs__tab tabs__more ${more ? 'is-active' : ''}`} button={<><Icon name={more ? more[0] : 'more'} size={14} /> <span>{more ? more[1] : 'More'}</span></>}>
           {others.map(([icon, name]) => <MenuItem key={name} icon={icon} active={left === name} onClick={() => setLeft(name)}>{name}</MenuItem>)}
         </Pop>
       </div>
@@ -218,7 +219,7 @@ function TimelinePanel() {
   return (
     <div className="tlcard">
       <div className="tlbar">
-        <Pop label="Tool" button={<><Icon name={ed.tool === 'cut' ? 'scissors' : 'cursor'} size={14} /><Icon name="down" size={12} /></>}>
+        <Pop label="Tool" button={<Icon name={ed.tool === 'cut' ? 'scissors' : 'cursor'} size={14} />}>
           <MenuItem icon="cursor" active={ed.tool === 'select'} onClick={() => ed.setTool('select')}>Select (V)</MenuItem>
           <MenuItem icon="scissors" active={ed.tool === 'cut'} onClick={() => ed.setTool('cut')}>Cut (C)</MenuItem>
         </Pop>
@@ -227,7 +228,7 @@ function TimelinePanel() {
         <IconButton icon="redo" label="Redo" variant="soft" size={15} disabled={!ed.canRedo} onClick={ed.redo} />
         <span className="tlbar__sep" />
         {TOOLS[ed.view].map((tool) => <TimelineTool key={tool} ed={ed} tool={tool} />)}
-        <Pop label="More tools" className="ibtn ibtn--soft" button={<Icon name="more" size={15} />}>
+        <Pop label="More tools" className="ibtn ibtn--soft" arrow={false} button={<Icon name="more" size={15} />}>
           <MenuItem icon="freeze" disabled={ed.item?.type !== 'video'} onClick={() => void ed.freeze()}>Freeze frame (F)</MenuItem>
           <MenuItem icon="reverse" disabled={!!ed.working || (ed.item?.type !== 'video' && ed.item?.type !== 'audio')} onClick={() => void ed.reverse()}>{ed.item?.forward ? 'Play forward' : 'Reverse'}</MenuItem>
           <MenuItem icon="detach" disabled={ed.item?.type !== 'video'} onClick={ed.detach}>Put sound on its own layer</MenuItem>
@@ -255,8 +256,9 @@ const Curves = () => <CurvesPanel ed={useShared().ed} />;
 const ScopesPanel = () => <Scopes ed={useShared().ed} />;
 const ExportScreen = () => <ExportPanel ed={useShared().ed} />;
 const QueueScreen = () => <QueuePanel />;
+const ChaptersScreen = () => <ChaptersPanel ed={useShared().ed} />;
 
-const PANELS = { library: LibraryPanel, preview: PreviewPanel, inspector: InspectorPanel, timeline: TimelinePanel, page: PagePanel, mixer: MixerPanel, meters: MetersPanel, wheels: WheelsPanel, curves: Curves, scopes: ScopesPanel, export: ExportScreen, queue: QueueScreen };
+const PANELS = { library: LibraryPanel, preview: PreviewPanel, inspector: InspectorPanel, timeline: TimelinePanel, page: PagePanel, mixer: MixerPanel, meters: MetersPanel, wheels: WheelsPanel, curves: Curves, scopes: ScopesPanel, export: ExportScreen, queue: QueueScreen, chapters: ChaptersScreen };
 
 /** Changes the whole work area for one kind of work. */
 function ViewSwitch({ ed }: { ed: Editor }) {
@@ -277,9 +279,10 @@ function TopBar({ ed, dock, onOpen, go }: { ed: Editor; dock: Dock; onOpen(): vo
     <header className="topbar">
       <div className="topbar__side">
       <span className="topbar__logo"><Icon name="logo" size={18} /></span>
-      <Pop label="Menu" className="topbar__btn" button={<>Menu <Icon name="down" size={12} /></>}>
+      <IconButton icon="home" label="Home: all projects" size={15} onClick={() => void ed.goHome()} />
+      <Pop label="Menu" className="topbar__btn" button="Menu">
         <MenuItem icon="plus" onClick={() => void ed.newProject()}>New project</MenuItem>
-        <MenuItem icon="folder" onClick={() => go('Projects')}>All projects</MenuItem>
+        <MenuItem icon="home" onClick={() => void ed.goHome()}>All projects</MenuItem>
         <MenuItem icon="image" onClick={onOpen}>Import files</MenuItem>
         <MenuItem icon="export" disabled={!ed.total} onClick={() => ed.setExporting(true)}>Export video</MenuItem>
         <hr />
@@ -353,7 +356,7 @@ const clockText = (s: number, kind: Settings['time']) =>
 function Timecode({ ed }: { ed: Editor }) {
   const time = useTime(ed.engine);
   const show = (s: number) => clockText(s, ed.settings.time);
-  return <span className="timecode"><b>{show(time)}</b> <i>/</i> <span className="timecode__dur">{show(ed.total)}</span></span>;
+  return <span className="timecode"><ScrubTime time={time} total={ed.total} onSeek={(s) => ed.engine.seek(s)} onStart={() => ed.engine.pause()}>{show(time)}</ScrubTime> <i>/</i> <span className="timecode__dur">{show(ed.total)}</span></span>;
 }
 
 export function PlayButton({ ed, variant, size = 18, className }: { ed: Editor; variant: 'soft' | 'round'; size?: number; className?: string }) {

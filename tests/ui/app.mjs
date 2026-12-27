@@ -28,10 +28,25 @@ export async function openApp(browser, { size = DESKTOP, files = [] } = {}) {
   page.on('console', (m) => { if (m.type() === 'error' && !/^(Failed to load resource|INFO: )/.test(m.text())) errors.push(m.text()); }); // that one has no address, so it is told above
   await page.goto(URL_);
   await page.waitForFunction(() => window.editor?.loaded);
+  // The app starts on the home page. Every test begins with a new project made there.
+  await page.getByRole('button', { name: 'New project', exact: true }).click();
+  await page.waitForFunction(() => !window.editor.home);
   const app = {
     page, errors,
     /** Runs a function with the editor in the page. */
     ed: (fn, arg) => page.evaluate(`(${fn})(window.editor, ${JSON.stringify(arg)})`),
+    /** Picks a choice of a <Select>, found by its label, by the id of the choice. The list is the app's own, so selectOption does not work on it. */
+    async pick(label, value) {
+      await page.getByRole('combobox', { name: label, exact: true }).click();
+      await page.locator(`[role=listbox] [data-value="${value}"]`).click();
+    },
+    /** The ids of the choices of a <Select>. Opens its list and closes it again. */
+    async choices(label) {
+      await page.getByRole('combobox', { name: label, exact: true }).click();
+      const ids = await page.locator('[role=listbox] [role=option]').evaluateAll((all) => all.map((o) => o.dataset.value));
+      await page.keyboard.press('Escape');
+      return ids;
+    },
     /** Imports files of the test folder. Each becomes a clip when `place` is set. */
     async load(names, place = true) {
       const before = await page.evaluate(() => window.editor.library.length);
@@ -42,6 +57,11 @@ export async function openApp(browser, { size = DESKTOP, files = [] } = {}) {
       }
       await page.waitForFunction(() => window.editor.project.items.length > 0 || true);
       await page.waitForTimeout(300);
+    },
+    /** After a restart the home page is open: goes on with the project that was open last. */
+    async continue() {
+      await page.locator('.ptile.is-last .ptile__open').click();
+      await page.waitForFunction(() => !window.editor.home);
     },
     view: async (name) => { await page.getByRole('radio', { name, exact: true }).click(); await page.waitForTimeout(250); },
     /** The color of the preview at a place, 0 to 1. A picture that was asked for before is drawn first, however busy the computer is. */

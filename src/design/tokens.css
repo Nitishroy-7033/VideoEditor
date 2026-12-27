@@ -38,6 +38,8 @@
   --kind-audio: #5fd18b;
   --kind-text: #62b4f2;
   --kind-effect: #bd96ee;
+  --clip-chapter: #285e5c; /* chapters for YouTube: a lane under the layers, not in the video */
+  --kind-chapter: #6fd3cf;
 
   /* ---------- On top of pictures ---------- */
   --stage: #0b0c0c;
@@ -120,4 +122,4 @@
 :root[data-tone='blue'] { --app: #0c1119; --inset: #121924; --panel: #1b2431; --panel-head: #212b39; --raised: #2d394a; --line: #303d4f; --line-strong: #4c5c73; }
 
 /* The phone layout is held closer to a finger than to a mouse: larger text. */
-:root:has(.mb) { --type-caption: 11px; --type-small: 12px; --type-body: 13px; --type-title: 15px; }
+:root:has(.mb, .home--phone) { --type-caption: 11px; --type-small: 12px; --type-body: 13px; --type-title: 15px; }

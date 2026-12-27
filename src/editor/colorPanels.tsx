@@ -386,7 +386,7 @@ export function LookTools({ ed }: { ed: Editor }) {
       <IconButton icon="compare" size={15} label="Split view: before and after" active={color.split} disabled={!ed.total} onClick={() => color.setSplit(!color.split)} />
       <IconButton icon="falseColors" size={15} label="False colors: shows how bright each part is" active={color.falseColors} disabled={!ed.total} onClick={() => color.setFalseColors(!color.falseColors)} />
       <IconButton icon="still" size={15} label="Save still" disabled={!ed.total} onClick={() => void color.saveStill()} />
-      <Pop label="Stills" className="ibtn" keepOpen button={<Icon name="stills" size={15} />}>
+      <Pop label="Stills" className="ibtn" keepOpen arrow={false} button={<Icon name="stills" size={15} />}>
         <span className="pop__title">Stills</span>
         {color.stills.length ? (
           <div className="stills">

@@ -87,6 +87,7 @@ export function SettingsPage({ ed, dock }: { ed: Editor; dock?: Dock }) {
     { page: 'Timeline', title: 'Pictures on video clips', words: 'thumbnails film', keys: ['film'], control: on('film', 'Pictures on video clips') },
     { page: 'Timeline', title: 'Sound waves on clips', words: 'audio waveform', keys: ['waves'], control: on('waves', 'Sound waves on clips') },
     { page: 'Timeline', title: 'Close the gap when deleting', hint: 'The clips behind a deleted clip move up.', words: 'ripple', keys: ['closeGap'], control: on('closeGap', 'Close the gap when deleting') },
+    { page: 'Timeline', title: 'Chapter lane', hint: 'Named parts for YouTube, under the layers. Not shown in the video.', words: 'youtube timestamps markers', keys: ['chapterLane'], control: on('chapterLane', 'Chapter lane') },
 
     { page: 'Preview', title: 'Preview quality', hint: 'Lower is faster. The exported video does not change.', words: 'resolution performance', keys: ['previewShort'], control: pick('previewShort', 'Preview quality', { 480: 'Fast', 720: 'Normal', 1080: 'Sharp' }) },
     { page: 'Preview', title: 'Help lines', hint: 'Only on your screen, never in the video.', words: 'guides grid safe', keys: ['guides'], control: pick('guides', 'Help lines', { none: 'None', thirds: 'Thirds', center: 'Middle', safe: 'Safe area' }) },
@@ -97,7 +98,7 @@ export function SettingsPage({ ed, dock }: { ed: Editor; dock?: Dock }) {
     { page: 'Preview', title: 'Small step', hint: 'For the step keys, normally ← and →.', words: 'arrow frame', keys: ['frameStep'], control: slide('frameStep', 'Small step', (v) => `${v} ${v === 1 ? 'frame' : 'frames'}`) },
     { page: 'Preview', title: 'Large step', hint: 'For the jump keys, normally Shift and ← or →.', words: 'arrow second', keys: ['secondStep'], control: slide('secondStep', 'Large step', seconds, 0.5) },
 
-    { page: 'New clips', title: 'When the app starts', words: 'open last project', keys: ['start'], control: pick('start', 'When the app starts', { last: 'Last project', new: 'New project' }) },
+    { page: 'New clips', title: 'When the app starts', words: 'open last project home page', keys: ['start'], control: pick('start', 'When the app starts', { home: 'Home page', last: 'Last project', new: 'New project' }) },
     { page: 'New clips', title: 'Ratio of a new project', words: 'size format', keys: ['ratio'], control: <Select label="Ratio of a new project" value={s.ratio} options={CHOICES.ratio.map((r) => [r, r] as const)} onChange={(ratio) => set({ ratio })} /> },
     { page: 'New clips', title: 'Take the ratio of the first video', keys: ['fitRatio'], control: on('fitRatio', 'Take the ratio of the first video') },
     { page: 'New clips', title: 'Length of a picture', words: 'image photo', keys: ['stillLength'], control: slide('stillLength', 'Length of a picture', seconds, 0.5) },
@@ -111,6 +112,7 @@ export function SettingsPage({ ed, dock }: { ed: Editor; dock?: Dock }) {
     { page: 'Export', title: 'Frames a second', words: 'fps', keys: ['exportFps'], control: <Segmented label="Frames a second" options={RATES} value={String(s.exportFps) as (typeof RATES)[number]} onChange={(v) => set({ exportFps: Number(v) })} /> },
     { page: 'Export', title: 'Quality', words: 'bitrate file', keys: ['exportQuality'], control: <Segmented label="Quality" options={QUALITIES} value={s.exportQuality} onChange={(v) => set({ exportQuality: v })} render={(v) => QUALITY_NAME[v]} /> },
     { page: 'Export', title: 'File name', keys: ['exportName'], control: pick('exportName', 'File name', { project: 'Project', date: 'Project and date' }) },
+    ...(window.desktop ? [{ page: 'Export', title: 'Save the chapters', hint: 'A text file with the chapters for YouTube, next to the video.', words: 'youtube timestamps', keys: ['chapterFile'], control: on('chapterFile', 'Save the chapters') } satisfies Setting] : []),
     ...(window.desktop ? [{ page: 'Export', title: 'Show the file when it is ready', hint: 'Opens the folder with the new video.', keys: ['exportShow'], control: on('exportShow', 'Show the file when it is ready') } satisfies Setting] : []),
 
     ...ACTIONS.map((a): Setting => ({ page: 'Shortcuts', title: a.name, words: `key ${a.group} ${keyOf(s.keys, a.id)}`, control: (

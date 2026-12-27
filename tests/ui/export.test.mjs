@@ -75,7 +75,7 @@ test('own size, own bits and key frames', async () => {
   const app = await film();
   await app.view('Export');
   await choose(app);
-  await app.page.getByLabel('Size', { exact: true }).selectOption('own');
+  await app.pick('Size', 'own');
   await app.page.getByLabel('Width', { exact: true }).fill('426');
   await app.page.getByLabel('Width', { exact: true }).press('Enter');
   await app.page.waitForFunction(() => window.editor.settings.exportShort === 240);
@@ -287,7 +287,7 @@ test('a preset with another ratio offers one button and changes nothing by itsel
   assert.equal(await app.page.getByText('your project is').count(), 0);
   assert.equal(await app.page.getByRole('radio', { name: 'TikTok' }).getAttribute('aria-checked'), 'true');
   assert.deepEqual(await app.ed((e) => [e.settings.exportShort, e.settings.exportFps, e.settings.output.kind]), [1080, 30, 'mp4']);
-  await app.page.getByLabel('Frames a second', { exact: true }).selectOption('24');
+  await app.pick('Frames a second', '24');
   await app.page.waitForFunction(() => document.querySelector('.ratio.is-active')?.textContent === 'Custom');
   await app.ed((e) => e.undo());
   await app.page.waitForFunction((r) => window.editor.project.ratio === r, ratio);
@@ -368,9 +368,9 @@ test('all choices, to look at', async () => {
   await app.view('Export');
   await app.shot('export-panel');
   await app.page.getByRole('button', { name: 'Open Advanced' }).click();
-  await app.page.getByLabel('Bits for the picture', { exact: true }).selectOption('own');
-  await app.page.getByLabel('Size', { exact: true }).selectOption('own');
-  await app.page.getByLabel('Loudness', { exact: true }).selectOption('-14');
+  await app.pick('Bits for the picture', 'own');
+  await app.pick('Size', 'own');
+  await app.pick('Loudness', '-14');
   await app.shot('export-advanced-top');
   await app.page.locator('.exportpanel').last().evaluate((el) => el.scrollTo(0, 1e5));
   await app.shot('export-advanced');

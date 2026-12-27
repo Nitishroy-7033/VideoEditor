@@ -12,8 +12,14 @@ export interface Saved { id: string; name: string; changed: number; project: Pro
  */
 export interface SavedGrade { id: string; kind: 'preset' | 'still'; name: string; made: number; grade: FullGrade; picture?: string; look?: Stats }
 
-const STORES: Record<string, IDBObjectStoreParameters> = { projects: { keyPath: 'id' }, files: {}, luts: { keyPath: 'id' }, grades: { keyPath: 'id' } };
-type Store = 'projects' | 'files' | 'luts' | 'grades';
+/** An older state of a project, kept by itself while it is changed, so it can be brought back. */
+export interface Version { id: string; of: string; at: number; saved: Saved }
+/** How many older states each project keeps, and how long at least between two of them. */
+export const VERSIONS_KEPT = 20;
+export const VERSION_EVERY = 2 * 60 * 1000;
+
+const STORES: Record<string, IDBObjectStoreParameters> = { projects: { keyPath: 'id' }, files: {}, luts: { keyPath: 'id' }, grades: { keyPath: 'id' }, versions: { keyPath: 'id' } };
+type Store = 'projects' | 'files' | 'luts' | 'grades' | 'versions';
 
 let opened: Promise<IDBDatabase> | null = null;
 
@@ -66,14 +72,29 @@ export const saveProject = (saved: Saved) => run('projects', 'readwrite', (s) =>
 export const saveFile = (id: string, file: Blob) => run('files', 'readwrite', (s) => s.put(file, id));
 export const loadFile = (id: string) => run<Blob | undefined>('files', 'readonly', (s) => s.get(id));
 
-/** Removes a project, and the files that no other project uses. */
+/* ---------- Older states ---------- */
+
+const allVersions = () => run<Version[]>('versions', 'readonly', (s) => s.getAll());
+export const listVersions = async (of: string) => (await allVersions()).filter((v) => v.of === of).sort((a, b) => b.at - a.at);
+export const loadVersion = (id: string) => run<Version | undefined>('versions', 'readonly', (s) => s.get(id));
+
+/** Keeps this state, and takes away the oldest when there are more than VERSIONS_KEPT. */
+export async function saveVersion(saved: Saved, at = Date.now()) {
+  await run('versions', 'readwrite', (s) => s.put({ id: `${saved.id}:${at}`, of: saved.id, at, saved } satisfies Version));
+  const old = (await listVersions(saved.id)).slice(VERSIONS_KEPT);
+  for (const v of old) await run('versions', 'readwrite', (s) => s.delete(v.id));
+}
+
+/** Removes a project with its older states, and the files that no other project uses. */
 export async function deleteProject(id: string) {
   await run('projects', 'readwrite', (s) => s.delete(id));
+  for (const v of await listVersions(id)) await run('versions', 'readwrite', (s) => s.delete(v.id));
   await cleanFiles();
 }
 
 export async function cleanFiles() {
-  const used = new Set((await listProjects()).flatMap((p) => p.media.map((m) => m.id)));
+  // An older state can bring a file back, so its files count as used.
+  const used = new Set([...(await listProjects()), ...(await allVersions()).map((v) => v.saved)].flatMap((p) => p.media.map((m) => m.id)));
   const keys = await run<IDBValidKey[]>('files', 'readonly', (s) => s.getAllKeys());
   for (const key of keys) if (!used.has(String(key))) await run('files', 'readwrite', (s) => s.delete(key));
   await cleanLuts();

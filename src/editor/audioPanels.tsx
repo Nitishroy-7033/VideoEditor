@@ -4,7 +4,7 @@ import { EQ_PRESETS } from '../data/catalog';
 import type { SoundKind, SoundQuality } from '../engine/listen';
 import { ECHO_GAP, ownSound, pauseSeconds, pausesOf, type PressKind, type Scan, type SoundFx } from '../model/audio';
 import { itemById, lengthOf, noAuto, placeItem, type Eq, type Item } from '../model/project';
-import { cutPauses, makeCrossfade, matchBySound, minus, pairOf, repeatSound, saveSound, setLoudness } from './audioTools';
+import { cutPauses, makeCrossfade, minus, pairOf, repeatSound, saveSound, setLoudness, SYNC_WAYS, syncClips, type SyncWay } from './audioTools';
 import { Button, NumField, PickRow, Row, Section, Segmented, Select, SliderRow } from './ui';
 import { keyedOf, type Editor } from './useEditor';
 
@@ -84,15 +84,34 @@ export function ManySound({ ed, items }: { ed: Editor; items: Item[] }) {
         <SliderRow label="Volume %" min={0} max={200} value={Math.round(own[0].volume * 100)} onChange={(v) => ed.editAll({ volume: v / 100 }, (i) => ids.includes(i.id), 'volume')} />
         <LoudnessRow ed={ed} ids={ids} />
       </Section>
-      {pair && (
-        <Section title="Two sounds">
-          <Button icon="magnet" disabled={!!ed.working} onClick={() => void matchBySound(ed)}>Match by sound</Button>
-          <p className="hint">Two recordings of the same moment: "{pair[1].name}" moves to where it is in step.</p>
-          {pair.every((i) => i.type === 'audio') && <Button icon="transitions" onClick={() => makeCrossfade(ed)}>Crossfade</Button>}
-        </Section>
+      <SyncSection ed={ed} />
+      {pair?.every((i) => i.type === 'audio') && (
+        <Section title="Two sounds"><Button icon="transitions" onClick={() => makeCrossfade(ed)}>Crossfade</Button></Section>
       )}
       <Section title="Save sound" closed><SaveSound ed={ed} ids={ids} /></Section>
     </>
+  );
+}
+
+const SYNC_HINT: Record<SyncWay, string> = {
+  sound: 'Recordings of the same moment are moved to where their sound is in step.',
+  start: 'All clips start where the clip that stays starts.',
+  end: 'All clips end where the clip that stays ends.',
+  playhead: 'All clips start at the playhead.',
+  marker: 'The first marker inside each clip lines up with the one inside the clip that stays.',
+};
+
+/** Puts the selected clips in step. The video with sound stays; the others move. */
+export function SyncSection({ ed }: { ed: Editor }) {
+  const [way, setWay] = useState<SyncWay>('sound');
+  return (
+    <Section title="Sync clips">
+      <PickRow label="Line up by">
+        <Select label="Line up by" value={way} options={SYNC_WAYS} onChange={(v) => setWay(v as SyncWay)} />
+        <Button icon="magnet" disabled={!!ed.working} onClick={() => void syncClips(ed, way)}>Sync</Button>
+      </PickRow>
+      <p className="hint">{SYNC_HINT[way]}</p>
+    </Section>
   );
 }
 

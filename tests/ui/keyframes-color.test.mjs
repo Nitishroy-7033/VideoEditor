@@ -270,7 +270,7 @@ describe('keyframes of colors', { concurrency: 2 }, () => {
     assert.equal(await app.ed((e) => e.item.auto ?? null), null, 'switched off, it has no keyframes');
 
     await app.seek(0);
-    await app.page.getByLabel('Mask shape').selectOption('circle');
+    await app.pick('Mask shape', 'circle');
     await key(app, 'Show the outside').click();
     await key(app, 'Edge in / out').click();
     const [inside, outside] = [[0.56, 0.4], [0.05, 0.75]];
@@ -359,7 +359,7 @@ describe('keyframes of colors', { concurrency: 2 }, () => {
     await key(app, 'Color to remove').click();
     await app.page.getByLabel('Shadows', { exact: true }).scrollIntoViewIfNeeded();
     await app.shot('phone-keyframes-chroma');
-    await app.page.getByLabel('Mask shape').selectOption('circle');
+    await app.pick('Mask shape', 'circle');
     await key(app, 'Show the outside').click();
     await app.shot('phone-keyframes-mask');
     await app.healthy();
@@ -396,6 +396,7 @@ describe('keyframes of colors', { concurrency: 2 }, () => {
     const auto = await app.ed((e) => e.project.items.map((i) => i.auto));
     await app.page.reload();
     await app.page.waitForFunction(() => window.editor?.loaded && window.editor.project.items.length === 2);
+    await app.continue();
     assert.deepEqual(await app.ed((e) => e.project.items.map((i) => i.auto)), auto);
     await app.page.waitForTimeout(500);
     const TIMES = [0.3, 1.2, 2.4];

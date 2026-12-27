@@ -1,7 +1,8 @@
 // Connects the queue of exports with the screen.
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { queue, textOf, type Job } from '../engine/queue';
-import { outputOf, partsOf, storedOutput, type Output } from '../model/output';
+import { outputOf, partsOf, storedOutput, type Output, type Part } from '../model/output';
+import { chaptersText } from '../model/project';
 import type { Editor } from './useEditor';
 
 /** The queue. Whoever uses this is drawn again when something in it changes. */
@@ -23,7 +24,10 @@ const today = () => new Date().toLocaleDateString('sv');
 export async function addExport(ed: Editor, now: boolean): Promise<string[]> {
   try {
     const parts = partsOf(ed.project, ed.exportWhat, ed.selection);
-    return await queue.add(parts, ed.media, outputOf(ed.settings), now, ed.settings.exportName === 'date' ? ` ${today()}` : '');
+    const output = outputOf(ed.settings);
+    // Chapters belong to the whole video, not to one clip of it.
+    const chapters = ed.settings.chapterFile && ed.exportWhat !== 'clips' ? (part: Part) => chaptersText(part.project, part.from, part.to) : undefined;
+    return await queue.add(parts, ed.media, output, now, ed.settings.exportName === 'date' ? ` ${today()}` : '', chapters);
   } catch (e) {
     ed.say(`Not added: ${textOf(e)}`);
     return [];

@@ -51,7 +51,7 @@ export const choose = (app, id = 0) => app.ed((e, n) => { const i = typeof n ===
 /** Saves the sound of the selected clip with the button of the panel. */
 export async function save(app, kind = 'wav') {
   await section(app, 'Save sound');
-  await app.page.getByRole('combobox', { name: 'Kind of sound file' }).selectOption(kind);
+  await app.pick('Kind of sound file', kind);
   const file = await saved(app, () => app.page.getByRole('button', { name: 'Save sound', exact: true }).click());
   await app.page.waitForFunction(() => !window.editor.working);
   return file;

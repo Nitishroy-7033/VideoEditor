@@ -15,7 +15,7 @@ Date: 2026-12-27. Goal: every control in the editor does real work on this compu
 | Effects | Work on everything below them for as long as their clip lasts, or only inside a shape. Lens flare, fisheye and more in `src/engine/warp.ts` |
 | Transitions | At the start and the end of a clip. Two clips that touch are blended |
 | Sound | Volume up to 200%, fades, speed, sound taken out of a video, voice recording |
-| Projects | Saved automatically on this device. New, open, rename, duplicate, delete |
+| Projects | Saved automatically on this device. New, open, rename, duplicate, delete. A home page shows them all as tiles. A backup (`.vproj`, a zip with all media, `src/model/backup.ts`) saves and opens a project. The last 20 states, one every 2 minutes or more, can be brought back. A missing file can be picked again in the library |
 | Export | MP4, MOV, MKV and WebM with H.264, H.265, VP9 or AV1, as far as the device can write them. Ready-made choices, own size, frames and bits, a range or single clips, a queue in the background, loudness goal, WebM without a background |
 | Animate | Keyframes for almost every value of a clip, with an own speed curve, a way drawn in the picture, motion blur, slow moves, repeating moves, text letter by letter |
 | Cutout | People without a green screen (MediaPipe on this device, `src/engine/vision.ts`), one color removed with its edge cut and shadows kept, masks as a ready or drawn shape |
@@ -121,6 +121,7 @@ Every area is a panel of [dockview](https://dockview.dev) (`dockview-react`, MIT
 - **Layout menu:** four ready-made layouts, own layouts, show or hide panels, lock.
 - **Storage:** `video-editor:layout` (now), `video-editor:layouts` (own ones), `video-editor:layout-prefs` in localStorage. A damaged layout falls back to Standard.
 - **Own windows:** they load `public/popout.html` and are drawn by the main window. So menus use the document of their button, and shortcuts are attached to every window through `src/editor/windows.ts`. `electron/main.cjs` allows only this page to open.
+- **Home page** (`src/editor/HomePage.tsx`): the app starts here (setting "When the app starts"). Tiles start a new project in the ratio of the settings or in 16:9, 9:16, 1:1 or 4:5. Every saved project is a tile with its first picture, ratio, length, clips and last change, and can be opened, renamed, duplicated or deleted; search and sort are above them. The last project is loaded behind the page, so "Last open" opens at once. The home button of the bar and the back button of the phone come back here.
 - The phone has the same screens as a bar at the bottom. `TOOLS` in `MobileEditor.tsx` says what each one offers, and a tool opens the same panel in a sheet.
 - **Top bar:** the window has no frame. One slim bar holds the menu, saved time, project name, Layout, Shortcut, Settings, Share, Export and the window buttons. Its empty parts move the window.
 - **Ratio change:** the preview goes from the old to the new shape in 450 ms. Every step draws the scene in its own size, so nothing is stretched.

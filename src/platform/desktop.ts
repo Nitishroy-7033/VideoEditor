@@ -6,6 +6,8 @@ interface DesktopBridge {
   saveFolder(names: string[]): Promise<number[] | null>;
   saveWrite(id: number, data: Uint8Array, position: number): Promise<void>;
   saveEnd(id: number, keep: boolean): Promise<string>;
+  /** Writes a text file next to the finished file. Gives its place. */
+  saveBeside(id: number, text: string): Promise<string>;
   reveal(id: number): void;
   zoom(factor: number): void;
   windowDo(what: 'minimize' | 'large' | 'close'): void;
@@ -24,6 +26,7 @@ const fileOf = (bridge: DesktopBridge, id: number): SaveFile => ({
   done: () => plain(bridge.saveEnd(id, true), 'The file with this name is in use. Close it or choose another name'),
   cancel: async () => { await bridge.saveEnd(id, false); },
   reveal: () => bridge.reveal(id),
+  beside: (text) => bridge.saveBeside(id, text),
 });
 
 export const desktopAdapter = (bridge: DesktopBridge): PlatformAdapter => ({

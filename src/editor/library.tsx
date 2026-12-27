@@ -1,11 +1,12 @@
 // What can be put into a project: files, texts, effects, transitions, projects, templates, brand, shapes and sounds.
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { CAPTION_LOOKS, EFFECTS, EMOJI, FONTS, LANGUAGES, NEW_COLORS, SHAPES, SOUNDS, STICKERS, TEXTS, TEMPLATES, TRANSITIONS } from '../data/catalog';
 import { captionsOf } from '../model/captions';
-import { endOf, noAuto, posed, SHORTEST, updateItem, type TextStyle } from '../model/project';
+import { endOf, type Item, MAX_STILL, newItem, noAuto, SHORTEST, updateItem, type TextStyle, posed } from '../model/project';
 import { ACTIONS, keyOf } from '../model/settings';
 import { Button, ColorField, IconButton, MenuItem, Pop, Row, Search, Section, Segmented, Select, SliderRow } from './ui';
+import { carried, type Carry } from './Timeline';
 import { tc, type Editor } from './useEditor';
 
 const has = (name: string, find: string) => name.toLowerCase().includes(find.trim().toLowerCase());
@@ -13,10 +14,29 @@ const has = (name: string, find: string) => name.toLowerCase().includes(find.tri
 type Kind = 'all' | 'video' | 'image' | 'audio';
 type Sort = 'added' | 'name' | 'length';
 
+/** Lets a card be dragged to the timeline. A click still adds it at the playhead. */
+function carry(make: () => Carry) {
+  return {
+    draggable: true,
+    onDragStart: (e: React.DragEvent) => { carried.carry = make(); e.dataTransfer.setData('text/x-carry', '1'); e.dataTransfer.effectAllowed = 'copy'; },
+    onDragEnd: () => { carried.carry = null; },
+  };
+}
+/** A ready clip that goes exactly where it is dropped. */
+const carryItem = (ed: Editor, make: () => Item) => carry(() => {
+  const item = make();
+  return { item, drop: (at, track) => ed.dropItem({ ...item, at, track: track ?? '' }) };
+});
+/** A clip that shows how long it will be, and is made only when it is dropped. */
+const stand = (type: 'image' | 'audio', name: string, seconds: number) => newItem({ type, name, end: seconds, source: type === 'image' ? MAX_STILL : seconds });
+
 export function MediaPanel({ ed, onOpen, only }: { ed: Editor; onOpen(): void; only?: 'audio' }) {
   const [find, setFind] = useState('');
   const [kind, setKind] = useState<Kind>(only ?? 'all');
   const [sort, setSort] = useState<Sort>('added');
+  const finding = useRef('');
+  const file = useRef<HTMLInputElement>(null);
+  const pickAgain = (id: string) => { finding.current = id; file.current?.click(); };
   const list = useMemo(() => {
     const found = ed.library.filter((m) => (kind === 'all' || m.kind === kind) && has(m.name, find));
     if (sort === 'name') found.sort((a, b) => a.name.localeCompare(b.name));
@@ -27,7 +47,7 @@ export function MediaPanel({ ed, onOpen, only }: { ed: Editor; onOpen(): void; o
     <>
       <div className="media__tools">
         <Search value={find} onChange={setFind} />
-        <Pop label="Filter and sort" button={<><Icon name="filter" size={14} /><Icon name="down" size={12} /></>}>
+        <Pop label="Filter and sort" button={<Icon name="filter" size={14} />}>
           {!only && ([['all', 'All files'], ['video', 'Videos'], ['image', 'Pictures'], ['audio', 'Sounds']] as const).map(([id, name]) => (
             <MenuItem key={id} active={kind === id} onClick={() => setKind(id)}>{name}</MenuItem>
           ))}
@@ -37,16 +57,22 @@ export function MediaPanel({ ed, onOpen, only }: { ed: Editor; onOpen(): void; o
           ))}
         </Pop>
       </div>
+      {ed.missing.length > 0 && (
+        <p className="note note--bad media__missing">{ed.missing.length} file{ed.missing.length > 1 ? 's' : ''} of this project could not be found. Press "Find file" on {ed.missing.length > 1 ? 'each' : 'it'} to pick it again.</p>
+      )}
+      <input ref={file} type="file" aria-label="File to find again" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void ed.relink(finding.current, f); e.target.value = ''; }} />
       <div className="media__grid">
         <button type="button" className="media__import" onClick={onOpen}><Icon name="image" size={18} /> {ed.busy ? 'Reading…' : 'Import'}</button>
         {list.map((m) => (
-          <figure key={m.id} className="media__item" draggable onDragStart={(e) => { e.dataTransfer.setData('text/x-media', m.id); e.dataTransfer.effectAllowed = 'copy'; }}>
+          <figure key={m.id} className="media__item" draggable
+            onDragStart={(e) => { e.dataTransfer.setData('text/x-media', m.id); e.dataTransfer.effectAllowed = 'copy'; carried.media = m.id; }} onDragEnd={() => { carried.media = ''; }}>
             <button type="button" className="thumb" title={`Add ${m.name} to the timeline`} aria-label={`Add ${m.name} to the timeline`} onClick={() => ed.addMedia(m.id)}
               style={m.frames[0] ? { backgroundImage: `url(${m.frames[0]})` } : undefined}>
               {m.kind === 'audio' && <Icon name="music" size={22} />}
               <span className="thumb__add"><Icon name="plus" size={16} /></span>
               <em>{m.kind === 'image' ? 'Picture' : tc(m.duration, false)}</em>
             </button>
+            {!m.url && <Button icon="search" className="media__find" title={`Pick ${m.name} again`} onClick={() => pickAgain(m.id)}>Find file</Button>}
             <button type="button" className="media__del" aria-label={`Remove ${m.name}`} title="Remove from this project" onClick={() => ed.removeMedia(m.id)}><Icon name="x" size={12} /></button>
             <figcaption title={m.name}>{m.name}</figcaption>
           </figure>
@@ -57,16 +83,19 @@ export function MediaPanel({ ed, onOpen, only }: { ed: Editor; onOpen(): void; o
   );
 }
 
+const EMOJI_MORE: Partial<Item> = { name: 'Emoji', loop: { kind: 'float', amount: 40, seconds: 3 } };
+const SPEAKER: Partial<Item> = { x: 0.24, tIn: { kind: 'wipe', seconds: 0.5 }, tOut: { kind: 'fade', seconds: 0.4 } };
+
 export function TextLibrary({ ed }: { ed: Editor }) {
   return (
     <>
       <div className="cards">
-        {TEXTS.filter((t) => !t.low).map((t) => <button key={t.name} type="button" className="card-btn textcard" onClick={() => ed.addText(t.style, t.y)}><Sample name={t.name} style={t.style} /></button>)}
+        {TEXTS.filter((t) => !t.low).map((t) => <button key={t.name} type="button" className="card-btn textcard" {...carryItem(ed, () => ed.textItem(t.style, t.y))} onClick={() => ed.addText(t.style, t.y)}><Sample name={t.name} style={t.style} /></button>)}
       </div>
       <div className="pad"><span className="caption">Who is speaking</span></div>
       <div className="cards">
         {TEXTS.filter((t) => t.low).map((t) => (
-          <button key={t.name} type="button" className="card-btn textcard" onClick={() => ed.addText(t.style, t.y, { x: 0.24, tIn: { kind: 'wipe', seconds: 0.5 }, tOut: { kind: 'fade', seconds: 0.4 } })}><Sample name={t.name} style={t.style} /></button>
+          <button key={t.name} type="button" className="card-btn textcard" {...carryItem(ed, () => ed.textItem(t.style, t.y, SPEAKER))} onClick={() => ed.addText(t.style, t.y, SPEAKER)}><Sample name={t.name} style={t.style} /></button>
         ))}
       </div>
     </>
@@ -90,7 +119,7 @@ export function EffectLibrary({ ed }: { ed: Editor }) {
     <>
       <p className="hint pad">{now ? 'Click to change the selected effect.' : 'Adds an effect at the playhead. It changes all layers below it.'}</p>
       <div className="cards">
-        {EFFECTS.map((e) => <button key={e.id} type="button" className={`card-btn ${now === e.id ? 'is-active' : ''}`} onClick={() => ed.addEffect(e.id, e.name)}><Icon name="sparkles" size={16} />{e.name}</button>)}
+        {EFFECTS.map((e) => <button key={e.id} type="button" className={`card-btn ${now === e.id ? 'is-active' : ''}`} {...carryItem(ed, () => ed.effectItem(e.id, e.name))} onClick={() => ed.addEffect(e.id, e.name)}><Icon name="sparkles" size={16} />{e.name}</button>)}
       </div>
     </>
   );
@@ -105,12 +134,12 @@ export function TransitionLibrary({ ed }: { ed: Editor }) {
     <>
       <div className="pad stack">
         <Segmented label="Side" options={['tIn', 'tOut'] as const} value={side} onChange={setSide} render={(s) => (s === 'tIn' ? 'Start of clip' : 'End of clip')} />
-        <p className="hint">{ok ? 'At the start, a clip blends with the one it touches on the same layer.' : 'Select a video, picture or text clip first.'}</p>
+        <p className="hint">{ok ? 'At the start, a clip blends with the one it touches on the same layer.' : 'Select a video, picture or text clip first, or drag a transition onto one end of a clip.'}</p>
         {now && item && <SliderRow label="Seconds" min={0.1} max={Math.max(SHORTEST, Math.min(5, item.end - item.start))} step={0.1} value={now.seconds} onChange={(seconds) => ed.edit({ [side]: { ...now, seconds } }, side)} />}
       </div>
       <div className="cards">
         <button type="button" className={`card-btn ${ok && !now ? 'is-active' : ''}`} disabled={!ok} onClick={() => ed.edit({ [side]: null })}><Icon name="x" size={16} />None</button>
-        {TRANSITIONS.map((t) => <button key={t.id} type="button" disabled={!ok} className={`card-btn ${now?.kind === t.id ? 'is-active' : ''}`} onClick={() => ed.addTransition(t.id, side)}><Icon name="transitions" size={16} />{t.name}</button>)}
+        {TRANSITIONS.map((t) => <button key={t.id} type="button" className={`card-btn ${now?.kind === t.id ? 'is-active' : ''}`} {...carry(() => ({ transition: t.id }))} onClick={() => ed.addTransition(t.id, side)}><Icon name="transitions" size={16} />{t.name}</button>)}
       </div>
     </>
   );
@@ -201,7 +230,7 @@ export function TemplatePanel({ ed }: { ed: Editor }) {
     <div className="pad stack">
       <p className="hint">Sets the ratio and adds texts and effects. Your clips stay.</p>
       {TEMPLATES.map((t) => (
-        <button key={t.name} type="button" className="tpl" onClick={() => ed.applyTemplate(t)}>
+        <button key={t.name} type="button" className="tpl" {...carry(() => ({ drop: (at) => ed.applyTemplate(t, at) }))} onClick={() => ed.applyTemplate(t)}>
           <span className="tpl__shape"><i style={{ aspectRatio: t.ratio.replace(':', '/') }} /></span>
           <span className="prow__text"><b>{t.name}</b><small>{t.note}</small></span>
         </button>
@@ -252,11 +281,20 @@ export function ShapePanel({ ed }: { ed: Editor }) {
       {pages}
       <div className="cards cards--3">
         {STICKERS.map((s, i) => (
-          <button key={s.name} type="button" className="card-btn shape" onClick={() => void ed.addSticker(i)}><img src={`data:image/svg+xml,${encodeURIComponent(s.file)}`} alt="" />{s.name}</button>
+          <button key={s.name} type="button" className="card-btn shape" onClick={() => void ed.addSticker(i)}
+            {...carry(() => ({ item: stand('image', s.name, ed.settings.stillLength), drop: (at, track) => void ed.addSticker(i, { at, track }) }))}>
+            <img src={`data:image/svg+xml,${encodeURIComponent(s.file)}`} alt="" draggable={false} />{s.name}
+          </button>
         ))}
       </div>
       <div className="emojis">
-        {EMOJI.map((e) => <button key={e} type="button" title={`Add ${e}`} aria-label={`Add ${e}`} onClick={() => ed.addText({ content: e, size: 220, weight: 400, shadowAlpha: 0 }, 0.35, { name: 'Emoji', loop: { kind: 'float', amount: 40, seconds: 3 } })}>{e}</button>)}
+        {EMOJI.map((e) => {
+          const look = { content: e, size: 220, weight: 400, shadowAlpha: 0 };
+          return (
+            <button key={e} type="button" title={`Add ${e}`} aria-label={`Add ${e}`}
+              {...carryItem(ed, () => ed.textItem(look, 0.35, EMOJI_MORE))} onClick={() => ed.addText(look, 0.35, EMOJI_MORE)}>{e}</button>
+          );
+        })}
       </div>
     </>
   );
@@ -266,8 +304,9 @@ export function ShapePanel({ ed }: { ed: Editor }) {
       <div className="pad stack"><ColorField label="Shape color" value={color} onChange={setColor} /></div>
       <div className="cards cards--3">
         {SHAPES.map((s, i) => (
-          <button key={s.name} type="button" className="card-btn shape" onClick={() => void ed.addShape(i, color)}>
-            <img src={`data:image/svg+xml,${encodeURIComponent(s.draw(color))}`} alt="" />{s.name}
+          <button key={s.name} type="button" className="card-btn shape" onClick={() => void ed.addShape(i, color)}
+            {...carry(() => ({ item: stand('image', s.name, ed.settings.stillLength), drop: (at, track) => void ed.addShape(i, color, { at, track }) }))}>
+            <img src={`data:image/svg+xml,${encodeURIComponent(s.draw(color))}`} alt="" draggable={false} />{s.name}
           </button>
         ))}
       </div>
@@ -282,7 +321,10 @@ export function SoundLibrary({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
         <Button icon="mic" variant={ed.recording ? 'danger' : 'soft'} onClick={() => void ed.record()}>{ed.recording ? 'Stop recording' : 'Record voice'}</Button>
         <span className="caption">Built-in sounds</span>
         <div className="grid2">
-          {SOUNDS.map((s, i) => <Button key={s.name} icon="plus" onClick={() => void ed.addSound(i)}>{s.name}</Button>)}
+          {SOUNDS.map((s, i) => (
+            <Button key={s.name} icon="plus" onClick={() => void ed.addSound(i)}
+              drag={carry(() => ({ item: stand('audio', s.name, s.seconds), drop: (at, track) => void ed.addSound(i, { at, track }) }))}>{s.name}</Button>
+          ))}
         </div>
         <span className="caption">Your sounds</span>
       </div>

@@ -1,6 +1,6 @@
 // Small building blocks used by every panel, on desktop and in the phone's bottom sheet.
 // This is the React side of the design system: look here before making a new control. See DESIGN.md.
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../components/Icon';
 
@@ -18,37 +18,99 @@ export function IconButton({ icon, label, onClick, active, disabled, size = 18, 
   );
 }
 
-export function Button({ children, icon, variant = 'soft', onClick, disabled, title, className = '' }: {
+export function Button({ children, icon, variant = 'soft', onClick, disabled, title, className = '', drag }: {
   children: ReactNode; icon?: string; variant?: 'soft' | 'primary' | 'danger';
   onClick?: () => void; disabled?: boolean; title?: string; className?: string;
+  /** Makes the button something that can be dragged, for example to the timeline. */
+  drag?: { draggable: boolean; onDragStart(e: React.DragEvent): void; onDragEnd(): void };
 }) {
   return (
-    <button type="button" className={`btn btn--${variant} ${className}`} onClick={onClick} disabled={disabled} title={title}>
+    <button type="button" className={`btn btn--${variant} ${className}`} onClick={onClick} disabled={disabled} title={title} {...drag}>
       {icon && <Icon name={icon} size={16} />}
       {children}
     </button>
   );
 }
 
-/** A small menu at a place on the screen. It closes after a click on one of its buttons, or outside. */
-export function Menu({ label, at, page, keepOpen, onClose: close, children }: {
-  label: string; at: { left: number; top: number; bottom: number }; page: Document; keepOpen?: boolean; onClose(): void; children: ReactNode;
+/** The buttons of a menu that the arrow keys go through. The clear button of a search field is not one of them. */
+const stops = (menu: HTMLElement) => [...menu.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')].filter((b) => !b.closest('.search'));
+
+/** The keys of an open menu: arrows, Home and End move, a letter jumps to the next one that starts with it, Esc closes. */
+function menuKeys(e: KeyboardEvent<HTMLDivElement>, close: () => void) {
+  // The menu has the keyboard while it is open. Else Space plays the video and the arrows move the playhead.
+  e.stopPropagation();
+  if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+  const el = e.target as HTMLElement;
+  const all = stops(e.currentTarget);
+  const go = (to: HTMLElement | undefined) => { e.preventDefault(); to?.focus(); };
+  const find = e.currentTarget.querySelector<HTMLInputElement>('.search input');
+  if (el === find) {
+    if (e.key === 'ArrowDown') go(all[0]);
+    else if (e.key === 'Enter') { e.preventDefault(); all[0]?.click(); }
+    return;
+  }
+  const at = all.indexOf(el as HTMLButtonElement);
+  if (at < 0) return; // a text field in the menu keeps its keys
+  if (e.key === 'ArrowDown') go(all[(at + 1) % all.length]);
+  else if (e.key === 'ArrowUp') go(at === 0 && find ? find : all[(at - 1 + all.length) % all.length]);
+  else if (e.key === 'Home') go(all[0]);
+  else if (e.key === 'End') go(all.at(-1));
+  else if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const key = e.key.toLowerCase();
+    go([...all.slice(at + 1), ...all.slice(0, at + 1)].find((b) => b.textContent!.trim().toLowerCase().startsWith(key)));
+  }
+}
+
+/**
+ * A small menu at a place on the screen. It closes after a click on one of its buttons, or outside.
+ * It is at least as wide as `at`. The keyboard starts in the search field, else on the chosen one, else on the first button,
+ * and goes back to where it was when the menu closes.
+ * `list`: it holds its own list (see <Select>), so it is not a menu itself.
+ */
+export function Menu({ label, at, page, keepOpen, list, onClose: close, children }: {
+  label: string; at: { left: number; top: number; bottom: number; width?: number }; page: Document; keepOpen?: boolean; list?: boolean; onClose(): void; children: ReactNode;
 }) {
   const menu = useRef<HTMLDivElement>(null);
   const latest = useRef(close);
   latest.current = close;
+  const back = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const { style } = menu.current!;
     const view = page.defaultView!;
     const { innerWidth, innerHeight } = view;
+    style.maxHeight = ''; // measure the whole menu, also when this runs again
+    if (at.width && menu.current!.offsetWidth < at.width) style.width = `${at.width}px`;
     const { width, height } = menu.current!.getBoundingClientRect();
     style.left = `${Math.max(8, Math.min(at.left, innerWidth - width - 8))}px`;
-    const below = at.bottom + 6 + height < innerHeight - 8;
-    style.top = `${below ? at.bottom + 6 : Math.max(8, at.top - height - 6)}px`;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') latest.current(); };
+    // Below the button if it fits, else on the side with more room, and not higher than that room: then it scrolls.
+    const roomBelow = innerHeight - at.bottom - 14;
+    const roomAbove = at.top - 14;
+    const below = height <= roomBelow || roomBelow >= roomAbove;
+    style.top = style.bottom = '';
+    style.maxHeight = height > (below ? roomBelow : roomAbove) ? `${below ? roomBelow : roomAbove}px` : '';
+    // Above the button it hangs from its lower edge, so it stays at the button when a search makes it shorter.
+    if (below) style.top = `${at.bottom + 6}px`;
+    else style.bottom = `${innerHeight - at.top + 6}px`;
+    // Also when the focus is somewhere else, for example after a right-click.
+    const onKey = (e: globalThis.KeyboardEvent) => { if (e.key === 'Escape') latest.current(); };
     view.addEventListener('keydown', onKey);
     return () => view.removeEventListener('keydown', onKey);
   }, [at, page]);
+  useLayoutEffect(() => {
+    const box = menu.current!;
+    const active = page.activeElement as HTMLElement | null;
+    if (!box.contains(active)) back.current = active;
+    const chosen = box.querySelector<HTMLElement>('[aria-selected="true"]');
+    chosen?.scrollIntoView({ block: 'nearest' });
+    (box.querySelector<HTMLElement>('.search input') ?? chosen ?? stops(box)[0])?.focus({ preventScroll: true });
+    return () => {
+      // Only when the focus would be lost: a button of the menu may have opened something that took it.
+      page.defaultView!.requestAnimationFrame(() => {
+        const to = back.current;
+        if (to?.isConnected && (!page.activeElement || page.activeElement === page.body)) to.focus({ preventScroll: true });
+      });
+    };
+  }, [page]);
   return createPortal(
     <>
       <div className="pop__scrim" onContextMenu={(e) => { e.preventDefault(); close(); }} onPointerDown={(e) => {
@@ -56,16 +118,20 @@ export function Menu({ label, at, page, keepOpen, onClose: close, children }: {
         (e.currentTarget.ownerDocument.activeElement as HTMLElement | null)?.blur();
         close();
       }} />
-      <div ref={menu} className="pop" role="menu" aria-label={label}
-        onClick={(e) => { if (!keepOpen && (e.target as HTMLElement).closest('button')) close(); }}>
+      <div ref={menu} className={`pop ${list ? 'pop--list' : ''}`} role={list ? undefined : 'menu'} aria-label={list ? undefined : label}
+        onKeyDown={(e) => menuKeys(e, close)}
+        onClick={(e) => { const hit = (e.target as HTMLElement).closest('button'); if (!keepOpen && hit && !hit.closest('.search')) close(); }}>
         {children}
       </div>
     </>, page.body);
 }
 
-/** A button that opens a small menu. */
-export function Pop({ label, className = 'chipbtn', button, keepOpen, children }: {
-  label: string; className?: string; button: ReactNode; keepOpen?: boolean; children: ReactNode;
+/**
+ * A button that opens a small menu. It stays lit while the menu is open, and its arrow turns.
+ * `arrow={false}` for a button with only an icon.
+ */
+export function Pop({ label, className = 'chipbtn', button, keepOpen, arrow = true, children }: {
+  label: string; className?: string; button: ReactNode; keepOpen?: boolean; arrow?: boolean; children: ReactNode;
 }) {
   const [at, setAt] = useState<DOMRect | null>(null);
   // The panel around the button may be in another window. The menu has to open in the same one.
@@ -75,6 +141,7 @@ export function Pop({ label, className = 'chipbtn', button, keepOpen, children }
       <button ref={anchor} type="button" className={className} aria-label={label} title={label} aria-haspopup="menu" aria-expanded={!!at}
         onClick={(e) => setAt(e.currentTarget.getBoundingClientRect())}>
         {button}
+        {arrow && <Icon name="down" size={12} className="chev" />}
       </button>
       {at && <Menu label={label} at={at} page={anchor.current!.ownerDocument} keepOpen={keepOpen} onClose={() => setAt(null)}>{children}</Menu>}
     </>
@@ -112,14 +179,75 @@ export function Section({ title, onReset, closed, children }: { title: string; o
 
 const tidy = (v: number) => Math.round(v * 100) / 100;
 
-/** A number box that lets you type freely and corrects the value when you leave it. */
-export function NumInput({ value, min = -Infinity, max = Infinity, step = 1, label, className, onChange }: {
+/** What a drag changes: a number, its lowest and highest value and its step. */
+interface Scrubbed { value: number; min?: number; max?: number; step?: number; onChange(v: number): void; onStart?(): void }
+
+/**
+ * Drag left or right to change a number: one step for each 2 pixels, with Shift 10 times faster, with Alt 10 times finer.
+ * Gives the handlers for the thing that is grabbed: a number box, its label or its unit.
+ * A click without a move does not change anything: it puts the cursor in a number box, so it can still be typed in.
+ * A box that has the focus is being typed in, so a drag there selects text as usual.
+ */
+export function useScrub(scrubbed: Scrubbed) {
+  const latest = useRef(scrubbed);
+  latest.current = scrubbed;
+  const typing = (el: HTMLElement) => el instanceof HTMLInputElement && el === el.ownerDocument.activeElement;
+  return {
+    className: 'scrub',
+    // Else the box gets the focus at once, and the drag would select its text.
+    onMouseDown: (e: { button: number; currentTarget: HTMLElement; preventDefault(): void }) => { if (!e.button && !typing(e.currentTarget)) e.preventDefault(); },
+    onPointerDown(e: PointerEvent<HTMLElement>) {
+      const el = e.currentTarget;
+      if (e.button || typing(el)) return;
+      e.preventDefault();
+      const page = el.ownerDocument;
+      const view = page.defaultView!;
+      const { min = -Infinity, max = Infinity } = latest.current;
+      const start = e.clientX;
+      let last = start;
+      let now = latest.current.value;
+      let moved = false;
+      const move = (m: globalThis.PointerEvent) => {
+        if (m.pointerId !== e.pointerId) return;
+        if (!moved) {
+          if (Math.abs(m.clientX - start) < 3) return; // a click that shook a little
+          moved = true;
+          page.documentElement.classList.add('is-scrubbing');
+          latest.current.onStart?.();
+        }
+        const { step = 1, onChange } = latest.current;
+        const by = step * (m.shiftKey ? 10 : m.altKey ? 0.1 : 1);
+        now = Math.max(min, Math.min(max, now + ((m.clientX - last) / 2) * by));
+        last = m.clientX;
+        // To whole steps, without the tiny errors of decimal numbers.
+        const places = Math.max(0, Math.ceil(-Math.log10(by) - 1e-9));
+        onChange(Math.max(min, Math.min(max, Number((Math.round(now / by) * by).toFixed(places)))));
+      };
+      const end = (u: globalThis.PointerEvent) => {
+        if (u.pointerId !== e.pointerId) return;
+        view.removeEventListener('pointermove', move);
+        view.removeEventListener('pointerup', end);
+        view.removeEventListener('pointercancel', end);
+        page.documentElement.classList.remove('is-scrubbing');
+        if (!moved && u.type === 'pointerup' && el instanceof HTMLInputElement) { el.focus(); el.select(); }
+      };
+      view.addEventListener('pointermove', move);
+      view.addEventListener('pointerup', end);
+      view.addEventListener('pointercancel', end);
+    },
+  };
+}
+
+/** A number box that lets you type freely and corrects the value when you leave it. Dragging it left or right changes the value (see useScrub). */
+export function NumInput({ value, min = -Infinity, max = Infinity, step = 1, label, className = '', onChange }: {
   value: number; min?: number; max?: number; step?: number; label: string; className?: string; onChange(v: number): void;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
+  const scrub = useScrub({ value, min, max, step, onChange });
   return (
     <input
-      type="number" className={className} aria-label={label} step={step}
+      {...scrub} type="number" className={`${scrub.className} ${className}`} aria-label={label} step={step}
+      title="Drag left or right to change it. Shift: faster, Alt: finer"
       min={Number.isFinite(min) ? min : undefined} max={Number.isFinite(max) ? max : undefined}
       value={draft ?? tidy(value)}
       onChange={(e) => {
@@ -176,7 +304,7 @@ export function SliderRow({ label, value, min = -100, max = 100, step = 1, onCha
   return (
     <div className="srow">
       <span className="srow__label">
-        {label}
+        <ScrubText value={value} min={min} max={max} step={step} onChange={onChange}>{label}</ScrubText>
         {keyed && <KeyButton label={label} keyed={keyed} />}
       </span>
       <Range label={label} value={value} min={min} max={max} step={step} tone={tone} onChange={onChange} />
@@ -283,18 +411,70 @@ export function Segmented<T extends string>({ options, value, onChange, render, 
   );
 }
 
+type Choice = readonly [id: string, name: string];
+/** A list with more choices than this gets a search field. */
+const LONG_LIST = 9;
+
+/**
+ * A field that opens a list to choose one of many. The list looks like the menus of the app, not like the one of the computer.
+ * Arrow keys open it and move in it, a letter jumps to the next choice that starts with it, Enter picks, Esc closes.
+ * Long lists start in a search field.
+ */
 export function Select({ value, options, onChange, label, keyed }: {
-  value: string; options: readonly (readonly [string, string])[]; onChange(v: string): void; label: string; keyed?: Keyed;
+  value: string; options: readonly Choice[]; onChange(v: string): void; label: string; keyed?: Keyed;
 }) {
+  const [at, setAt] = useState<DOMRect | null>(null);
+  const field = useRef<HTMLButtonElement>(null);
+  const list = useId();
+  const open = () => setAt(field.current!.getBoundingClientRect());
   return (
     <Keyable label={label} keyed={keyed}>
-    <div className="select">
-      <select value={value} aria-label={label} onChange={(e) => onChange(e.target.value)}>
-        {options.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-      </select>
-      <Icon name="down" size={14} className="select__chev" />
-    </div>
+      <button ref={field} type="button" className="select" role="combobox" aria-label={label} aria-haspopup="listbox" aria-expanded={!!at}
+        aria-controls={at ? list : undefined} onClick={open}
+        onKeyDown={(e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); open(); } }}>
+        <span className="select__value">{options.find(([id]) => id === value)?.[1] ?? ''}</span>
+        <Icon name="down" size={14} className="chev" />
+      </button>
+      {at && (
+        <Menu label={label} at={at} page={field.current!.ownerDocument} list onClose={() => setAt(null)}>
+          <Choices id={list} label={label} value={value} options={options} onPick={onChange} />
+        </Menu>
+      )}
     </Keyable>
+  );
+}
+
+function Choices({ id, label, value, options, onPick }: { id: string; label: string; value: string; options: readonly Choice[]; onPick(v: string): void }) {
+  const [find, setFind] = useState('');
+  const words = find.trim().toLowerCase();
+  const shown = words ? options.filter(([, name]) => name.toLowerCase().includes(words)) : options;
+  return (
+    <>
+      {options.length > LONG_LIST && <Search value={find} onChange={setFind} />}
+      <div id={id} className="pop__list" role="listbox" aria-label={label}>
+        {shown.map(([v, name]) => (
+          <button key={v} type="button" role="option" aria-selected={v === value} data-value={v} className={v === value ? 'is-active' : ''} onClick={() => onPick(v)}>
+            <span>{name}</span>
+            {v === value && <Icon name="check" size={14} />}
+          </button>
+        ))}
+        {!shown.length && <p className="hint pop__none">Nothing found</p>}
+      </div>
+    </>
+  );
+}
+
+/** A label or a unit that changes its number when it is dragged left or right, like the number box itself. */
+export function ScrubText({ as: Tag = 'span', className = '', title, children, ...scrubbed }: Scrubbed & { as?: 'span' | 'em' | 'b'; className?: string; title?: string; children: ReactNode }) {
+  const scrub = useScrub(scrubbed);
+  return <Tag {...scrub} className={`${scrub.className} ${className}`} title={title}>{children}</Tag>;
+}
+
+/** The time of the playhead. Dragging it left or right moves the playhead one frame for each 2 pixels, with Shift 10 frames. */
+export function ScrubTime({ time, total, onSeek, onStart, children }: { time: number; total: number; onSeek(s: number): void; onStart(): void; children: ReactNode }) {
+  return (
+    <ScrubText as="b" value={time} min={0} max={total} step={1 / 30} onChange={onSeek} onStart={onStart}
+      title="Drag left or right to move the playhead frame by frame. Shift: faster">{children}</ScrubText>
   );
 }
 
@@ -305,10 +485,10 @@ export function NumField({ value, unit, caption, label, min, max, step, onChange
     <div className="nfield">
       <span className="nfield__box">
         <NumInput label={label} value={value} min={min} max={max} step={step} onChange={onChange} />
-        {unit && <em>{unit}</em>}
+        {unit && <ScrubText as="em" value={value} min={min} max={max} step={step} onChange={onChange}>{unit}</ScrubText>}
         {keyed && <KeyButton label={label} keyed={keyed} />}
       </span>
-      {caption && <span className="nfield__cap">{caption}</span>}
+      {caption && <ScrubText className="nfield__cap" value={value} min={min} max={max} step={step} onChange={onChange}>{caption}</ScrubText>}
     </div>
   );
 }

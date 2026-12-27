@@ -1,7 +1,8 @@
 /* All movement. Loaded last. Settings > Animations off (`.calm`) and the reduced motion setting of the computer stop it. */
-.btn, .ibtn, .link, .chipbtn, .card-btn, .ratio, .chip, .pill, .tabs__tab, .seg__opt, .topbar__btn, .pop > button, .setpage__nav button, .tpl, .prow, .switch, .winbtns button {
+.btn, .ibtn, .link, .chipbtn, .card-btn, .ratio, .chip, .pill, .tabs__tab, .seg__opt, .topbar__btn, :is(.pop, .pop__list) > button, .select, .setpage__nav button, .tpl, .prow, .newtile, .ptile, .switch, .winbtns button {
   transition: background var(--fast), color var(--fast), border-color var(--fast), scale var(--fast);
 }
+.chev { transition: rotate var(--fast) var(--ease); }
 .btn:active:not(:disabled), .card-btn:active:not(:disabled), .ibtn:active { scale: .97; }
 @keyframes beat { to { opacity: .6; } }
 @keyframes up { from { transform: translateY(40px); opacity: 0; } }
@@ -10,7 +11,7 @@
 /* ---------- Icons that move ---------- */
 .ico { flex-shrink: 0; }
 .ico * { transform-box: fill-box; transform-origin: center; }
-button:hover:not(:disabled) > .ico, .tabs__tab:hover .ico, .pop > button:hover .ico { animation: ico-pop .4s var(--ease-pop); }
+button:hover:not(:disabled) > .ico, .tabs__tab:hover .ico, :is(.pop, .pop__list) > button:hover .ico { animation: ico-pop .4s var(--ease-pop); }
 button:hover:not(:disabled) > .ico--settings { animation: ico-turn .8s ease-in-out; }
 button:hover:not(:disabled) > :is(.ico--rotate, .ico--freeze) { animation: ico-round .7s ease-in-out; }
 button:hover:not(:disabled) > :is(.ico--undo, .ico--skipBack, .ico--back, .ico--reverse) { animation: ico-left .4s ease-out; }
@@ -58,6 +59,10 @@ button > .ico { transition: scale .15s; }
 @keyframes ico-twinkle { 40% { transform: scale(.55) rotate(25deg); opacity: .5; } }
 @keyframes ico-blink { 50% { transform: scaleY(.15); } }
 @keyframes ico-open { 45% { transform: scaleX(1.28); } }
+
+/* ---------- Home page ---------- */
+.ptile__frame { transition: scale var(--normal) var(--ease); }
+.ptile__ask { animation: show var(--fast) var(--ease); }
 
 /* ---------- Off ---------- */
 .calm, .calm *, .calm *::before, .calm *::after { animation: none !important; transition: none !important; }

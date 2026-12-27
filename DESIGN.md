@@ -16,7 +16,7 @@ See everything at once: `npm run dev`, then open `http://localhost:5173/design.h
 | `src/design/base.css` | Page, headings, `.caption`, `.hint`, `.stack`, `.pad` |
 | `src/design/components.css` | Look of the shared controls |
 | `src/editor/ui.tsx` | The shared controls in React |
-| `src/styles/editor.css` | Where things are: bar, panels, timeline, library, screens, settings, phone |
+| `src/styles/editor.css` | Where things are: bar, panels, timeline, library, screens, home page, settings, phone |
 | `src/design/motion.css` | All movement |
 | `src/components/Icon.tsx` | All icons (Lucide) |
 | `src/design/gallery.tsx` | The page that shows the system. Development only |
@@ -47,7 +47,7 @@ Pick a color by its meaning, never by how it looks.
 | Switched on, saved, ready | `--ok` |
 | A notice | `--warn` |
 | Error, delete | `--bad` as text or icon, `--bad-fill` as a surface |
-| Clips and layers | `--clip-video`, `--clip-audio`, `--clip-text`, `--clip-effect`, icons `--kind-...` |
+| Clips and layers | `--clip-video`, `--clip-audio`, `--clip-text`, `--clip-effect`, `--clip-chapter` (chapter lane), icons `--kind-...` |
 | One channel: lines and values of red, green, blue | `--channel-red`, `--channel-green`, `--channel-blue` |
 | On top of a picture | `--shade`, `--shade-strong`, `--tint-1` to `--tint-3`, `--ink-light` |
 
@@ -66,9 +66,9 @@ Inter for words, JetBrains Mono for numbers that change or are compared: time, s
 | `--type-body` 12 | Labels, buttons, menus. The normal size |
 | `--type-title` 13 | Panel titles |
 | `--type-head` 16 | Dialog titles |
-| `--type-large` 20 | One short message over the whole window |
+| `--type-large` 20 | One short message over the whole window, the title of the home page |
 
-The phone layout makes the small sizes larger by itself. Weights: 400 text, 500 controls, 600 titles and the main button.
+The phone layout and the home page on a phone make the small sizes larger by themselves. Weights: 400 text, 500 controls, 600 titles and the main button.
 
 ## Space, corners, depth
 
@@ -85,16 +85,17 @@ The phone layout makes the small sizes larger by itself. Weights: 400 text, 500 
 | Button with an icon | `<IconButton icon label>`. The label is required: it is the tooltip and what a screen reader says |
 | On or off | `<Switch>`, with its label `<SwitchRow>` |
 | One of 2 to 4 | `<Segmented>` |
-| One of many | `<Select>` |
+| One of many | `<Select>`. It opens its own list, not the one of the computer: check mark on the chosen one, a search field from 10 choices |
 | An amount | `<SliderRow>` with a number box, `<Range>` alone |
 | A lowest and a highest value | `<SpanRow>` |
 | A curve with points, as for colors | `<PointCurve>` |
 | An exact number | `<NumField>` |
+| A number to drag, outside these controls | `<ScrubText>` around its label, `<ScrubTime>` for the time of the playhead, or `useScrub` for your own |
 | How a movement speeds up and slows down | `<CurveBox>` |
 | A color | `<ColorField>` |
 | Keyframes for a value of a clip | `keyed={keyedOf(ed, item, 'path')}` on the control. For anything without this option: `<Keyable>` around it, or `<KeyButton>` |
 | Finding | `<Search>` |
-| A menu | `<Pop>` with `<MenuItem>`, `<hr />` between groups, `pop__title` above a group |
+| A menu | `<Pop>` with `<MenuItem>`, `<hr />` between groups, `pop__title` above a group. `<Pop>` draws the arrow itself: `arrow={false}` for a button with only an icon. Never add a second arrow by hand |
 | Pages in a panel | `<Tabs>` |
 | A group in a panel | `<Section title onReset>`, with `closed` for things that are not needed often; label and control: `<Row>` |
 | A choice with the button that uses it | `<PickRow>` with a `<Select>` or `<NumField>` and a `<Button>` |
@@ -107,6 +108,8 @@ Every panel has the same build: a head strip (`panel-head`, `screen__head` or ta
 Every control that changes what is seen or heard of one clip has the diamond for keyframes. It is quiet without keyframes, gold with some, and filled when one is at the playhead. Not for lengths, tools, lists of looks and settings.
 
 States that every control needs: normal, hover, keyboard focus (gold ring, already there), chosen, disabled.
+Every number can be dragged: the box of `<NumInput>`, `<SliderRow>` and `<NumField>`, their labels and units, and the time of the playhead. Left or right, one step for each 2 pixels, Shift 10 times faster, Alt 10 times finer. A click without a move still types. Never make a number box that cannot be dragged.
+A button that opens a menu or a list also has an open state: it stays lit and its arrow turns. In every menu and list the arrow keys move, Home and End jump, a letter goes to the next entry that starts with it, Enter picks and Esc closes and gives the focus back.
 Chosen is never shown by color alone: the surface changes too.
 
 ## Movement

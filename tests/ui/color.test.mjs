@@ -240,6 +240,7 @@ describe('color', { concurrency: 2 }, () => {
     await app.page.waitForTimeout(1500); // the project is saved a moment after the last change
     await app.page.reload();
     await app.page.waitForFunction(() => window.editor?.loaded);
+    await app.continue();
     await app.page.waitForFunction(() => window.editor.project.items[0]?.grade?.lut && window.editor.engine.colorAt(0.99, 0.02)?.[0] > 200);
     await app.page.waitForTimeout(500);
     near(await app.color(...patch('skin')), want, 1, 'after the restart');

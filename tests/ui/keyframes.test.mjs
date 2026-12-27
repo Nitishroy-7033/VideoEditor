@@ -16,6 +16,8 @@ async function put(app, label, value) {
   await box.fill(String(value));
   await box.press('Enter');
 }
+/** The chosen name in a <Select>. */
+const chosen = (app, label) => app.page.getByRole('combobox', { name: label, exact: true }).locator('.select__value').textContent();
 const number = async (app, label) => Number(await app.page.getByLabel(label, { exact: true }).inputValue());
 const stops = (app, path) => app.ed((e, p) => (e.item.auto?.[p] ?? []).map((s) => s.value), path);
 const tab = (app, name) => app.page.getByRole('tab', { name, exact: true }).click();
@@ -93,7 +95,7 @@ describe('keyframes in the panels', { concurrency: 2 }, () => {
     await diamond(app, 'Speed ×').click();
     await app.seek(3);
     await diamond(app, 'Speed ×').click();
-    assert.equal(await app.page.getByLabel('Speed curve', { exact: true }).evaluate((s) => s.selectedOptions[0].textContent), 'Own points');
+    assert.equal(await chosen(app, 'Speed curve'), 'Own points');
     await put(app, 'At 50% × value', 4);
     // Evenly from 1 at 1.5 s to 4 at 3 s of the file: ln(4) / 3 * 1.5 s. Then 3 s of the file at 4 times the speed.
     const ramp = Math.log(4) / 2;
@@ -108,8 +110,8 @@ describe('keyframes in the panels', { concurrency: 2 }, () => {
     assert.equal(await app.ed((e) => e.item.ramp.length), 1);
     await app.ed((e) => e.undo());
     assert.equal(await app.ed((e) => e.item.ramp.length), 2);
-    await app.page.getByLabel('Speed curve', { exact: true }).selectOption('down');
-    assert.equal(await app.page.getByLabel('Speed curve', { exact: true }).inputValue(), 'down');
+    await app.pick('Speed curve', 'down');
+    assert.equal(await chosen(app, 'Speed curve'), 'Slower and slower');
     await app.healthy();
   });
 
@@ -165,7 +167,7 @@ describe('keyframes in the panels', { concurrency: 2 }, () => {
     for (const name of ['Text color', 'Weight']) await diamond(app, name).click();
     await app.seek(3.9);
     await app.page.getByLabel('Text color hex').fill('#0000FF');
-    await app.page.getByLabel('Weight', { exact: true }).selectOption('300');
+    await app.pick('Weight', '300');
     await app.seek(0);
     // What is on the canvas and which time that is, several times while it plays.
     const seen = await app.ed(async (e) => {
@@ -193,6 +195,7 @@ describe('keyframes in the panels', { concurrency: 2 }, () => {
     await app.ed((e) => e.save());
     await app.page.reload();
     await app.page.waitForFunction(() => window.editor?.loaded && window.editor.project.items.length);
+    await app.continue();
     assert.deepEqual(await app.ed((e) => e.project.items[0].auto), auto);
     await app.healthy();
   });
@@ -210,12 +213,12 @@ describe('keyframes in the panels', { concurrency: 2 }, () => {
     await app.page.getByRole('radio', { name: 'Align: right' }).click();
     await app.page.getByRole('button', { name: 'Add box color' }).click();
     await put(app, 'Size', 200);
-    await app.page.getByLabel('Font', { exact: true }).selectOption('Georgia');
+    await app.pick('Font', 'Georgia');
     assert.deepEqual([await stops(app, 'text.color'), await stops(app, 'text.align'), await stops(app, 'text.back'), await stops(app, 'text.colorAlpha')], [['#FF0000', '#0000FF'], ['center', 'right'], [null, '#000000'], [100]]);
     await app.seek(0.95);
     assert.equal(await app.page.getByLabel('Text color hex').inputValue(), '#800080');
     assert.equal(await app.page.getByRole('radio', { name: 'Align: center' }).getAttribute('aria-checked'), 'true');
-    assert.deepEqual([await number(app, 'Size'), await app.page.getByLabel('Font', { exact: true }).inputValue()], [250, 'Segoe UI']);
+    assert.deepEqual([await number(app, 'Size'), await chosen(app, 'Font')], [250, 'Segoe UI']);
     alike(await app.color(0.5, 0.5), [128, 0, 128], 6, 'half red, half blue');
     // The number is short in between, and the stored one is not touched by looking at it.
     await app.seek(0.4);
@@ -255,7 +258,7 @@ describe('keyframes in the panels', { concurrency: 2 }, () => {
     await app.seek(0.5);
     await diamond(app, 'Blend').click();
     await app.seek(2);
-    await app.page.getByLabel('Blend', { exact: true }).selectOption('screen');
+    await app.pick('Blend', 'screen');
     alike(await app.color(0.5, 0.5), [255, 255, 0], 4, 'screen');
     await app.seek(1.9);
     alike(await app.color(0.5, 0.5), [255, 0, 0], 4, 'still normal');
@@ -281,7 +284,7 @@ describe('keyframes in the panels', { concurrency: 2 }, () => {
     const middle = await app.ed((e) => 0.2 + (0.6 * e.engine.time) / 4);
     alike(await app.color(middle, 0.5), [255, 255, 0], 10, 'smeared and still on "screen"');
     // A round gets slower. The movement goes on where it is, it does not jump.
-    await app.page.getByLabel('Repeating movement').selectOption('spin');
+    await app.pick('Repeating movement', 'spin');
     await app.seek(0);
     await put(app, 'Round s value', 1);
     await diamond(app, 'Round s').click();
@@ -291,7 +294,7 @@ describe('keyframes in the panels', { concurrency: 2 }, () => {
     await app.seek(2);
     near(await number(app, 'Round s value'), 5.5, 0.11);
     await app.shot('keys-animate');
-    await app.page.getByLabel('Repeating movement').selectOption('sway');
+    await app.pick('Repeating movement', 'sway');
     assert.deepEqual(await app.ed((e) => [e.item.auto['loop.seconds'] ?? null, Object.keys(e.item.auto).sort()]), [null, ['blend', 'smear', 'x']]);
     await app.healthy();
   });

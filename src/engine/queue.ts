@@ -19,6 +19,8 @@ export interface Job {
   readonly output: Output;
   media: Media[];
   file: SaveFile | null;
+  /** The chapters for YouTube, written next to the video when it is ready. */
+  readonly chapters?: string;
 }
 /** A finished export. It stays in the list when the app is closed. */
 export interface Finished { id: string; name: string; place: string; size: number; seconds: number; took: number; at: number; warnings: number; log: string }
@@ -62,13 +64,13 @@ class ExportQueue {
    * Asks where to save and adds the jobs. Asking later would interrupt the work.
    * `now` puts them before the others and starts. Gives their ids, none when nothing was chosen.
    */
-  async add(parts: Part[], media: Media[], wish: Output, now: boolean, ending = ''): Promise<string[]> {
+  async add(parts: Part[], media: Media[], wish: Output, now: boolean, ending = '', chapters?: (part: Part) => string): Promise<string[]> {
     const output = fitted(wish);
     const names = parts.map((p) => `${p.name}${ending}.${output.kind}`);
     const files = await askFor(names, KINDS[output.kind].type);
     if (!files) return [];
     const jobs = await Promise.all(parts.map(async (part, i): Promise<Job> => ({
-      id: newId(), name: names[i], state: 'waiting', done: 0, left: null, speed: 0, log: [], part, output, media: await ownFiles(part, media), file: files[i],
+      id: newId(), name: names[i], state: 'waiting', done: 0, left: null, speed: 0, log: [], part, output, media: await ownFiles(part, media), file: files[i], chapters: chapters?.(part) || undefined,
     })));
     const first = now ? this.jobs.findIndex((j) => j.state === 'waiting') : -1;
     this.jobs.splice(first < 0 ? this.jobs.length : first, 0, ...jobs);
@@ -188,6 +190,9 @@ class ExportQueue {
         },
       });
       const place = await file.done();
+      if (job.chapters && file.beside) {
+        try { job.log.push(`Chapters: ${await file.beside(job.chapters)}`); } catch (e) { warnings++; job.log.push(`Warning: the chapters were not saved: ${textOf(e)}`); }
+      }
       const took = (performance.now() - began - rested) / 1000;
       const seconds = job.part.to - job.part.from;
       job.log.push(`Ready: ${sizeText(size)} in ${spanText(took)}, ${job.speed.toFixed(0)} frames a second`, `Saved: ${place}`);

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from './components/Icon';
 import { DesktopEditor } from './editor/DesktopEditor';
 import { ExportDialog } from './editor/ExportDialog';
+import { HomePage } from './editor/HomePage';
 import { MobileEditor } from './editor/MobileEditor';
 import { MAX_ZOOM, MIN_ZOOM } from './editor/Timeline';
 import { useExportNotes } from './editor/exports';
@@ -52,7 +53,7 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e.target)) return;
       const now = latest.current;
-      if (now.exporting || now.adjusting) return;
+      if (now.exporting || now.adjusting || now.home) return;
       const { engine, settings } = now;
       const combo = comboOf(e);
       if (!combo) return;
@@ -68,7 +69,7 @@ export default function App() {
         split: now.split, delete: () => now.remove(), deleteGap: () => now.remove(true),
         copyGrade: now.color.copyGrade, pasteGrade: now.color.pasteGrade,
         copy: now.copy, paste: now.paste, duplicate: now.duplicate, undo: now.undo, redo: now.redo,
-        all: () => now.select(now.project.items.map((i) => i.id)), link: now.link, marker: now.marker, rangeIn: () => now.markRange('from'), rangeOut: () => now.markRange('to'), keyframe: now.toggleKey,
+        all: () => now.select(now.project.items.map((i) => i.id)), link: now.link, marker: now.marker, chapter: now.chapter, rangeIn: () => now.markRange('from'), rangeOut: () => now.markRange('to'), keyframe: now.toggleKey,
         freeze: () => void now.freeze(), select: () => now.setTool('select'), cut: () => now.setTool('cut'),
         viewEdit: () => now.setView('edit'), viewAudio: () => now.setView('audio'), viewColor: () => now.setView('color'), viewEffects: () => now.setView('effects'), viewExport: () => now.setView('export'),
         snap: () => now.setSettings({ snap: !settings.snap }),
@@ -99,15 +100,15 @@ export default function App() {
 
   return (
     <div className="app"
-      onDragOver={(e) => { if (isFiles(e)) { e.preventDefault(); setDropping(true); } }}
+      onDragOver={(e) => { if (isFiles(e) && !ed.home) { e.preventDefault(); setDropping(true); } }}
       onDragLeave={(e) => { if (!e.relatedTarget) setDropping(false); }}
       onDropCapture={() => setDropping(false)}
-      onDrop={(e) => { if (isFiles(e)) { e.preventDefault(); void ed.importFiles([...e.dataTransfer.files]); } }}
+      onDrop={(e) => { if (isFiles(e) && !ed.home) { e.preventDefault(); void ed.importFiles([...e.dataTransfer.files]); } }}
     >
       <SharpFilters />
       <input ref={picker} type="file" accept="video/*,image/*,audio/*,.mkv,.srt,.vtt,.cube" multiple hidden
         onChange={(e) => { void ed.importFiles([...(e.target.files ?? [])]); e.target.value = ''; }} />
-      {ed.loaded && (isDesktop ? <DesktopEditor ed={ed} onOpen={open} /> : <MobileEditor ed={ed} onOpen={open} />)}
+      {ed.loaded && (ed.home ? <HomePage ed={ed} phone={!isDesktop} /> : isDesktop ? <DesktopEditor ed={ed} onOpen={open} /> : <MobileEditor ed={ed} onOpen={open} />)}
       {dropping && <div className="dropnote">Drop to import</div>}
       {ed.exporting && <ExportDialog ed={ed} />}
       {ed.working && <div className="worknote" role="status"><span>{ed.working.text}</span><progress value={ed.working.done} max={1} />{ed.working.stop && <button type="button" className="link" onClick={ed.working.stop}>Stop</button>}</div>}

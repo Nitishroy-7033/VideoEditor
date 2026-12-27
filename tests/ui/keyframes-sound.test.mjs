@@ -205,7 +205,7 @@ test('a whole project, the loudness and one clip of two follow the keyframes', a
   near(db(part(data, RATE, 1, 3)), db(0.25 / Math.SQRT2), 0.1, 'and not before its keyframe');
   // The loudness is measured with the keyframes in it.
   await app.ed((e) => { e.change((p) => ({ ...p, items: p.items.map((i) => ({ ...i, fx: undefined, auto: { 'eq.mid': [{ at: 0, value: -12, ease: 'linear' }, { at: 6, value: 12, ease: 'linear' }] } })) })); });
-  await app.page.getByRole('combobox', { name: 'Loudness in LUFS' }).selectOption('-23');
+  await app.pick('Loudness in LUFS', '-23');
   await app.page.getByRole('button', { name: 'Set', exact: true }).click();
   await app.page.waitForFunction(() => !window.editor.working && window.editor.item.volume !== 1, null, { timeout: 60000 });
   assert.deepEqual(await stops(app, 'eq.mid'), [[0, -12], [6, 12]]);
@@ -213,7 +213,7 @@ test('a whole project, the loudness and one clip of two follow the keyframes', a
   await app.ed((e) => { const [i] = e.project.items; e.change((p) => ({ ...p, items: [{ ...i, volume: 1, auto: { pitch: [{ at: 0, value: 0, ease: 'hold' }, { at: 3, value: 12, ease: 'hold' }] } }, { ...i, id: 'more', at: 6, end: 2, volume: 1, auto: undefined }] })); });
   await app.page.waitForFunction(() => window.editor.project.items.length === 2);
   await app.ed((e) => e.select(e.project.items.map((i) => i.id)));
-  await app.page.getByText('Two sounds').waitFor();
+  await app.page.getByText('Sync clips').first().waitFor();
   await app.ed((e) => e.merge());
   await app.page.waitForFunction(() => window.editor.project.items.length === 1, null, { timeout: 90000 });
   assert.equal(await app.ed((e) => e.project.items[0].auto), undefined);

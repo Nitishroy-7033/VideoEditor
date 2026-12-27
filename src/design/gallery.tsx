@@ -2,7 +2,7 @@
 import { StrictMode, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Icon } from '../components/Icon';
-import { ACCENTS } from '../data/catalog';
+import { ACCENTS, FONTS } from '../data/catalog';
 import { applyLook } from '../editor/look';
 import {
   Button, ColorField, CurveBox, IconButton, MenuItem, NumField, PickRow, PointCurve, Pop, Range, Row, Search, Section, Segmented, Select, SliderRow, SpanRow, SwitchRow, Tabs,
@@ -33,6 +33,7 @@ function Gallery() {
   const [seg, setSeg] = useState<'Fit' | 'Fill'>('Fit');
   const [tab, setTab] = useState('clip');
   const [find, setFind] = useState('');
+  const [font, setFont] = useState(FONTS[0]);
   const [curve, setCurve] = useState(CURVE);
   const [span, setSpan] = useState<[number, number]>([20, 80]);
   const [points, setPoints] = useState<Point[]>([[0, 0], [0.3, 0.2], [0.7, 0.8], [1, 1]]);
@@ -59,13 +60,15 @@ function Gallery() {
         <div className="grid2"><Button icon="plus">Soft</Button><Button className="is-on">Chosen</Button><Button variant="danger" icon="trash">Delete</Button><Button disabled>Disabled</Button></div>
         <div className="keybar">
           <IconButton icon="undo" label="Undo" /><IconButton icon="split" label="Split" variant="soft" /><IconButton icon="magnet" label="Snapping" active /><IconButton icon="trash" label="Delete" disabled /><IconButton icon="play" label="Play" variant="round" />
-          <Pop label="Menu" button={<>Menu <Icon name="down" size={12} /></>}><MenuItem icon="copy" onClick={() => {}}>Duplicate</MenuItem><MenuItem icon="eye" active onClick={() => {}}>Chosen</MenuItem><hr /><MenuItem icon="trash" onClick={() => {}}>Delete</MenuItem></Pop>
+          <Pop label="Menu" button="Menu"><MenuItem icon="copy" onClick={() => {}}>Duplicate</MenuItem><MenuItem icon="eye" active onClick={() => {}}>Chosen</MenuItem><hr /><MenuItem icon="trash" onClick={() => {}}>Delete</MenuItem></Pop>
+          <Pop label="More" className="ibtn" arrow={false} button={<Icon name="more" size={15} />}><MenuItem icon="copy" onClick={() => {}}>Duplicate</MenuItem></Pop>
         </div>
       </Card>
       <Card title="Curve of a movement"><CurveBox label="Speed" value={curve} onChange={setCurve} /></Card>
       <Card title="Fields">
         <Search value={find} onChange={setFind} />
         <Select label="Kind" value="a" options={[['a', 'Fade'], ['b', 'Slide']]} onChange={() => {}} />
+        <Select label="Long list" value={font} options={FONTS.map((f) => [f, f] as const)} onChange={setFont} />
         <div className="grid3"><NumField label="Size" caption="Size" unit="px" value={48} onChange={() => {}} /><NumField label="Turn" caption="Turn" unit="°" value={0} onChange={() => {}} /><NumField label="Speed" caption="Speed" unit="×" value={1} onChange={() => {}} /></div>
         <ColorField label="Color" value={accent.toUpperCase()} onChange={setAccent} />
         <Row label="Row"><Segmented label="Fit" options={['Fit', 'Fill'] as const} value={seg} onChange={setSeg} /></Row>
@@ -73,6 +76,7 @@ function Gallery() {
         <textarea className="textarea" rows={2} aria-label="Text" placeholder="Longer text" />
       </Card>
       <Card title="Sliders and switches">
+        <p className="hint">Drag a number box, its label or its unit left or right. Shift: faster, Alt: finer.</p>
         <SliderRow label="From zero" min={0} value={value} onChange={setValue} />
         <SliderRow label="Keyframes" min={0} value={value} onChange={setValue} keyed={{ state: value > 50 ? 'here' : 'other', toggle: () => setValue(value > 50 ? 20 : 80) }} />
         <SliderRow label="Both sides" value={value - 70} onChange={(v) => setValue(Math.max(0, v + 70))} />

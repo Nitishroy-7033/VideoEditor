@@ -6,6 +6,8 @@ export interface SaveFile {
   cancel(): Promise<void>;
   /** Opens the folder with the file, where the system can do that. */
   reveal?(): void;
+  /** Writes a text file next to the finished file, like the chapters. Gives its place. */
+  beside?(text: string): Promise<string>;
 }
 
 /** The one contract every platform implements. UI code only talks to this. */

@@ -130,6 +130,16 @@ async function endSave(id, keep) {
   return save.path;
 }
 
+// The chapters as a text file next to a finished video. The place comes from the video the user chose, never from the page.
+ipcMain.handle('save-beside', async (_e, id, text) => {
+  const save = saves.get(id);
+  if (!save?.ready || typeof text !== 'string' || text.length > 100000) return '';
+  const { dir, name } = path.parse(save.path);
+  const file = freePath(path.join(dir, `${name} chapters.txt`), () => false);
+  await fs.promises.writeFile(file, text.replace(/\r?\n/g, '\r\n'), 'utf8');
+  return file;
+});
+
 ipcMain.on('save-reveal', (_e, id) => { if (saves.has(id)) shell.showItemInFolder(saves.get(id).path); });
 
 // An export that is cut off by closing the app leaves no half file behind.
