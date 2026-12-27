@@ -458,13 +458,13 @@ export function useEditor() {
   }, [change, lockedNote, say, selected]);
 
   /** Linked sound keeps running with its video, as long as both have the same speed. */
-  const retime = useCallback((run: (p: P.Project, id: string) => P.Project, group: string) => {
+  const retime = useCallback((run: (p: P.Project, id: string) => P.Project, group?: string) => {
     if (!selected) return;
     change((p) => {
       const own = P.itemById(p, selected);
       const pace = (i?: P.Item) => JSON.stringify([i?.speed, i?.ramp]);
       return P.withLinks(p, [selected]).filter((id) => { const i = P.itemById(p, id)!; return id === selected || (pace(i) === pace(own) && !!i.media && i.type !== 'image'); }).reduce(run, p);
-    }, `${selected}:${group}`);
+    }, group ? `${selected}:${group}` : null);
   }, [change, selected]);
   const setSpeed = useCallback((speed: number) => retime((p, id) => P.setSpeed(p, id, speed), 'speed'), [retime]);
   const setRamp = useCallback((points: P.RampPoint[] | null) => retime((p, id) => P.setRamp(p, id, points), 'ramp'), [retime]);
@@ -612,8 +612,8 @@ export function useEditor() {
     const { time } = engine;
     if (!own || lockedNote(own.id)) return;
     if (time < own.at - 1e-3 || time > P.endOf(own) + 1e-3) return say('Put the playhead on the clip first');
-    change((p) => P.toggleRampPoint(p, own.id, time));
-  }, [change, engine, lockedNote, say, selected]);
+    retime((p, id) => P.toggleRampPoint(p, id, time));
+  }, [engine, lockedNote, retime, say, selected]);
 
   const marker = useCallback(() => change((p) => P.toggleMarker(p, engine.time)), [change, engine]);
 

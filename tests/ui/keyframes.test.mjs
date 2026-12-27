@@ -113,6 +113,64 @@ describe('keyframes in the panels', { concurrency: 2 }, () => {
     await app.healthy();
   });
 
+  test('the sound of a video that lies on its own layer gets the same speed points', async () => {
+    const app = await openApp(browser, { files: ['scenes.mp4'] });
+    await app.ed((e) => e.setSelected(e.project.items[0].id));
+    await app.ed((e) => e.detach());
+    await app.ed((e) => e.setSelected(e.project.items.find((i) => i.type === 'video').id));
+    await tab(app, 'Clip');
+    await app.seek(1);
+    await diamond(app, 'Speed ×').click();
+    await app.seek(2);
+    await diamond(app, 'Speed ×').click();
+    await app.ed((e) => e.setRamp(e.item.ramp.map((r, n) => ({ at: r.at / e.item.end, speed: n ? 3 : 1 }))));
+    const [one, two] = await app.ed((e) => e.project.items.map((i) => JSON.stringify([i.at, i.speed, i.ramp])));
+    assert.ok(JSON.parse(one)[2].length === 2 && one === two, `${one} and ${two}`);
+    await app.ed((e) => { e.undo(); e.undo(); });
+    await app.page.waitForFunction(() => window.editor.project.items.every((i) => i.ramp.length === 1), null, { timeout: 5000 });
+    await app.healthy();
+  });
+
+  test('keyframes work while it plays, with an own curve that goes too far, and after the project was closed and opened again', async () => {
+    const app = await openApp(browser);
+    await block(app);
+    await app.seek(0);
+    await tab(app, 'Typography');
+    for (const name of ['Text color', 'Weight']) await diamond(app, name).click();
+    await app.seek(3.9);
+    await app.page.getByLabel('Text color hex').fill('#0000FF');
+    await app.page.getByLabel('Weight', { exact: true }).selectOption('300');
+    await app.seek(0);
+    // What is on the canvas and which time that is, several times while it plays.
+    const seen = await app.ed(async (e) => {
+      const canvas = document.querySelector('.scene canvas');
+      const out = [];
+      e.engine.play();
+      while (out.length < 200 && e.engine.time < 3) {
+        await new Promise((done) => requestAnimationFrame(done));
+        out.push([e.engine.time, ...canvas.getContext('2d').getImageData(canvas.width >> 1, canvas.height >> 1, 1, 1).data]);
+      }
+      e.engine.pause();
+      return out;
+    });
+    const last = seen.at(-1);
+    const k = last[0] / 3.9;
+    near(last[1], 255 * (1 - k * k * (3 - 2 * k)), 30, `red after ${last[0]} s of playing`);
+    assert.ok(new Set(seen.map((s) => s[1])).size > 5, 'it changes little by little');
+    // Below no opacity there is nothing, not a full picture.
+    await app.ed((e) => e.edit({ auto: { ...e.item.auto, opacity: [{ at: 0, value: 0, ease: 'curve', curve: [0.3, -0.3, 0.7, 1.3] }, { at: 4, value: 1, ease: 'linear' }] } }));
+    await app.seek(0.4);
+    alike(await app.color(0.5, 0.5), [0, 0, 0], 3, 'not there yet');
+    await tab(app, 'Clip');
+    assert.equal(await number(app, 'Opacity value'), 0);
+    const auto = await app.ed((e) => e.item.auto);
+    await app.ed((e) => e.save());
+    await app.page.reload();
+    await app.page.waitForFunction(() => window.editor?.loaded && window.editor.project.items.length);
+    assert.deepEqual(await app.ed((e) => e.project.items[0].auto), auto);
+    await app.healthy();
+  });
+
   test('text color, align and a box change while the text plays, also in the exported file', async () => {
     const app = await openApp(browser, { files: ['scenes.mp4'] });
     await app.ed((e) => { e.setSettings({ exportShort: 360, exportFps: 30 }); e.change((p) => ({ ...p, items: p.items.map((i) => ({ ...i, end: 2 })) })); });

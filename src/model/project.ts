@@ -408,7 +408,9 @@ function mixAt(path: string, a: unknown, b: unknown, k: number): unknown {
   if (path.startsWith(CURVES)) return mixCurves(a as Point[], b as Point[], k);
   // The colors are a circle, so the short way from red to pink does not go through green.
   if (path === 'grade.only.hue') return ((a as number) + ((((b as number) - (a as number) + 540) % 360) - 180) * k + 360) % 360;
-  return mix(a, b, k);
+  const value = mix(a, b, k);
+  // An own curve can go past its keyframes. Below zero there is no size and no opacity, only a place or a turn.
+  return typeof value === 'number' && value < 0 && (a as number) >= 0 && (b as number) >= 0 && !/(^|\.)([xy]|turn)$/.test(path) ? 0 : value;
 }
 
 /** One of these values at this time. Without keyframes: what the clip has. */
