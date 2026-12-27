@@ -86,12 +86,13 @@ The phone layout makes the small sizes larger by itself. Weights: 400 text, 500 
 | On or off | `<Switch>`, with its label `<SwitchRow>` |
 | One of 2 to 4 | `<Segmented>` |
 | One of many | `<Select>` |
-| An amount | `<SliderRow>` with a number box, `<Range>` alone. With `keyed={keyedOf(ed, item, 'path')}` it can have keyframes |
+| An amount | `<SliderRow>` with a number box, `<Range>` alone |
 | A lowest and a highest value | `<SpanRow>` |
 | A curve with points, as for colors | `<PointCurve>` |
 | An exact number | `<NumField>` |
 | How a movement speeds up and slows down | `<CurveBox>` |
 | A color | `<ColorField>` |
+| Keyframes for a value of a clip | `keyed={keyedOf(ed, item, 'path')}` on the control. For anything without this option: `<Keyable>` around it, or `<KeyButton>` |
 | Finding | `<Search>` |
 | A menu | `<Pop>` with `<MenuItem>`, `<hr />` between groups, `pop__title` above a group |
 | Pages in a panel | `<Tabs>` |
@@ -102,6 +103,8 @@ The phone layout makes the small sizes larger by itself. Weights: 400 text, 500 
 | A message inside a panel | `note`, `note note--bad` |
 
 Every panel has the same build: a head strip (`panel-head`, `screen__head` or tabs), then the content with 12 around it.
+
+Every control that changes what is seen or heard of one clip has the diamond for keyframes. It is quiet without keyframes, gold with some, and filled when one is at the playhead. Not for lengths, tools, lists of looks and settings.
 
 States that every control needs: normal, hover, keyboard focus (gold ring, already there), chosen, disabled.
 Chosen is never shown by color alone: the surface changes too.

@@ -17,7 +17,7 @@ Date: 2026-12-27. Goal: every control in the editor does real work on this compu
 | Sound | Volume up to 200%, fades, speed, sound taken out of a video, voice recording |
 | Projects | Saved automatically on this device. New, open, rename, duplicate, delete |
 | Export | MP4, MOV, MKV and WebM with H.264, H.265, VP9 or AV1, as far as the device can write them. Ready-made choices, own size, frames and bits, a range or single clips, a queue in the background, loudness goal, WebM without a background |
-| Animate | Keyframes for place, size, turn and opacity with an own speed curve, a way drawn in the picture, motion blur, slow moves, repeating moves, text letter by letter |
+| Animate | Keyframes for almost every value of a clip, with an own speed curve, a way drawn in the picture, motion blur, slow moves, repeating moves, text letter by letter |
 | Cutout | People without a green screen (MediaPipe on this device, `src/engine/vision.ts`), one color removed with its edge cut and shadows kept, masks as a ready or drawn shape |
 | Follow | A clip or a mask moves with a thing or a face (`src/engine/track.ts`). The result are normal keyframes (`src/model/follow.ts`) |
 | Color | Wheels, curves, one color only, LUTs (`.cube` or ready-made), presets, automatic color, match to another picture |
@@ -85,7 +85,10 @@ Different: the camera studio joins its main clips without gaps. Here all layers 
 
 ## Rules for the newer tools
 
-- **Keyframes** hold the whole pose of a clip. Their time counts from the start of the clip. Split, trim and speed move them along.
+- **Keyframes** are in `auto` of a clip: one list for each value, named by its path, like `x`, `text.color` or `fx.hum`. Their time counts from the start of the clip. Split, trim and speed move them along. Numbers, colors, points and lists change little by little, choices and switches jump at the next keyframe.
+- `posed(item, time)` gives the clip as it is at a moment. Everything that draws, plays or shows a clip has to use it. `editItem` turns a change of a value with keyframes into a keyframe at the playhead, so a panel makes its changes from the clip as shown. A reset has to add `noAuto(item, ...)`.
+- The button "Keyframe" (K) sets place, size, turn and opacity together. The speed has no list in `auto`: its keyframes are the points of the speed curve (`ramp`).
+- Projects from before had the pose in `keys`. `upgrade` converts them when they are opened.
 - **Reverse** writes a new file and keeps the first one in `forward`, so it can be undone at any time. See-through parts stay see-through.
 - **Noise reduction** learns the noise in the quietest moment of the last two to four seconds, so the first seconds are cleaned less.
 - **Merge** draws the chosen clips into a new file (VP9 with see-through parts, else MP4) and keeps them in `merged`, so "Take apart" brings them back. Effects and blend modes need the scene behind them: it is kept in the file when nothing lies below, else they only change the merged clips. `filesOf` names every file a project needs, also those inside merged clips. Changes made to the merged clip itself are gone after taking it apart.
