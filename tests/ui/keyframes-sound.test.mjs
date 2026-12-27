@@ -179,6 +179,19 @@ test('every effect: 0 is like no effect, no clicks, and all resets take the keyf
   await app.healthy();
 });
 
+test('a value that jumps at a keyframe makes no click', async () => {
+  const app = await openApp(browser, { files: ['keys-tone.wav'] });
+  await app.view('Audio');
+  await choose(app);
+  // The most a break may be, next to 0.0009 of the tone itself. The compressor of the browser changes its volume in small steps, and an echo that comes nearer has another pitch.
+  for (const [path, from, to, most, more = {}] of [['pitch', 0, 12, 0.0036], ['pitch', 7, -7, 0.0036], ['fx.limit', 0, 100, 0.01], ['fx.press', 0, 100, 0.03], ['fx.gap', 0.2, 0.8, 0.02, { echo: 80 }], ['fx.gap', 0.8, 0.2, 0.02, { echo: 80 }]]) {
+    await app.ed((e, [p, a, b, fx]) => e.change((q) => ({ ...q, items: q.items.map((i) => ({ ...i, fx, auto: { [p]: [{ at: 0, value: a, ease: 'hold' }, { at: 5, value: b, ease: 'hold' }] } })) })), [path, from, to, more]);
+    const data = samples(await save(app), RATE);
+    assert.ok(bend(data, 3, 8) < most, `${path} from ${from} to ${to}: ${bend(data, 3, 8)}`);
+  }
+  await app.healthy();
+});
+
 test('a whole project, the loudness and one clip of two follow the keyframes', async () => {
   const app = await openApp(browser, { files: ['keys-tone.wav'] });
   await app.view('Audio');

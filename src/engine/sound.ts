@@ -1,7 +1,7 @@
 // How a clip sounds. Playback and export both use this, so they sound the same.
 import { PEAKS_PER_SECOND, type MediaMeta } from '../model/media.ts';
 import { effectKeys, fadeShape, isUsed } from '../model/audio.ts';
-import { clamp, endOf, intoAt, lengthOf, posed, sourceAt, trackLevel, valueAt, type Item, type Project } from '../model/project.ts';
+import { clamp, endOf, intoAt, lengthOf, posed, sourceAt, trackLevel, valueAt, valuesOf, type Item, type Project } from '../model/project.ts';
 import { glide, isLoaded, isReady, line, loadEffects, put, STAGES, type Put, type Stage, type StageKind } from './effects.ts';
 
 type MediaOf = (id?: string) => MediaMeta | undefined;
@@ -51,6 +51,25 @@ export function panner(ctx: BaseAudioContext, pan = 0): StereoPannerNode {
 /** So often the values of a clip with keyframes are set in an export. In between they go in a straight line. */
 const STEPS = 50; // for each second
 
+/**
+ * The clip as it sounds at this time. Two values never jump, also not at a keyframe that holds: they are the middle of the time around.
+ * An echo that comes nearer at once would whistle, and the compressor changes its volume in steps that are heard.
+ */
+export function soundAt(item: Item, time: number): Item {
+  const now = posed(item, time);
+  for (const key of ['gap', 'press'] as const) {
+    if (!now.fx || !item.auto?.[`fx.${key}`]) continue;
+    const all = valuesOf(item, `fx.${key}`);
+    const around = key === 'press' ? 0.1 : 2 * (Math.max(...all) - Math.min(...all)); // seconds. So an echo changes its pitch by half at most
+    const steps = Math.round(around * STEPS * 2);
+    if (!steps) continue;
+    let sum = 0;
+    for (let i = 0; i < steps; i++) sum += valueAt(item, `fx.${key}`, time + ((i + 0.5) / steps - 0.5) * around);
+    now.fx = { ...now.fx, [key]: sum / steps };
+  }
+  return now;
+}
+
 /** Everything that changes the sound of one clip, one behind the other. Only what is switched on is there, or will be by a keyframe. */
 export class Chain {
   readonly input: GainNode;
@@ -82,7 +101,7 @@ export class Chain {
   set(item: Item, time: number) {
     const fresh = this.build(item);
     const keys = effectKeys(item);
-    const now = keys ? posed({ ...item, auto: keys }, time) : item;
+    const now = keys ? soundAt({ ...item, auto: keys }, time) : item;
     for (const stage of this.stages.values()) stage.set(now, keys && !fresh.includes(stage) ? glide(this.ctx) : put);
   }
 
@@ -100,7 +119,7 @@ export class Chain {
     const own = { ...item, auto: keys };
     const draw = line();
     const step = (time: number) => {
-      const now = posed(own, time);
+      const now = soundAt(own, time);
       const go: Put = (param, value) => draw(param, value, time - this.since);
       for (const stage of this.stages.values()) stage.set(now, go);
     };

@@ -42,7 +42,7 @@ export const loadEffects = async (ctx: BaseAudioContext, items: Item[]) => { awa
 /* ---------- Building blocks ---------- */
 
 const goals = new WeakMap<AudioParam, number>(); // where a value is on its way to
-export const put: Put = (param, value) => { goals.delete(param); if (param.value !== Math.fround(value)) param.value = value; };
+export const put: Put = (param, value) => { if (goals.delete(param) || param.value !== Math.fround(value)) param.value = value; };
 /** For playback of keyframes. Steps from picture to picture would be heard. */
 export const glide = (ctx: BaseAudioContext): Put => (param, value) => {
   const goal = goals.get(param);
@@ -190,7 +190,7 @@ export const STAGES: StageMaker[] = [
     });
   } },
   { kind: 'limit', on: (i) => isUsed(i, 'fx.limit'), file: 'effects.js', make: (ctx) => worklet(ctx, 'limit', {
-    drive: (i) => 10 ** ((18 * share(i.fx?.limit)) / 20), moving: (i) => (moves(i, 'fx.limit') ? share(i.fx?.limit) : -1),
+    drive: (i) => 10 ** ((18 * share(i.fx?.limit)) / 20), moves: (i) => (moves(i, 'fx.limit') ? 1 : 0),
   }) },
   { kind: 'echo', on: (i) => isUsed(i, 'fx.echo'), late: true, make: (ctx) => {
     const delay = new DelayNode(ctx, { maxDelayTime: 2, delayTime: ECHO_GAP });

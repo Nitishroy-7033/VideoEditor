@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { line, STAGES } from '../src/engine/effects.ts';
-import { loudness } from '../src/engine/sound.ts';
+import { loudness, soundAt } from '../src/engine/sound.ts';
 import * as A from '../src/model/audio.ts';
 import type { MediaMeta } from '../src/model/media.ts';
 import { LoudnessMeter } from '../src/model/loudness.ts';
@@ -256,6 +256,19 @@ test('keyframes: they stay with the sound in every tool', () => {
   assert.ok(typeof cross !== 'string');
   near(at(cross.project, 'a', 2), 5); near(at(cross.project, 'b', 6), 5);
   assert.deepEqual(A.louder(all(sound({ id: 'a' })), 0.5).auto, all(sound({ id: 'a' })).auto);
+});
+
+test('keyframes: the echo gap and the compressor never jump, all other values do what the keyframes say', () => {
+  const jump = (path: string, from: number, to: number) => sound({ at: 10, end: 8, source: 8, auto: { [path]: [{ at: 0, value: from, ease: 'hold' }, { at: 4, value: to, ease: 'hold' }] } });
+  const gap = (time: number) => soundAt(jump('fx.gap', 0.2, 0.8), time).fx!.gap!;
+  near(gap(10), 0.2); near(gap(14), 0.5, 0.01); near(gap(18), 0.8);
+  // Half a second in each second: the echo is heard half as high for a moment, and does not stop or run backwards.
+  for (let t = 12; t < 16; t += 0.02) assert.ok(gap(t + 0.02) >= gap(t) - 1e-9 && gap(t + 0.02) - gap(t) < 0.0105, `${t}`);
+  const press = (time: number) => soundAt(jump('fx.press', 0, 100), time).fx!.press!;
+  assert.deepEqual([press(13.9), press(14.1)], [0, 100]);
+  near(press(14), 50, 10);
+  assert.equal(soundAt(jump('fx.reverb', 0, 100), 13.99).fx!.reverb, 0);
+  assert.equal(soundAt(jump('fx.gap', 0.3, 0.3), 14).fx!.gap, 0.3);
 });
 
 test('keyframes: an export draws lines between the values, and nothing while they rest', () => {
