@@ -415,8 +415,8 @@ export class Engine {
 
       if (node.chain) {
         if (node.track !== item.track) { node.track = item.track; node.chain.to(this.bus(item.track).side); }
-        node.chain.set(item);
-        node.chain.gain.gain.value = loudness(p, item, time, this.mediaOf);
+        node.chain.set(item, time);
+        node.chain.turn(loudness(p, item, time, this.mediaOf), !!(item.auto?.volume || item.auto?.duck));
       }
       el.muted = !node.chain;
 

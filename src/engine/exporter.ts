@@ -2,11 +2,11 @@
 import {
   AudioBufferSource, CanvasSource, canEncodeAudio, canEncodeVideo, getEncodableAudioCodecs, MkvOutputFormat, MovOutputFormat, Mp4OutputFormat, Output as MediaOutput, Quality, StreamTarget, WebMOutputFormat, type VideoEncodingConfig,
 } from 'mediabunny';
-import { tailOf } from '../model/audio';
+import { isUsed, tailOf } from '../model/audio';
 import { Limiter, LoudnessMeter } from '../model/loudness';
 import type { Media } from '../model/media';
 import { bitsText, CODEC_NAME, fitted, KINDS, SOUND_NAME, soundBits, videoBits, type Codec, type Encoder, type Kind, type Output, type Part, type SoundCodec } from '../model/output';
-import { endOf, lengthOf, sceneSize, sourceAt, totalLength, trackLevel, type Item, type Project } from '../model/project';
+import { endOf, lengthOf, noAuto, sceneSize, sourceAt, totalLength, trackLevel, type Item, type Project } from '../model/project';
 import type { SaveFile } from '../platform';
 import { drawScene, itemsAt, type Source } from './draw';
 import { openPicture, openSound, type PictureReader, type SoundReader } from './files';
@@ -241,7 +241,7 @@ export class Mixer {
   private items: Item[];
   /** `end`: where the file ends. An echo that is still heard there fades out quickly. */
   constructor(private p: Project, private mediaOf: (id?: string) => Media | undefined, private end = totalLength(p)) {
-    this.items = p.items.filter((i) => (i.type === 'audio' || i.type === 'video') && (i.volume > 0 || i.auto?.volume) && trackLevel(p, i.track) > 0);
+    this.items = p.items.filter((i) => (i.type === 'audio' || i.type === 'video') && isUsed(i, 'volume') && trackLevel(p, i.track) > 0);
   }
 
   /** False when there is nothing to hear. */
@@ -267,7 +267,7 @@ export class Mixer {
       const b = Math.min(to, endOf(item));
       const source = ctx.createBufferSource();
       let offset: number;
-      if (item.speed === 1 && !item.ramp && !item.pitch) {
+      if (item.speed === 1 && !item.ramp && !isUsed(item, 'pitch')) {
         const start = item.start + a - item.at;
         const got = await this.readers.get(item.media!)!.range(start, start + b - a + 0.05);
         if (!got) continue;
@@ -282,7 +282,7 @@ export class Mixer {
       const side = panner(ctx, this.p.tracks.find((t) => t.id === item.track)?.pan);
       side.connect(ctx.destination);
       const chain = new Chain(ctx, side, base);
-      chain.set({ ...item, pitch: undefined }); // that is already done
+      chain.run({ ...item, pitch: undefined, ...noAuto(item, 'pitch') }, base, to); // the pitch is already done
       const steps = Math.max(2, Math.ceil((b - a) * 50) + 1);
       const curve = Float32Array.from({ length: steps }, (_, i) => loudness(this.p, item, a + ((b - a) * i) / (steps - 1), this.mediaOf));
       chain.gain.gain.setValueCurveAtTime(curve, a - base, b - a);
@@ -315,13 +315,13 @@ export class Mixer {
     if (!done[0]?.length) return null;
     const out = new AudioBuffer({ length: done[0].length, numberOfChannels: done.length, sampleRate: buffer.sampleRate });
     done.forEach((data, c) => out.copyToChannel(data as Float32Array<ArrayBuffer>, c));
-    if (!item.pitch) return out;
+    if (!isUsed(item, 'pitch')) return out;
     // The pitch is made for the whole clip at once. Between two pieces the wave would not fit.
     const ctx = new OfflineAudioContext(out.numberOfChannels, out.length, out.sampleRate);
-    const plain: Item = { ...item, denoise: undefined, fx: undefined, eq: undefined };
+    const plain: Item = { ...item, denoise: undefined, fx: undefined, eq: undefined, auto: item.auto?.pitch && { pitch: item.auto.pitch } };
     await loadEffects(ctx, [plain]);
-    const chain = new Chain(ctx, ctx.destination);
-    chain.set(plain);
+    const chain = new Chain(ctx, ctx.destination, item.at);
+    chain.run(plain, item.at, endOf(item));
     const source = new AudioBufferSourceNode(ctx, { buffer: out });
     source.connect(chain.input);
     source.start();

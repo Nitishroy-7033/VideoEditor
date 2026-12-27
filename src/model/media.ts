@@ -1,5 +1,5 @@
 // Reads an imported file: what it is, how long, how large, a film strip and a waveform.
-import { newId } from './project';
+import { newId } from './project.ts';
 
 export interface MediaMeta {
   id: string;

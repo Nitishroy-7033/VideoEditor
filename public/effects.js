@@ -85,7 +85,8 @@ registerProcessor('pitch', class extends Effect {
         output[c][i] = this.old ? own * (1 - k) + near(this.rings[c], now - this.old.behind) * k : own;
       }
       this.behind += 1 - ratio;
-      if (this.old) { this.old.behind += 1 - ratio; if (this.old.left <= 0) this.old = null; }
+      // When a keyframe turns the pitch up at once, the old place would run into sound that has not come yet.
+      if (this.old) { this.old.behind = Math.max(2, this.old.behind + 1 - ratio); if (this.old.left <= 0) this.old = null; }
       const [low, high] = [this.behind < least, this.behind > least + this.most * 1.2];
       if (!this.old && ((ratio > 1 && low) || (ratio < 1 && high) || (ratio === 1 && high))) {
         const before = this.at;
@@ -151,7 +152,11 @@ registerProcessor('hiss', class extends Effect {
 
 /** Makes the sound louder, but never lets it over -1 dB. It hears 3 ms ahead, so a loud moment is turned down before it comes. */
 registerProcessor('limit', class extends Effect {
-  static get parameterDescriptors() { return [{ name: 'drive', defaultValue: 1, minValue: 1, maxValue: 16, automationRate: 'k-rate' }]; }
+  static get parameterDescriptors() { return [
+    { name: 'drive', defaultValue: 1, minValue: 1, maxValue: 16, automationRate: 'k-rate' },
+    // 1 with keyframes: then the first 5% of the amount bring the limiter in, so it is like not there at 0.
+    { name: 'moves', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' },
+  ]; }
 
   constructor() {
     super();
@@ -164,16 +169,22 @@ registerProcessor('limit', class extends Effect {
     this.gain = 1;
   }
 
-  process([input], [output], { drive: [drive] }) {
+  process([input], [output], { drive: [drive], moves: [moves] }) {
     const { size, need, soft } = this;
+    const now = { drive, part: moves ? Math.min(1, Math.log10(drive) * (20 / 18 / 0.05)) : 1 };
+    const { drive: drive0, part: part0 } = this.last ?? now; // from there in a straight line, because steps would be heard
+    this.last = now;
     const back = 1 - Math.exp(-1 / (0.08 * sampleRate));
     const top = 10 ** (-1 / 20);
     for (let i = 0; i < output[0].length; i++) {
+      const k = (i + 1) / output[0].length;
+      const by = drive0 + (drive - drive0) * k;
+      const part = part0 + (now.part - part0) * k;
       let peak = 0;
       for (let c = 0; c < output.length; c++) {
         const src = input[c] ?? input[0];
         const held = (this.held[c] ??= new Float32Array(size));
-        const x = (src ? src[i] : 0) * drive;
+        const x = (src ? src[i] : 0) * by;
         held[this.at] = x;
         output[c][i] = held[(this.at + 1) % size];
         peak = Math.max(peak, Math.abs(x));
@@ -184,8 +195,8 @@ registerProcessor('limit', class extends Effect {
       this.gain = Math.min(least, this.gain + (1 - this.gain) * back);
       this.sum += this.gain - soft[this.at];
       soft[this.at] = this.gain;
-      const by = this.sum / size;
-      for (let c = 0; c < output.length; c++) output[c][i] *= by;
+      const down = 1 - part + (part * this.sum) / size;
+      for (let c = 0; c < output.length; c++) output[c][i] *= down;
       this.at = (this.at + 1) % size;
     }
     // Small errors would add up over hours.
