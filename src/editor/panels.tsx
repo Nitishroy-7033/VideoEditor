@@ -4,8 +4,8 @@ import { Icon } from '../components/Icon';
 import { BLENDS, EFFECTS, FONTS, LOOPS, MASKS, MOVES, NEW_COLORS, RAMPS, TEXT, TRANSITIONS } from '../data/catalog';
 import { captionsOf, styleCaptions } from '../model/captions';
 import {
-  clamp, endOf, isVisual, CURVE, KEY_NEAR, keyAt, lengthOf, noAuto, placeItem, posed, RATIOS, SHORTEST, trimItem,
-  type Ease, type Item, type Mask, type Project, type TextStyle,
+  clamp, endOf, isPosed, isVisual, CURVE, KEY_NEAR, keyTimes, lengthOf, noAuto, placeItem, POSE, posed, RATIOS, setEase, SHORTEST, stopsAt, trimItem, updateItem,
+  type Ease, type Item, type Mask, type Project, type Stop, type TextStyle,
 } from '../model/project';
 import { ManySound, MoveBy, SoundPanel, WholeSoundPanel } from './audioPanels';
 import { AdjustPanel } from './colorPanels';
@@ -44,7 +44,7 @@ function allTabs(item: Item | undefined): (readonly [string, Tab, string])[] {
 export function Inspector({ ed, tab }: { ed: Editor; tab: Tab }) {
   const { item: plain } = ed;
   // With keyframes the numbers change while the video plays.
-  const time = useTimeIf(ed.engine, !!plain?.keys?.length || !!plain?.auto);
+  const time = useTimeIf(ed.engine, !!plain?.auto || !!plain?.ramp);
   if (!plain) return ed.view === 'audio' ? <WholeSoundPanel ed={ed} /> : <ScenePanel ed={ed} />;
   if (ed.selection.length > 1) return <ManyPanel ed={ed} />;
   const item = posed(plain, time);
@@ -92,7 +92,7 @@ export function RatioPicker({ ed }: { ed: Editor }) {
 export function ScenePanel({ ed }: { ed: Editor }) {
   const { background } = ed.project;
   const set = (patch: Partial<Project['background']>, group?: string) => ed.change((p) => ({ ...p, background: { ...p.background, ...patch } }), group);
-  const fitAll = (fit: Item['fit']) => ed.change((p) => ({ ...p, items: p.items.map((i) => (i.type === 'video' || i.type === 'image' ? { ...i, fit, x: 0.5, y: 0.5, ax: undefined, ay: undefined, scale: 1, keys: undefined } : i)) }));
+  const fitAll = (fit: Item['fit']) => ed.change((p) => ({ ...p, items: p.items.map((i) => (i.type === 'video' || i.type === 'image' ? { ...i, fit, x: 0.5, y: 0.5, ax: undefined, ay: undefined, scale: 1, ...noAuto(i, 'x', 'y', 'scale', 'fit') } : i)) }));
   return (
     <div className="panel-body">
       <header className="panel-head"><h2>Scene</h2></header>
@@ -231,9 +231,8 @@ function AnimatePanel({ ed, item }: { ed: Editor; item: Item }) {
   /** From its own place without keyframes, so a second click does not add to the first. */
   const slow = (m: (typeof MOVES)[number]) => {
     const own = ed.item!;
-    const base = { x: own.x, y: own.y, scale: own.scale, turn: own.turn, opacity: own.opacity };
-    const key = (at: number, d: typeof m.from) => ({ ...base, at, x: base.x + d.x, y: base.y + d.y, scale: base.scale * d.scale, ease: 'linear' as const });
-    ed.edit({ keys: [key(0, m.from), key(length, m.to)] });
+    const stops = (value: (d: typeof m.from) => number): Stop[] => [{ at: 0, value: value(m.from), ease: 'linear' }, { at: length, value: value(m.to), ease: 'linear' }];
+    ed.edit({ auto: { ...noAuto(own, ...POSE).auto, x: stops((d) => own.x + d.x), y: stops((d) => own.y + d.y), scale: stops((d) => own.scale * d.scale) } });
     ed.engine.pause();
     ed.engine.seek(own.at);
     ed.engine.play();
@@ -245,7 +244,7 @@ function AnimatePanel({ ed, item }: { ed: Editor; item: Item }) {
       <Section title="Slow moves">
         <div className="grid2">{MOVES.map((m) => <Button key={m.name} onClick={() => slow(m)}>{m.name}</Button>)}</div>
         <Button icon="pen" className={ed.drawing?.kind === 'path' ? 'is-on' : ''} onClick={() => ed.setDrawing(ed.drawing ? null : { kind: 'path' })}>Draw the way in the picture</Button>
-        <p className="hint">Moves over the whole clip. It replaces the keyframes.</p>
+        <p className="hint">Moves over the whole clip. It replaces the keyframes of its place.</p>
       </Section>
       <FollowSection ed={ed} item={item} />
       <Section title="Motion blur" onReset={item.smear ? () => ed.edit({ ...noAuto(item, 'smear'), smear: undefined }) : undefined}>
@@ -275,25 +274,26 @@ function AnimatePanel({ ed, item }: { ed: Editor; item: Item }) {
 
 function KeySection({ ed, item }: { ed: Editor; item: Item }) {
   const time = useTimeIf(ed.engine, true);
-  const keys = (item.keys ?? []).filter((k) => k.at > -KEY_NEAR && k.at < lengthOf(item) + KEY_NEAR);
-  const now = keyAt(item, time);
+  const keys = keyTimes(item).filter((at) => at > -KEY_NEAR && at < lengthOf(item) + KEY_NEAR);
+  const now = stopsAt(item, time)[0];
+  const whole = isPosed(item, time);
   const into = time - item.at;
-  const go = (k?: { at: number }) => { if (k) { ed.engine.pause(); ed.engine.seek(item.at + clamp(k.at, 0, lengthOf(item) - 1e-3)); } };
+  const go = (at?: number) => { if (at !== undefined) { ed.engine.pause(); ed.engine.seek(item.at + clamp(at, 0, lengthOf(item) - 1e-3)); } };
   return (
-    <Section title="Keyframes" onReset={item.keys?.length ? () => ed.edit({ keys: undefined, x: item.x, y: item.y, scale: item.scale, turn: item.turn, opacity: item.opacity }) : undefined}>
+    <Section title="Keyframes" onReset={item.auto ? () => ed.change((p) => updateItem(p, item.id, { ...item, auto: undefined })) : undefined}>
       <div className="keybar">
-        <IconButton icon="skipBack" label="Keyframe before" size={14} disabled={!keys.some((k) => k.at < into - KEY_NEAR)} onClick={() => go(keys.filter((k) => k.at < into - KEY_NEAR).at(-1))} />
-        <Button icon="key" className={now ? 'is-on' : ''} onClick={ed.toggleKey}>{now ? 'Remove keyframe' : 'Add keyframe'}</Button>
-        <IconButton icon="skipFwd" label="Next keyframe" size={14} disabled={!keys.some((k) => k.at > into + KEY_NEAR)} onClick={() => go(keys.find((k) => k.at > into + KEY_NEAR))} />
+        <IconButton icon="skipBack" label="Keyframe before" size={14} disabled={!keys.some((at) => at < into - KEY_NEAR)} onClick={() => go(keys.filter((at) => at < into - KEY_NEAR).at(-1))} />
+        <Button icon="key" className={whole ? 'is-on' : ''} onClick={ed.toggleKey}>{whole ? 'Remove keyframe' : 'Add keyframe'}</Button>
+        <IconButton icon="skipFwd" label="Next keyframe" size={14} disabled={!keys.some((at) => at > into + KEY_NEAR)} onClick={() => go(keys.find((at) => at > into + KEY_NEAR))} />
       </div>
       {now && (
         <Row label="To the next">
           <Select label="Speed to the next keyframe" options={EASES} value={now.ease}
-            onChange={(ease) => ed.edit({ keys: item.keys!.map((k) => (k === now ? { ...k, ease: ease as Ease } : k)) })} />
+            onChange={(ease) => ed.edit(setEase(item, time, { ease: ease as Ease }))} />
         </Row>
       )}
-      {now?.ease === 'curve' && <CurveBox label="Speed curve to the next keyframe" value={now.curve ?? CURVE} onChange={(curve) => ed.edit({ keys: item.keys!.map((k) => (k === now ? { ...k, curve } : k)) }, 'ease-curve')} />}
-      <p className="hint">{keys.length ? 'Move the playhead, then change place, size, turn or opacity. The clip moves from one keyframe to the next.' : 'Add a keyframe, move the playhead, then move or resize the clip in the picture.'}</p>
+      {now?.ease === 'curve' && <CurveBox label="Speed curve to the next keyframe" value={now.curve ?? CURVE} onChange={(curve) => ed.edit(setEase(item, time, { curve }), 'ease-curve')} />}
+      <p className="hint">{keys.length ? 'Move the playhead, then change a value that has keyframes. It goes from one keyframe to the next.' : 'Add a keyframe, move the playhead, then move or resize the clip in the picture. The diamond next to a value sets one for that value only.'}</p>
     </Section>
   );
 }

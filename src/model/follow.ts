@@ -1,5 +1,5 @@
 // Turns the way of a tracked thing into keyframes. They are normal keyframes, so everything can be changed afterwards.
-import { clamp, endOf, type Item, type Key, type Stop } from './project.ts';
+import { clamp, endOf, type Item, type Stop } from './project.ts';
 
 /** Where the thing is at a time of the project. x and y are 0 to 1 of the scene, `size` is 1 at the start. */
 export interface Spot { time: number; x: number; y: number; size: number }
@@ -28,14 +28,19 @@ export function fewer(spots: Spot[], most = 0.0025): Spot[] {
   return far <= most ? [a, b] : [...fewer(spots.slice(0, at + 1), most).slice(0, -1), ...fewer(spots.slice(at), most)];
 }
 
+const stopsOf = (spots: Spot[], from: number, value: (s: Spot) => number): Stop[] => spots.map((s) => ({ at: s.time - from, value: value(s), ease: 'linear' }));
+
 /** The item keeps its distance to the thing, as it is at `now`. With `grow` it also gets larger and smaller with it. */
-export function followKeys(item: Item, spots: Spot[], now: number, grow: boolean): Key[] {
+export function followKeys(item: Item, spots: Spot[], now: number, grow: boolean): Pick<Item, 'auto'> {
   const here = spots.reduce((a, b) => (Math.abs(b.time - now) < Math.abs(a.time - now) ? b : a));
   const [dx, dy] = [item.x - here.x, item.y - here.y];
-  return fewer(spots.filter((s) => s.time >= item.at - 1e-3 && s.time <= endOf(item) + 1e-3)).map((s) => {
-    const k = grow ? s.size / here.size : 1;
-    return { at: s.time - item.at, x: clamp(s.x + dx * k, -0.5, 1.5), y: clamp(s.y + dy * k, -0.5, 1.5), scale: item.scale * k, turn: item.turn, opacity: item.opacity, ease: 'linear' };
-  });
+  const few = fewer(spots.filter((s) => s.time >= item.at - 1e-3 && s.time <= endOf(item) + 1e-3));
+  const size = (s: Spot) => (grow ? s.size / here.size : 1);
+  const stops = (value: (s: Spot) => number) => stopsOf(few, item.at, value);
+  return { auto: {
+    ...item.auto, x: stops((s) => clamp(s.x + dx * size(s), -0.5, 1.5)), y: stops((s) => clamp(s.y + dy * size(s), -0.5, 1.5)),
+    ...(grow && { scale: stops((s) => item.scale * size(s)) }),
+  } };
 }
 
 /** The same for the mask of the clip. The spots are places in its own picture here. */
@@ -44,7 +49,7 @@ export function followMask(item: Item, spots: Spot[], now: number, grow: boolean
   const here = spots.reduce((a, b) => (Math.abs(b.time - now) < Math.abs(a.time - now) ? b : a));
   const { x, y, w, h } = item.mask;
   const few = fewer(spots);
-  const stops = (value: (s: Spot) => number): Stop[] => few.map((s) => ({ at: s.time - item.at, value: value(s), ease: 'linear' }));
+  const stops = (value: (s: Spot) => number) => stopsOf(few, item.at, value);
   return { auto: { ...item.auto, 'mask.x': stops((s) => x + s.x - here.x), 'mask.y': stops((s) => y + s.y - here.y), ...(grow && { 'mask.w': stops((s) => (w * s.size) / here.size), 'mask.h': stops((s) => (h * s.size) / here.size) }) } };
 }
 
@@ -59,10 +64,11 @@ export function drawnMask(points: [number, number][]): { x: number; y: number; w
 }
 
 /** A way drawn in the scene as keyframes over the whole clip, at an even speed. */
-export function pathKeys(item: Item, points: [number, number][]): Key[] {
+export function pathKeys(item: Item, points: [number, number][]): Pick<Item, 'auto'> {
   const far = [0];
   for (let i = 1; i < points.length; i++) far.push(far[i - 1] + Math.hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1]));
   const length = endOf(item) - item.at;
   const spots = points.map(([x, y], i) => ({ time: (far[i] / (far.at(-1) || 1)) * length, x, y, size: 1 }));
-  return fewer(spots, 0.004).map((s) => ({ at: s.time, x: s.x, y: s.y, scale: item.scale, turn: item.turn, opacity: item.opacity, ease: 'linear' }));
+  const few = fewer(spots, 0.004);
+  return { auto: { ...item.auto, x: stopsOf(few, 0, (s) => s.x), y: stopsOf(few, 0, (s) => s.y) } };
 }

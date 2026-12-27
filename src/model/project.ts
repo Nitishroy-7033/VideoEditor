@@ -1,5 +1,6 @@
 /** The project and every change that can be made to it. Plain functions only: no screen code, no storage. */
 import type { SoundFx } from './audio.ts';
+import { mixCurves, startCurve, type CurveKey, type Point } from './curves.ts';
 import type { Grade } from './grade.ts';
 import { steadyStill, steadyTurned } from './steady.ts';
 
@@ -74,10 +75,8 @@ export type Ease = 'smooth' | 'linear' | 'hold' | 'in' | 'out' | 'curve';
 /** The two handles of a Bezier curve, like cubic-bezier() in CSS. */
 export type Curve = [x1: number, y1: number, x2: number, y2: number];
 export const CURVE: Curve = [0.25, 0.1, 0.25, 1];
-/** One value at one moment. `at` is in timeline seconds from the start of the clip, like in Key. */
-export interface Stop { at: number; value: number; ease: Ease; curve?: Curve }
-/** Place, size, turn and opacity at one moment. `at` is in timeline seconds from the start of the clip. */
-export interface Key { at: number; x: number; y: number; scale: number; turn: number; opacity: number; ease: Ease; curve?: Curve }
+/** A keyframe: one value at one moment. `at` is in timeline seconds from the start of the clip. The value has the type of what it belongs to: a number, a color, a choice. */
+export interface Stop { at: number; value: any; ease: Ease; curve?: Curve }
 export interface Loop { kind: string; amount: number; seconds: number } // amount 0 to 100, seconds for one round
 /** The numbers go from 0 to 100. `trim` moves the edge in, `shadow` keeps shadows that fall on the color. */
 export interface Chroma { color: string; amount: number; soft: number; spill: number; trim?: number; shadow?: number }
@@ -150,8 +149,10 @@ export interface Item {
   text?: TextStyle;
   /** x and y: where it is, 0 to 1, for effects with a place. */
   effect?: { kind: string; amount: number; x?: number; y?: number };
-  keys?: Key[]; // sorted by time; may lie outside the clip after a trim, so a longer clip has them again
-  /** Any other number that changes with the time. The name is its place in the item, like `volume`, `adjust.exposure` or `mask.x`. */
+  /**
+   * Every value that changes with the time. The name is its place in the item, like `x`, `volume`, `adjust.exposure` or `text.color`.
+   * Sorted by time. They may lie outside the clip after a trim, so a longer clip has them again.
+   */
   auto?: Record<string, Stop[]>;
   loop?: Loop;
   chroma?: Chroma;
@@ -339,7 +340,10 @@ export function updateItem(p: Project, id: string, change: Partial<Item>): Proje
 
 /* ---------- Keyframes ---------- */
 
-const POSE = ['x', 'y', 'scale', 'turn', 'opacity'] as const;
+/** Where a picture is and how it looks there. "Add keyframe" sets all of them. */
+export const POSE = ['x', 'y', 'scale', 'turn', 'opacity'] as const;
+/** What belongs to the sound of a clip. */
+export const SOUND = ['volume', 'eq', 'denoise', 'duck', 'pitch', 'fx'] as const;
 export const KEY_NEAR = 0.04; // seconds; closer than this is the same keyframe
 const EASE: Record<Exclude<Ease, 'curve'>, (k: number) => number> = {
   smooth: (k) => k * k * (3 - 2 * k), linear: (k) => k, hold: () => 0, in: (k) => k ** 3, out: (k) => 1 - (1 - k) ** 3,
@@ -365,31 +369,66 @@ function between<T extends { at: number; ease: Ease; curve?: Curve }>(list: T[],
 
 /* ---------- Values that change with the time ---------- */
 
-const readPath = (item: Item, path: string) => path.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], item) as number | undefined;
-/** Nothing happens when that part of the clip is gone, for example after its mask was taken away. */
-function writePath<T extends object>(of: T, path: string, value: number): T {
+/** What a value is while the clip does not have it. Without a line here: 0. */
+const REST: Record<string, unknown> = {
+  ax: 0.5, ay: 0.5, 'effect.x': 0.3, 'effect.y': 0.25, 'text.bar': null, 'wheels.low': NO_WHEEL, 'wheels.mid': NO_WHEEL, 'wheels.high': NO_WHEEL, 'wheels.all': NO_WHEEL,
+};
+const CURVES = 'grade.curves.';
+const restOf = (path: string): unknown => (path in REST ? REST[path] : path.startsWith(CURVES) ? startCurve(path.slice(CURVES.length) as CurveKey) : 0);
+/** Parts of a clip that are only there while something in them is used. Their values can have keyframes before that. */
+const EMPTY: Record<string, object> = { eq: { low: 0, mid: 0, high: 0 }, fx: {}, wheels: NO_WHEELS, grade: {}, 'grade.curves': {} };
+
+type Bag = Record<string, unknown>;
+const readPath = (item: Item, path: string): unknown => path.split('.').reduce<unknown>((o, k) => (o as Bag | null | undefined)?.[k], item);
+const plainOf = (item: Item, path: string): unknown => { const value = readPath(item, path); return value === undefined ? restOf(path) : value; };
+/** Is the part of the clip gone that this value belongs to, for example after its mask was taken away? */
+const isGone = (item: Item, path: string) => path.split('.').some((_, i, all) => { const part = all.slice(0, i).join('.'); return i > 0 && !(part in EMPTY) && !readPath(item, part); });
+/** Nothing happens when that part of the clip is gone. */
+function writePath<T extends object>(of: T, path: string, value: unknown, above = ''): T {
   const [first, ...rest] = path.split('.');
-  const inner = (of as Record<string, unknown>)[first];
   if (!rest.length) return { ...of, [first]: value };
-  return inner && typeof inner === 'object' ? { ...of, [first]: writePath(inner, rest.join('.'), value) } : of;
+  const inner = (of as Bag)[first] ?? EMPTY[above + first];
+  return inner && typeof inner === 'object' ? { ...of, [first]: writePath(inner, rest.join('.'), value, `${above}${first}.`) } : of;
+}
+const same = (a: unknown, b: unknown) => a === b || (typeof a === 'object' && typeof b === 'object' && JSON.stringify(a) === JSON.stringify(b));
+
+const HEX = /^#[0-9a-f]{6}$/i;
+/** Between two values. Numbers and colors blend, also inside a list. A choice stays until the next keyframe. */
+function mix(a: unknown, b: unknown, k: number): unknown {
+  if (typeof a === 'number' && typeof b === 'number') return a + (b - a) * k;
+  if (typeof a === 'string' && typeof b === 'string' && HEX.test(a) && HEX.test(b)) {
+    const part = (c: string, i: number) => parseInt(c.slice(i, i + 2), 16);
+    return `#${[1, 3, 5].map((i) => Math.round(clamp(mix(part(a, i), part(b, i), k) as number, 0, 255)).toString(16).padStart(2, '0')).join('')}`.toUpperCase();
+  }
+  if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) return a.map((v, i) => mix(v, b[i], k));
+  if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) return Object.fromEntries(Object.entries(a).map(([key, v]) => [key, mix(v, (b as Bag)[key] ?? v, k)]));
+  return k < 1 ? a : b;
+}
+function mixAt(path: string, a: unknown, b: unknown, k: number): unknown {
+  if (path.startsWith(CURVES)) return mixCurves(a as Point[], b as Point[], k);
+  // The colors are a circle, so the short way from red to pink does not go through green.
+  if (path === 'grade.only.hue') return ((a as number) + ((((b as number) - (a as number) + 540) % 360) - 180) * k + 360) % 360;
+  return mix(a, b, k);
 }
 
 /** One of these values at this time. Without keyframes: what the clip has. */
-export function valueAt(item: Item, path: string, time: number): number {
+export function valueAt<T = number>(item: Item, path: string, time: number): T {
   const stops = item.auto?.[path];
-  if (!stops?.length) return readPath(item, path) ?? 0;
+  if (!stops?.length) return plainOf(item, path) as T;
   const [a, b, k] = between(stops, time - item.at);
-  return a.value + (b.value - a.value) * k;
+  return mixAt(path, a.value, b.value, k) as T;
 }
+/** Everything this value is at some time: what the clip has, or what its keyframes have. */
+export const valuesOf = <T = number>(item: Item, path: string): T[] => (item.auto?.[path]?.length ? item.auto[path].map((s) => s.value) : [plainOf(item, path)]) as T[];
 export const stopAt = (item: Item, path: string, time: number) => item.auto?.[path]?.find((s) => Math.abs(s.at - (time - item.at)) < KEY_NEAR);
 
-export function setStop(item: Item, path: string, time: number, value = valueAt(item, path, time)): Item {
+export function setStop(item: Item, path: string, time: number, value: unknown = valueAt<unknown>(item, path, time)): Item {
   const old = stopAt(item, path, time);
   const stop: Stop = { ease: 'smooth', ...old, at: old?.at ?? clamp(time - item.at, 0, lengthOf(item)), value };
   return { ...item, auto: { ...item.auto, [path]: [...(item.auto?.[path] ?? []).filter((s) => s !== old), stop].sort((a, b) => a.at - b.at) } };
 }
 
-/** For a reset: the keyframes of this part of the clip go away, like all of `adjust`. */
+/** For a reset: the keyframes of these parts of the clip go away, like all of `adjust`. */
 export function noAuto(item: Item, ...parts: string[]): Pick<Item, 'auto'> {
   const left = Object.entries(item.auto ?? {}).filter(([path]) => !parts.some((p) => path === p || path.startsWith(`${p}.`)));
   return { auto: left.length ? Object.fromEntries(left) : undefined };
@@ -399,65 +438,64 @@ export function noAuto(item: Item, ...parts: string[]): Pick<Item, 'auto'> {
 export function removeStop(item: Item, path: string, time: number, all = false): Item {
   const left = all ? [] : item.auto?.[path]?.filter((s) => s !== stopAt(item, path, time)) ?? [];
   if (left.length) return { ...item, auto: { ...item.auto, [path]: left } };
-  const { [path]: _, ...others } = item.auto ?? {};
-  return { ...writePath(item, path, valueAt(item, path, time)), auto: Object.keys(others).length ? others : undefined };
+  return { ...writePath(item, path, valueAt<unknown>(item, path, time)), ...noAuto(item, path) };
 }
 
-/** The item as it is at this time: place, size, turn, opacity and every other value with keyframes. */
+/** The item as it is at this time, with every value that has keyframes. */
 export function posed(item: Item, time: number): Item {
-  const { keys, auto } = item;
-  if (!keys?.length && !auto) return item;
-  let out = { ...item };
-  for (const path in auto) out = writePath(out, path, valueAt(item, path, time));
-  if (!keys?.length) return out;
-  const [a, b, k] = between(keys, time - item.at);
-  for (const p of POSE) out[p] = a[p] + (b[p] - a[p]) * k;
+  let out = item;
+  for (const path in item.auto) out = writePath(out, path, valueAt<unknown>(item, path, time));
   return out;
 }
 
-export const keyAt = (item: Item, time: number) => item.keys?.find((k) => Math.abs(k.at - (time - item.at)) < KEY_NEAR);
-
-/** Sets a keyframe with what the item shows at this time, and with this change. */
-export function setKey(item: Item, time: number, change: Partial<Key> = {}): Item {
-  const at = clamp(time - item.at, 0, lengthOf(item));
-  const old = keyAt(item, item.at + at);
-  const now = posed(item, item.at + at);
-  const key: Key = { at, x: now.x, y: now.y, scale: now.scale, turn: now.turn, opacity: now.opacity, ease: old?.ease ?? 'smooth', ...change };
-  if (old) key.at = change.at ?? old.at;
-  return { ...item, keys: [...(item.keys ?? []).filter((k) => k !== old), key].sort((a, b) => a.at - b.at) };
+/** The moments with a keyframe, in seconds from the start of the clip. Without paths: of all values. */
+export function keyTimes(item: Item, paths: readonly string[] = Object.keys(item.auto ?? {})): number[] {
+  return paths.flatMap((path) => item.auto?.[path]?.map((s) => s.at) ?? []).sort((a, b) => a - b).filter((at, i, all) => !i || at - all[i - 1] > 1e-3);
 }
+/** The keyframes at this moment, of all values. */
+export const stopsAt = (item: Item, time: number): Stop[] => Object.keys(item.auto ?? {}).flatMap((path) => stopAt(item, path, time) ?? []);
+/** How every value goes on from its keyframe at this moment. */
+export const setEase = (item: Item, time: number, change: Partial<Pick<Stop, 'ease' | 'curve'>>): Pick<Item, 'auto'> => ({
+  auto: item.auto && Object.fromEntries(Object.entries(item.auto).map(([path, stops]) => { const here = stopAt(item, path, time); return [path, stops.map((s) => (s === here ? { ...s, ...change } : s))]; })),
+});
 
-export function removeKey(item: Item, time: number): Item {
-  const key = keyAt(item, time);
-  if (!key) return item;
-  const keys = item.keys!.filter((k) => k !== key);
-  // Without any keyframe left, the item stays as it looks now.
-  return keys.length ? { ...item, keys } : { ...posed(item, time), keys: undefined };
-}
+export const isPosed = (item: Item, time: number) => POSE.some((path) => stopAt(item, path, time));
+/** Keeps place, size, turn and opacity as they are at this moment. */
+export const setPose = (item: Item, time: number): Item => POSE.reduce((i, path) => setStop(i, path, time), item);
+export const removePose = (item: Item, time: number): Item => POSE.reduce((i, path) => (stopAt(i, path, time) ? removeStop(i, path, time) : i), item);
 
-/** A change made in the editor. With keyframes, place, size, turn and opacity go into the one at this time. */
+/** A change made in the editor, to the clip as it is seen at this time. A value with keyframes gets one here, when the change is about it. */
 export function editItem(p: Project, id: string, change: Partial<Item>, time: number): Project {
   const item = itemById(p, id);
-  if (!item) return p;
-  if (item.auto && !('auto' in change)) {
-    // Only a value that this change really touches gets a keyframe here.
-    const [now, wanted] = [posed(item, time), { ...item, ...change }];
-    let next = item;
-    for (const path of Object.keys(item.auto)) {
-      const value = readPath(wanted, path);
-      if (path.split('.')[0] in change && value !== undefined && value !== readPath(item, path) && value !== readPath(now, path)) next = setStop(next, path, time, value);
-    }
-    if (next !== item) change = { ...change, auto: next.auto };
+  if (!item?.auto || 'auto' in change) return updateItem(p, id, change);
+  const [now, wanted] = [posed(item, time), { ...item, ...change }];
+  let next = item;
+  for (const path of Object.keys(item.auto)) {
+    const [top, ...rest] = path.split('.');
+    if (!(top in change)) continue;
+    if (isGone(wanted, path) || (rest.length && top !== 'grade' && !wanted[top as keyof Item])) { next = { ...next, ...noAuto(next, path) }; continue; }
+    const value = plainOf(wanted, path);
+    if (!same(value, plainOf(now, path))) next = setStop(next, path, time, value);
   }
-  const pose = Object.fromEntries(POSE.filter((k) => k in change).map((k) => [k, change[k]])) as Partial<Key>;
-  if (!item.keys?.length || 'keys' in change || !Object.keys(pose).length) return updateItem(p, id, change);
-  return updateItem(p, id, { ...change, keys: setKey(item, time, pose).keys });
+  // Keyframes that were made for the whole pose stay together, so a later size does not begin to change at the first of them.
+  if (next !== item && POSE.every((path) => item.auto![path]) && POSE.some((path) => next.auto?.[path] !== item.auto![path])) next = POSE.reduce((i, path) => (stopAt(i, path, time) ? i : setStop(i, path, time)), next);
+  return updateItem(p, id, next === item ? change : { ...change, auto: next.auto });
 }
 
+/** Clips of older projects had the keyframes for place, size, turn and opacity in a list of their own. */
+interface OldKey { at: number; x: number; y: number; scale: number; turn: number; opacity: number; ease: Ease; curve?: Curve }
+export function upgradeItem(old: Item & { keys?: OldKey[] }): Item {
+  const { keys, ...item } = old;
+  if (item.merged) item.merged = item.merged.map(upgradeItem);
+  if (!keys?.length) return item;
+  const own = POSE.map((path) => [path, keys.map((k): Stop => ({ at: k.at, value: k[path], ease: k.ease, ...(k.curve && { curve: k.curve }) }))]);
+  return { ...item, auto: { ...item.auto, ...Object.fromEntries(own) } };
+}
+export const upgrade = (p: Project): Project => ({ ...p, items: p.items.map(upgradeItem) });
+
 /** Every keyframe of a clip at another moment. */
-const keysMoved = (item: Item, to: (at: number) => number): Pick<Item, 'keys' | 'auto' | 'words'> => ({
+const keysMoved = (item: Item, to: (at: number) => number): Pick<Item, 'auto' | 'words'> => ({
   words: item.words?.map(to),
-  keys: item.keys?.map((k) => ({ ...k, at: to(k.at) })),
   auto: item.auto && Object.fromEntries(Object.entries(item.auto).map(([path, stops]) => [path, stops.map((s) => ({ ...s, at: to(s.at) }))])),
 });
 
@@ -501,6 +539,18 @@ export function setRamp(p: Project, id: string, points: RampPoint[] | null): Pro
   if (!item || isLocked(p, item) || item.source === MAX_STILL) return p;
   const ramp = points?.map((r) => ({ at: item.start + r.at * (item.end - item.start), speed: clamp(r.speed, 0.1, 8) })).sort((a, b) => a.at - b.at);
   return placeItem(p, retimed(item, { ramp: ramp?.length ? ramp : undefined }));
+}
+
+/** The point of the speed curve at this time. */
+export const rampPointAt = (item: Item, time: number) => item.ramp?.find((r) => Math.abs(intoAt(item, r.at) - (time - item.at)) < KEY_NEAR);
+/** A keyframe for the speed is a point of its curve. A new one changes nothing yet, and after the last one the clip has the speed of that point. */
+export function toggleRampPoint(p: Project, id: string, time: number): Project {
+  const item = itemById(p, id);
+  if (!item || isLocked(p, item) || item.source === MAX_STILL) return p;
+  const old = rampPointAt(item, time);
+  const at = clamp(sourceAt(item, time - item.at), item.start, item.end);
+  const ramp = old ? item.ramp!.filter((r) => r !== old) : [...(item.ramp ?? []), { at, speed: item.ramp?.length ? rampAt(item.ramp, at) : 1 }].sort((a, b) => a.at - b.at);
+  return placeItem(p, retimed(item, ramp.length ? { ramp } : { ramp: undefined, speed: clamp(item.speed * old!.speed, 0.25, 4) }));
 }
 
 /** Cuts an item in two. Null when a piece would be too short. */
@@ -628,7 +678,7 @@ export function freezeItem(p: Project, id: string, time: number, media: string, 
   if (!item || item.type !== 'video' || isLocked(p, item) || time < item.at - 1e-6 || time > endOf(item) + 1e-6) return null;
   const still: Item = {
     ...posed(item, time), id: newId(), type: 'image', name: `Freeze of ${item.name}`, media, at: time, start: 0, end: seconds, source: MAX_STILL,
-    speed: 1, ramp: undefined, tIn: null, tOut: null, keys: undefined, auto: undefined, forward: undefined, merged: undefined,
+    speed: 1, ramp: undefined, tIn: null, tOut: null, auto: undefined, forward: undefined, merged: undefined,
     steady: steadyStill(item.steady, sourceAt(item, time - item.at)),
   };
   const cut = splitItem(p, id, time);
@@ -648,7 +698,7 @@ export function replaceMedia(p: Project, id: string, file: { id: string; name: s
   const source = still ? MAX_STILL : file.duration;
   return updateItem(p, id, {
     type: file.kind, name: file.name, media: file.id, source, speed, ramp: undefined, start: 0, end: Math.min(source, seconds * speed),
-    crop: { l: 0, t: 0, r: 0, b: 0 }, forward: undefined, merged: undefined, steady: undefined,
+    crop: { l: 0, t: 0, r: 0, b: 0 }, forward: undefined, merged: undefined, steady: undefined, ...noAuto(item, 'crop', 'steady'),
   });
 }
 
@@ -684,10 +734,10 @@ export function detachAudio(p: Project, id: string): [Project, string] | null {
   const sound = newItem({
     type: 'audio', name: `Sound of ${item.name}`, media: item.media, at: item.at, start: item.start, end: item.end, source: item.source,
     speed: item.speed, ramp: item.ramp, volume: item.volume || 1, fadeIn: item.fadeIn, fadeOut: item.fadeOut,
-    eq: item.eq, denoise: item.denoise, duck: item.duck, pitch: item.pitch, fx: item.fx, ...(item.auto?.volume && { auto: { volume: item.auto.volume } }),
+    eq: item.eq, denoise: item.denoise, duck: item.duck, pitch: item.pitch, fx: item.fx, ...noAuto(item, ...Object.keys(item.auto ?? {}).filter((path) => !(SOUND as readonly string[]).includes(path.split('.')[0]))),
   });
   // The effects go with the sound. Keyframes of the volume would make the video heard again.
-  const silent = { volume: 0, eq: undefined, denoise: undefined, duck: undefined, pitch: undefined, fx: undefined, ...noAuto(item, 'volume') };
+  const silent = { volume: 0, eq: undefined, denoise: undefined, duck: undefined, pitch: undefined, fx: undefined, ...noAuto(item, ...SOUND) };
   return [linkItems(placeItem(updateItem(p, id, silent), sound), [id, sound.id]), sound.id];
 }
 

@@ -158,6 +158,18 @@ export function Range({ label, value, min = 0, max = 100, step = 1, onChange, on
 /** For a value that can have keyframes: it has none, it has some at another time, or one at the playhead. */
 export interface Keyed { state: 'none' | 'other' | 'here'; toggle(): void }
 
+/** The diamond next to a value sets a keyframe for it, or takes the one here away. Gold: the value has keyframes. Filled: one of them is at the playhead. */
+export function KeyButton({ label, keyed: { state, toggle } }: { label: string; keyed: Keyed }) {
+  return (
+    <button type="button" className={`keybtn is-${state}`} aria-pressed={state === 'here'} onClick={toggle}
+      title={state === 'here' ? `Remove the keyframe of ${label}` : `Add a keyframe for ${label}`} aria-label={`Keyframe for ${label}`}><Icon name="key" size={10} /></button>
+  );
+}
+/** A control that has no place for the diamond in itself gets it at its right side. */
+export function Keyable({ label, keyed, children }: { label: string; keyed?: Keyed; children: ReactNode }) {
+  return keyed ? <div className="keyable">{children}<KeyButton label={label} keyed={keyed} /></div> : children;
+}
+
 export function SliderRow({ label, value, min = -100, max = 100, step = 1, onChange, tone, keyed }: {
   label: string; value: number; min?: number; max?: number; step?: number; onChange(v: number): void; tone?: 'temp' | 'tint' | 'hue'; keyed?: Keyed;
 }) {
@@ -165,10 +177,7 @@ export function SliderRow({ label, value, min = -100, max = 100, step = 1, onCha
     <div className="srow">
       <span className="srow__label">
         {label}
-        {keyed && (
-          <button type="button" className={`srow__key is-${keyed.state}`} aria-pressed={keyed.state === 'here'} onClick={keyed.toggle}
-            title={keyed.state === 'here' ? `Remove the keyframe of ${label}` : `Add a keyframe for ${label}`} aria-label={`Keyframe for ${label}`}><Icon name="key" size={10} /></button>
-        )}
+        {keyed && <KeyButton label={label} keyed={keyed} />}
       </span>
       <Range label={label} value={value} min={min} max={max} step={step} tone={tone} onChange={onChange} />
       <NumInput className="srow__num" label={`${label} value`} value={value} min={min} max={max} step={step} onChange={onChange} />
@@ -177,18 +186,18 @@ export function SliderRow({ label, value, min = -100, max = 100, step = 1, onCha
 }
 
 /** A lowest and a highest value on one line. When both are far right, the lowest lies on top, else none could be moved. */
-export function SpanRow({ label, value: [low, high], min = 0, max = 100, onChange }: {
-  label: string; value: [number, number]; min?: number; max?: number; onChange(v: [number, number]): void;
+export function SpanRow({ label, value: [low, high], min = 0, max = 100, onChange, keyed }: {
+  label: string; value: [number, number]; min?: number; max?: number; onChange(v: [number, number]): void; keyed?: Keyed;
 }) {
   const at = (v: number) => `${((v - min) / (max - min)) * 100}%`;
   return (
     <div className="srow">
-      <span className="srow__label">{label}</span>
+      <span className="srow__label">{label}{keyed && <KeyButton label={label} keyed={keyed} />}</span>
       <span className="span" style={{ ['--a' as string]: at(low), ['--b' as string]: at(high) }}>
         <input type="range" className="range" min={min} max={max} value={low} aria-label={`${label} from`} style={{ zIndex: low > (min + max) / 2 ? 1 : undefined }} onChange={(e) => onChange([Math.min(Number(e.target.value), high - 1), high])} />
         <input type="range" className="range" min={min} max={max} value={high} aria-label={`${label} to`} onChange={(e) => onChange([low, Math.max(Number(e.target.value), low + 1)])} />
       </span>
-      <output className="span__num">{low}–{high}</output>
+      <output className="span__num">{Math.round(low)}–{Math.round(high)}</output>
     </div>
   );
 }
@@ -237,8 +246,8 @@ export function Switch({ label, on, onChange }: { label: string; on: boolean; on
   return <button type="button" role="switch" className="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)} />;
 }
 
-export function SwitchRow({ label, on, onChange }: { label: string; on: boolean; onChange(on: boolean): void }) {
-  return <label className="switchrow"><span>{label}</span><Switch label={label} on={on} onChange={onChange} /></label>;
+export function SwitchRow({ label, on, onChange, keyed }: { label: string; on: boolean; onChange(on: boolean): void; keyed?: Keyed }) {
+  return <Keyable label={label} keyed={keyed}><label className="switchrow"><span>{label}</span><Switch label={label} on={on} onChange={onChange} /></label></Keyable>;
 }
 
 export function Search({ value, label = 'Search', onChange }: { value: string; label?: string; onChange(v: string): void }) {
@@ -252,10 +261,11 @@ export function Search({ value, label = 'Search', onChange }: { value: string; l
 }
 
 /** `used`: this one has something in it, also when another one is chosen. */
-export function Segmented<T extends string>({ options, value, onChange, render, used, label }: {
-  options: readonly T[]; value: T; onChange: (v: T) => void; render?: (v: T) => ReactNode; used?: (v: T) => boolean; label: string;
+export function Segmented<T extends string>({ options, value, onChange, render, used, label, keyed }: {
+  options: readonly T[]; value: T; onChange: (v: T) => void; render?: (v: T) => ReactNode; used?: (v: T) => boolean; label: string; keyed?: Keyed;
 }) {
   return (
+    <Keyable label={label} keyed={keyed}>
     <div className="seg" role="radiogroup" aria-label={label}>
       {options.map((o) => {
         const shown = render ? render(o) : o;
@@ -269,37 +279,41 @@ export function Segmented<T extends string>({ options, value, onChange, render, 
         );
       })}
     </div>
+    </Keyable>
   );
 }
 
-export function Select({ value, options, onChange, label }: {
-  value: string; options: readonly (readonly [string, string])[]; onChange(v: string): void; label: string;
+export function Select({ value, options, onChange, label, keyed }: {
+  value: string; options: readonly (readonly [string, string])[]; onChange(v: string): void; label: string; keyed?: Keyed;
 }) {
   return (
+    <Keyable label={label} keyed={keyed}>
     <div className="select">
       <select value={value} aria-label={label} onChange={(e) => onChange(e.target.value)}>
         {options.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
       </select>
       <Icon name="down" size={14} className="select__chev" />
     </div>
+    </Keyable>
   );
 }
 
-export function NumField({ value, unit, caption, label, min, max, step, onChange }: {
-  value: number; unit?: string; caption?: string; label: string; min?: number; max?: number; step?: number; onChange(v: number): void;
+export function NumField({ value, unit, caption, label, min, max, step, onChange, keyed }: {
+  value: number; unit?: string; caption?: string; label: string; min?: number; max?: number; step?: number; onChange(v: number): void; keyed?: Keyed;
 }) {
   return (
     <div className="nfield">
       <span className="nfield__box">
         <NumInput label={label} value={value} min={min} max={max} step={step} onChange={onChange} />
         {unit && <em>{unit}</em>}
+        {keyed && <KeyButton label={label} keyed={keyed} />}
       </span>
       {caption && <span className="nfield__cap">{caption}</span>}
     </div>
   );
 }
 
-export function ColorField({ value, label, onChange }: { value: string; label: string; onChange(v: string): void }) {
+export function ColorField({ value, label, onChange, keyed }: { value: string; label: string; onChange(v: string): void; keyed?: Keyed }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
     <div className="swatchbox">
@@ -311,7 +325,7 @@ export function ColorField({ value, label, onChange }: { value: string; label: s
         onChange={(e) => { setDraft(e.target.value); if (/^#[0-9a-f]{6}$/i.test(e.target.value)) onChange(e.target.value.toUpperCase()); }}
         onBlur={() => setDraft(null)}
       />
-      <em>hex</em>
+      {keyed ? <KeyButton label={label} keyed={keyed} /> : <em>hex</em>}
     </div>
   );
 }

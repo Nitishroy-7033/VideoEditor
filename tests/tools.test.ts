@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { stretch } from '../src/engine/stretch.ts';
+import { TEXT } from '../src/data/catalog.ts';
 import { addCaptions, captionsOf, cutText, parseSrt, spread, styleCaptions, toSrt } from '../src/model/captions.ts';
 import * as P from '../src/model/project.ts';
 
@@ -8,32 +9,92 @@ const clip = (over: Partial<P.Item> = {}) => P.placeItem(P.newProject(), P.newIt
 const near = (a: number, b: number, by = 1e-6) => assert.ok(Math.abs(a - b) < by, `${a} is not ${b}`);
 const twoKeys = () => {
   let i = clip().items[0];
-  i = P.setKey(i, 2, { x: 0, ease: 'linear' });
-  return P.setKey(i, 12, { x: 1, ease: 'linear' });
+  for (const [time, x] of [[2, 0], [12, 1]]) { i = P.setStop(P.setPose(i, time), 'x', time, x); i = { ...i, ...P.setEase(i, time, { ease: 'linear' }) }; }
+  return i;
 };
+const count = (p: P.Project, path = 'x') => p.items[0].auto?.[path]?.length ?? 0;
 
 test('a clip moves between two keyframes and stays still outside them', () => {
   const i = twoKeys();
   near(P.posed(i, 7).x, 0.5);
   near(P.posed(i, 0).x, 0);
   near(P.posed(i, 99).x, 1);
-  near(P.posed(P.setKey(i, 2, { x: 0, ease: 'hold' }), 11).x, 0);
+  near(P.posed({ ...i, ...P.setEase(i, 2, { ease: 'hold' }) }, 11).x, 0);
 });
 test('a change goes into the keyframe at the playhead', () => {
   let p = clip();
   const id = p.items[0].id;
-  p = P.updateItem(p, id, { keys: twoKeys().keys });
+  p = P.updateItem(p, id, { auto: twoKeys().auto });
   p = P.editItem(p, id, { scale: 2 }, 7);
-  assert.equal(p.items[0].keys!.length, 3);
+  assert.equal(count(p), 3, 'the whole pose gets one, so the size does not begin to change before');
   near(P.posed(p.items[0], 7).scale, 2);
   near(P.posed(p.items[0], 7).x, 0.5); // the rest stays as it was
   p = P.editItem(p, id, { scale: 3 }, 7.01);
-  assert.equal(p.items[0].keys!.length, 3);
-  assert.equal(P.editItem(p, id, { volume: 0 }, 7).items[0].keys!.length, 3);
+  assert.deepEqual([count(p), count(p, 'scale')], [3, 3]);
+  assert.equal(count(P.editItem(p, id, { volume: 0 }, 7)), 3);
+  // Also back to the value that the clip had before its keyframes.
+  near(P.posed(P.editItem(p, id, { x: 0.5 }, 9).items[0], 9).x, 0.5);
+  near(P.posed(P.editItem(p, id, { x: 0.5 }, 12).items[0], 12).x, 0.5);
+});
+test('one value has keyframes of its own', () => {
+  let p = clip();
+  const id = p.items[0].id;
+  p = { ...p, items: [P.setStop(p.items[0], 'scale', 2)] };
+  p = P.editItem(p, id, { x: 0.9, scale: 3 }, 6);
+  assert.deepEqual([count(p), count(p, 'scale')], [0, 2]);
+  assert.equal(P.posed(p.items[0], 2).x, 0.9, 'the place has none, so it is changed everywhere');
+  assert.equal(P.posed(p.items[0], 2).scale, 1);
+  assert.deepEqual(P.keyTimes(p.items[0]), [0, 4]);
+});
+test('colors, choices and lists have keyframes too', () => {
+  let p = P.placeItem(P.newProject(), P.newItem({ type: 'text', name: 't', at: 0, end: 4, text: { ...TEXT, color: '#000000', align: 'left', back: null } }));
+  const id = p.items[0].id;
+  for (const path of ['text.color', 'text.align', 'text.back', 'flipX', 'crop.l', 'wheels.high', 'grade.curves.all']) p = { ...p, items: [P.setStop(p.items[0], path, 0)] };
+  const now = (t: number) => P.posed(p.items[0], t);
+  p = P.editItem(p, id, { text: { ...now(4).text!, color: '#FF8000', align: 'right', back: '#112233' } }, 4);
+  p = P.editItem(p, id, { flipX: true, crop: { l: 0.4, t: 0, r: 0, b: 0 }, wheels: { ...P.NO_WHEELS, high: { x: 1, y: 0, light: 0.5 } }, grade: { curves: { all: [[0, 0], [0.5, 0.8], [1, 1]] } } }, 4);
+  assert.deepEqual([now(2).text!.color, now(2).text!.align, now(2).text!.back, now(2).flipX], ['#804000', 'left', null, false]);
+  assert.deepEqual([now(4).text!.color, now(4).text!.align, now(4).text!.back, now(4).flipX], ['#FF8000', 'right', '#112233', true]);
+  near(now(2).crop.l, 0.2);
+  near(now(2).wheels!.high.light, 0.25);
+  near(now(2).grade!.curves!.all![1][1], 0.65); // half way between the straight line and 0.8
+  assert.equal(now(0).wheels!.high.x, 0);
+  // Something that is switched off takes its keyframes along. Something at rest does not.
+  let q = { ...p, items: [P.setStop({ ...p.items[0], loop: { kind: 'float', amount: 50, seconds: 2 }, smear: 40 }, 'loop.amount', 1)] };
+  q = { ...q, items: [P.setStop(q.items[0], 'smear', 1)] };
+  assert.equal(P.editItem(q, id, { loop: undefined }, 1).items[0].auto!['loop.amount'], undefined);
+  assert.equal(P.posed(P.editItem(q, id, { smear: undefined }, 1).items[0], 1).smear, 0);
+});
+test('red goes to pink the short way', () => {
+  const only = { hue: 350, width: 20, sat: [0, 100] as [number, number], light: [0, 100] as [number, number], soft: 0, toHue: 0, toSat: 0, toLight: 0 };
+  let i = P.setStop(P.newItem({ type: 'image', name: 'i', grade: { only } }), 'grade.only.hue', 0);
+  i = P.setStop(i, 'grade.only.hue', 4, 20);
+  near(P.posed(i, 2).grade!.only!.hue, 5);
+});
+test('a project from before opens with the same movement', () => {
+  const key = (at: number, x: number, ease: P.Ease) => ({ at, x, y: 0.5, scale: 1 + at, turn: 0, opacity: 1, ease });
+  const old = { ...clip().items[0], keys: [key(0, 0, 'linear'), key(4, 1, 'smooth')], auto: { volume: [{ at: 0, value: 1, ease: 'linear' as const }] } };
+  const { items: [now] } = P.upgrade({ ...P.newProject(), items: [{ ...old, merged: [old] }] });
+  assert.ok(!('keys' in now) && !('keys' in now.merged![0]));
+  near(P.posed(now, 3).x, 0.25);
+  near(P.posed(now, 6).scale, 5);
+  assert.equal(now.auto!.volume.length, 1);
+});
+test('a keyframe for the speed is a point of its curve', () => {
+  let p = clip();
+  const id = p.items[0].id;
+  p = P.toggleRampPoint(p, id, 4);
+  assert.deepEqual(p.items[0].ramp, [{ at: 2, speed: 1 }]);
+  assert.equal(P.lengthOf(p.items[0]), 10, 'it changes nothing yet');
+  assert.ok(P.rampPointAt(p.items[0], 4.01) && !P.rampPointAt(p.items[0], 5));
+  p = P.toggleRampPoint(p, id, 7);
+  p = P.toggleRampPoint(p, id, 4);
+  p = P.toggleRampPoint(p, id, 7);
+  assert.equal(p.items[0].ramp, undefined);
 });
 test('removing the last keyframe keeps the look', () => {
-  const i = P.removeKey(P.setKey(clip().items[0], 5, { x: 0.2 }), 5);
-  assert.equal(i.keys, undefined);
+  const i = P.removePose(P.setStop(P.setPose(clip().items[0], 5), 'x', 5, 0.2), 5);
+  assert.equal(i.auto, undefined);
   assert.equal(i.x, 0.2);
 });
 test('split, trim and speed keep the movement at the same place of the video', () => {
@@ -179,13 +240,13 @@ test('a speed that changes: length, place in the file, cut, trim and sound', () 
   let p = P.newProject();
   p = P.placeItem(p, P.newItem({ type: 'video', name: 'v', media: 'm', start: 2, end: 10, source: 12 }));
   const id = p.items[0].id;
-  p = P.updateItem(p, id, { keys: P.setKey(p.items[0], 4).keys });
+  p = P.updateItem(p, id, { auto: P.setPose(p.items[0], 4).auto });
   const before = P.sourceAt(p.items[0], 4);
   p = P.setRamp(p, id, [{ at: 0, speed: 1 }, { at: 0.5, speed: 1 }, { at: 1, speed: 4 }]);
   const ramped = p.items[0];
   // 4 s at normal speed, then 4 s of the file from 1 to 4 times as fast.
   near(P.lengthOf(ramped), 4 + (4 * Math.log(4)) / 3, 1e-6);
-  near(P.sourceAt(ramped, ramped.keys![0].at), before, 1e-6);
+  near(P.sourceAt(ramped, ramped.auto!.x[0].at), before, 1e-6);
   for (const into of [-1, 0, 2, 4.5, P.lengthOf(ramped), 7]) near(P.intoAt(ramped, P.sourceAt(ramped, into)), into, 1e-6);
   near(P.speedAt(ramped, 1), 1, 1e-6);
   near(P.speedAt(ramped, P.lengthOf(ramped)), 4, 1e-6);

@@ -2,7 +2,7 @@
 import type { FullGrade, Stats } from './grade';
 import type { Lut } from './lut';
 import type { MediaMeta } from './media';
-import type { Project } from './project';
+import { upgrade, type Project } from './project';
 
 export interface Saved { id: string; name: string; changed: number; project: Project; media: MediaMeta[] }
 
@@ -58,7 +58,10 @@ async function run<T>(store: Store, mode: IDBTransactionMode, work: (s: IDBObjec
 
 export const listProjects = async () =>
   (await run<Saved[]>('projects', 'readonly', (s) => s.getAll())).sort((a, b) => b.changed - a.changed);
-export const loadProject = (id: string) => run<Saved | undefined>('projects', 'readonly', (s) => s.get(id));
+export async function loadProject(id: string): Promise<Saved | undefined> {
+  const saved = await run<Saved | undefined>('projects', 'readonly', (s) => s.get(id));
+  return saved && { ...saved, project: upgrade(saved.project) };
+}
 export const saveProject = (saved: Saved) => run('projects', 'readwrite', (s) => s.put(saved));
 export const saveFile = (id: string, file: Blob) => run('files', 'readwrite', (s) => s.put(file, id));
 export const loadFile = (id: string) => run<Blob | undefined>('files', 'readonly', (s) => s.get(id));

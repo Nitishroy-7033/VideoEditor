@@ -23,10 +23,10 @@ test('steady takes away trembling and keeps the ends', () => {
 
 test('a clip keeps its distance to what it follows, and can grow with it', () => {
   const item = newItem({ type: 'text', name: 'T', at: 0, end: 1, x: 0.4, y: 0.3 });
-  const own = { ...item, keys: followKeys(item, line(31), 0, false) };
+  const own = { ...item, ...followKeys(item, line(31), 0, false) };
   const late = posed(own, 0.99);
   assert.ok(Math.abs(late.x - (0.4 + 0.297)) < 0.01 && Math.abs(late.y - 0.3) < 1e-6 && late.scale === 1);
-  const grown = posed({ ...item, keys: followKeys(item, line(31), 0, true) }, 0.99);
+  const grown = posed({ ...item, ...followKeys(item, line(31), 0, true) }, 0.99);
   assert.ok(Math.abs(grown.scale - 1.99) < 0.03);
   assert.ok(Math.abs(grown.y - (0.5 - 0.2 * 1.99)) < 0.01, 'the distance grows with it');
 });
@@ -46,7 +46,7 @@ test('a drawn line becomes a box and points inside it, and a drawn way becomes k
   assert.deepEqual(m.points.map((p) => p.map(Math.round)), [[-1, -1], [1, -1], [0, 1]]);
   const item = newItem({ type: 'image', name: 'I', at: 5, end: 4 });
   const keys = pathKeys(item, [[0, 0], [0.3, 0], [0.3, 0.1]]);
-  assert.deepEqual(keys.map((k) => Math.round(k.at * 100) / 100), [0, 3, 4]);
+  assert.deepEqual(keys.auto!.x.map((k) => Math.round(k.at * 100) / 100), [0, 3, 4]);
 });
 
 test('a place in a shaky file is found in the steady picture, and back', () => {

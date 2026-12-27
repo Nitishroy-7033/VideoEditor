@@ -134,7 +134,8 @@ test('layouts: a cell has the shape of its picture part, also for upright pictur
 
 test('anchor point: the picture stays where it is, also at every keyframe', () => {
   let item = P.newItem({ type: 'image', name: 'x', x: 0.4, y: 0.6, scale: 0.5, turn: 30 });
-  item = P.setKey(P.setKey(item, 0), 2, { x: 0.7, scale: 1.5, turn: -80 });
+  item = P.setPose(P.setPose(item, 0), 2);
+  for (const [path, value] of [['x', 0.7], ['scale', 1.5], ['turn', -80]] as const) item = P.setStop(item, path, 2, value);
   const [w, h, W, H] = [1280, 500, 1280, 720];
   const middle = (i: P.Item, t: number) => { const n = P.posed(i, t); const d = A.toMiddle(n, w * n.scale, h * n.scale, n.turn); return [n.x * W + d[0], n.y * H + d[1]]; };
   const next = { ...item, ...A.setAnchor(item, 0, 1, [w, h, W, H]) };
@@ -142,7 +143,11 @@ test('anchor point: the picture stays where it is, also at every keyframe', () =
   assert.notEqual(next.x, item.x);
   const back = { ...next, ...A.setAnchor(next, 0.5, 0.5, [w, h, W, H]) };
   assert.equal(back.ax, undefined);
-  back.keys!.forEach((k, i) => near(k.x, item.keys![i].x));
+  back.auto!.x.forEach((k, i) => near(k.value, item.auto!.x[i].value));
+  // Only the size has keyframes: the place gets some too, so the picture grows around the same spot.
+  const grows = P.setStop(P.setStop(P.newItem({ type: 'image', name: 'x' }), 'scale', 0), 'scale', 2, 3);
+  const moved = { ...grows, ...A.setAnchor(grows, 0, 0, [w, h, W, H]) };
+  for (const t of [0, 1, 2]) middle(moved, t).forEach((v, i) => near(v, middle(grows, t)[i], 1e-6));
 });
 
 test('scene changes: hard cuts are found, movement and a flash are not', () => {

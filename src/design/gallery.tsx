@@ -79,6 +79,10 @@ function Gallery() {
         <SliderRow label="Temperature" tone="temp" value={0} onChange={() => {}} />
         <SliderRow label="Hue" tone="hue" min={0} max={360} value={120} onChange={() => {}} />
         <SpanRow label="From and to" value={span} onChange={setSpan} />
+        <div className="grid3"><NumField label="None" caption="No keyframe" unit="px" value={48} onChange={() => {}} keyed={{ state: 'none', toggle: () => {} }} /><NumField label="Other" caption="Has some" unit="px" value={48} onChange={() => {}} keyed={{ state: 'other', toggle: () => {} }} /><NumField label="Here" caption="One is here" unit="px" value={48} onChange={() => {}} keyed={{ state: 'here', toggle: () => {} }} /></div>
+        <ColorField label="Color with keyframes" value={accent.toUpperCase()} onChange={setAccent} keyed={{ state: 'other', toggle: () => {} }} />
+        <Select label="Choice with keyframes" value="a" options={[['a', 'Fade'], ['b', 'Slide']]} onChange={() => {}} keyed={{ state: 'none', toggle: () => {} }} />
+        <Segmented label="Switch with keyframes" options={['Fit', 'Fill'] as const} value={seg} onChange={setSeg} keyed={{ state: 'here', toggle: () => {} }} />
         <Range look="mini" label="Small" value={value} onChange={setValue} />
         <SwitchRow label="Face tracking" on={on} onChange={setOn} />
         <SwitchRow label="Hand tracking" on={!on} onChange={(v) => setOn(!v)} />

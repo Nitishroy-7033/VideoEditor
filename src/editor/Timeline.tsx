@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { PEAKS_PER_SECOND, type Media } from '../model/media';
-import { addTrack, clamp, closeGapAt, closeGaps, copyTrack, endOf, HIGHEST, isLocked, isOnly, type Item, itemById, kindFor, lengthOf, LOWEST, moveItems, moveTrack, onlyTrack, placeItem, removeTrack, sourceAt, type Track, type TrackKind, trimLinked, updateTrack, withLinks } from '../model/project';
+import { addTrack, clamp, closeGapAt, closeGaps, copyTrack, endOf, HIGHEST, isLocked, isOnly, type Item, itemById, keyTimes, kindFor, lengthOf, LOWEST, moveItems, moveTrack, onlyTrack, placeItem, removeTrack, sourceAt, type Track, type TrackKind, trimLinked, updateTrack, withLinks } from '../model/project';
 import { rangeOf, setRange } from '../model/output';
 import { token } from './look';
 import { onTime, type Editor } from './useEditor';
@@ -504,9 +504,9 @@ function Clip({ item, at, zoom, view, moving, media, selected, alone, locked, mo
       {item.tIn && <span className="clip__fade" style={{ width: Math.min(width, item.tIn.seconds * zoom) }} />}
       {item.tOut && <span className="clip__fade clip__fade--out" style={{ width: Math.min(width, item.tOut.seconds * zoom) }} />}
       {sound && (item.type === 'audio' || item.type === 'video') && to > from && <VolumeLine ed={sound} item={item} zoom={zoom} from={from} to={to} locked={locked} />}
-      {item.keys?.map((k) => k.at > -0.001 && k.at * zoom <= width + 0.5 && (
-        <button key={k.at} type="button" className="clip__key" style={{ left: k.at * zoom }} title="Keyframe" aria-label={`Keyframe at ${label(item.at + k.at, 0.1)}`}
-          onPointerDown={(e) => { if (!e.button) { e.stopPropagation(); onKey(Math.min(k.at, lengthOf(item) - 0.001)); } }} onClick={(e) => e.stopPropagation()} />
+      {item.auto && keyTimes(item, Object.keys(item.auto).filter((path) => !sound || path !== 'volume')).map((at) => at > -0.001 && at * zoom <= width + 0.5 && (
+        <button key={at} type="button" className="clip__key" style={{ left: at * zoom }} title="Keyframe" aria-label={`Keyframe at ${label(item.at + at, 0.1)}`}
+          onPointerDown={(e) => { if (!e.button) { e.stopPropagation(); onKey(Math.min(at, lengthOf(item) - 0.001)); } }} onClick={(e) => e.stopPropagation()} />
       ))}
       {selected && alone && !locked && (
         <>

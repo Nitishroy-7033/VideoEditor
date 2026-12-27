@@ -286,7 +286,7 @@ describe('arrange', { concurrency: 2 }, () => {
     await go(app, 0);
     await app.ed((e) => e.toggleKey());
     await app.page.locator('.sect', { has: app.page.getByRole('heading', { name: 'Place' }) }).first().getByRole('button', { name: 'Reset' }).first().click();
-    assert.deepEqual(await app.ed((e) => [e.item.ax, e.item.keys[0].x, e.item.keys[0].scale]), [undefined, 0.5, 1]);
+    assert.deepEqual(await app.ed((e) => [e.item.ax, e.item.auto.x[0].value, e.item.auto.scale[0].value]), [undefined, 0.5, 1]);
     await go(app, 2);
     (await frame()).forEach((v, i) => assert.ok(Math.abs(v - later[i]) < 0.6, 'the later keyframe moved'));
     await app.healthy();

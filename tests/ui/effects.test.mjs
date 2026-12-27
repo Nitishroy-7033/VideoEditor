@@ -102,8 +102,8 @@ describe('effects', { concurrency: 3 }, () => {
     await button(app, 'A thing').click();
     // At 1 s the square is at 180, 140 and 90 wide, in a picture of 640 x 360.
     await drag(app, [[176 / 640, 136 / 360], [274 / 640, 234 / 360]]);
-    await app.page.waitForFunction(() => window.editor.item?.keys?.length > 1, null, { timeout: 60000 });
-    const ways = await app.ed((e) => { const k = e.item.keys; const v = e.project.items.find((i) => i.type === 'video'); return { first: k[0], last: k.at(-1), v: v.at, text: e.item.at }; });
+    await app.page.waitForFunction(() => window.editor.item?.auto?.x?.length > 1, null, { timeout: 60000 });
+    const ways = await app.ed((e) => { const k = e.item.auto.x.map((s, n) => ({ at: s.at, x: s.value, y: e.item.auto.y[n].value })); const v = e.project.items.find((i) => i.type === 'video'); return { first: k[0], last: k.at(-1), v: v.at, text: e.item.at }; });
     // The text begins at 1 s and the square goes 100 pixels a second to the right, 20 down.
     const seconds = ways.last.at - ways.first.at;
     assert.ok(seconds > 1.8, `followed for ${seconds} s`);
@@ -165,12 +165,12 @@ describe('effects', { concurrency: 3 }, () => {
     await app.page.getByRole('tab', { name: 'Animate' }).click();
     await button(app, 'Draw the way in the picture').click();
     await drag(app, [[0.1, 0.5], [0.5, 0.2], [0.9, 0.5]]);
-    await app.page.waitForFunction(() => window.editor.item.keys?.length >= 3);
+    await app.page.waitForFunction(() => window.editor.item.auto?.x?.length >= 3);
     await app.seek(1.5);
     await app.shot('drawn-way');
     const sharp = await app.color(0.5, 0.36);
     // 80 % of the picture in 3 s is slow. Half a second makes the smear easy to see.
-    await app.ed((e) => e.edit({ keys: [{ at: 0, x: 0.1, y: 0.5, scale: 0.3, turn: 0, opacity: 1, ease: 'linear' }, { at: 0.5, x: 0.9, y: 0.5, scale: 0.3, turn: 0, opacity: 1, ease: 'linear' }] }));
+    await app.ed((e) => e.edit({ auto: { x: [{ at: 0, value: 0.1, ease: 'linear' }, { at: 0.5, value: 0.9, ease: 'linear' }], y: [{ at: 0, value: 0.5, ease: 'linear' }] } }));
     await app.seek(0.25);
     const edge = await app.color(0.36, 0.42);
     await app.ed((e) => e.edit({ smear: 100 }));
@@ -183,7 +183,7 @@ describe('effects', { concurrency: 3 }, () => {
     const box = app.page.getByRole('slider', { name: /to the next keyframe: start/ });
     await box.focus();
     for (let i = 0; i < 6; i++) await app.page.keyboard.press('ArrowRight');
-    assert.ok(near(await app.ed((e) => e.item.keys[0].curve[0]), 0.55, 0.011));
+    assert.ok(near(await app.ed((e) => e.item.auto.x[0].curve[0]), 0.55, 0.011));
     await app.shot('own-curve');
     await app.healthy();
     await app.page.context().close();

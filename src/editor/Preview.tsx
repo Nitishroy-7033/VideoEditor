@@ -2,7 +2,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { boxOf, itemsAt } from '../engine/draw';
-import { clamp, editItem, isLocked, isVisual, lengthOf, posed, ratioValue, sceneSize, type Item } from '../model/project';
+import { clamp, editItem, isLocked, isVisual, keyTimes, lengthOf, posed, ratioValue, sceneSize, valueAt, type Item } from '../model/project';
 import { LookOver } from './colorPanels';
 import { useTime, type Editor } from './useEditor';
 
@@ -232,17 +232,21 @@ function Pen({ ed, kind }: { ed: Editor; kind: 'mask' | 'path' | 'follow' }) {
 const MANY = 24; // more keyframes than this are from a tracker, and their dots would hide the picture
 /** The way that a clip with keyframes takes. A dot is a keyframe; a click goes there. */
 function Way({ ed, item }: { ed: Editor; item: Item }) {
-  const { keys } = item;
   const long = lengthOf(item);
-  const points = useMemo(() => (keys && keys.length > 1 ? Array.from({ length: 81 }, (_, i): Point => { const p = posed(item, item.at + (long * i) / 80); return [p.x, p.y]; }) : []), [item, keys, long]);
+  const keys = useMemo(() => keyTimes(item, ['x', 'y']), [item]);
+  const place = (at: number): Point => [valueAt(item, 'x', item.at + at), valueAt(item, 'y', item.at + at)];
+  const points = useMemo(() => (keys.length > 1 ? Array.from({ length: 81 }, (_, i) => place((long * i) / 80)) : []), [item, keys, long]);
   if (!points.some(([x, y]) => Math.abs(x - points[0][0]) + Math.abs(y - points[0][1]) > 0.01)) return null;
   return (
     <>
       <svg className="scene__way" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden><path d={lineOf(points)} /></svg>
-      {keys!.length <= MANY && keys!.map((key, i) => (
-        <button key={key.at} type="button" className="scene__stop" aria-label={`Go to keyframe ${i + 1}`} style={{ left: `${key.x * 100}%`, top: `${key.y * 100}%` }}
-          onPointerDown={(e) => e.stopPropagation()} onClick={() => { ed.engine.pause(); ed.engine.seek(item.at + clamp(key.at, 0, long - 1e-3)); }} />
-      ))}
+      {keys.length <= MANY && keys.map((at, i) => {
+        const [x, y] = place(at);
+        return (
+          <button key={at} type="button" className="scene__stop" aria-label={`Go to keyframe ${i + 1}`} style={{ left: `${x * 100}%`, top: `${y * 100}%` }}
+            onPointerDown={(e) => e.stopPropagation()} onClick={() => { ed.engine.pause(); ed.engine.seek(item.at + clamp(at, 0, long - 1e-3)); }} />
+        );
+      })}
     </>
   );
 }

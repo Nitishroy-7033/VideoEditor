@@ -1,7 +1,7 @@
 /** The structure of the Edit screen: several clips as one, layouts for several pictures, the anchor point, cuts at scene changes. */
 import {
-  clamp, copyItems, endOf, forwardItem, intoAt, isFree, isLocked, itemById, lengthOf, MAX_STILL, moveItems, newItem, newTrack, placeItem, ratioValue, SHORTEST, splitItems, trimItem,
-  updateItem, withLinks, type Item, type Project, type Track,
+  clamp, copyItems, endOf, forwardItem, intoAt, isFree, isLocked, itemById, keyTimes, lengthOf, MAX_STILL, moveItems, newItem, newTrack, noAuto, placeItem, posed, ratioValue, SHORTEST, splitItems, stopAt,
+  trimItem, updateItem, withLinks, type Item, type Project, type Stop, type Track,
 } from './project.ts';
 
 const isPicture = (i: Item) => i.type === 'video' || i.type === 'image';
@@ -119,7 +119,7 @@ export function fillCell(cell: Cell, picture: number, scene: number): Partial<It
   const high = picture < shape ? Math.min(0.47, (1 - picture / shape) / 2) : 0;
   return {
     crop: { l: wide, r: wide, t: high, b: high }, fit: 'fit', scale: shape >= scene ? cell.w : cell.h,
-    x: cell.x + cell.w / 2, y: cell.y + cell.h / 2, turn: 0, ax: undefined, ay: undefined, keys: undefined,
+    x: cell.x + cell.w / 2, y: cell.y + cell.h / 2, turn: 0, ax: undefined, ay: undefined,
   };
 }
 
@@ -164,7 +164,7 @@ export function layoutItems(p: Project, ids: string[], layout: Layout, ratioOf: 
   const [next, order] = together(p, pictures.map((i) => i.id));
   const scene = ratioValue(p.ratio);
   const cells = cellsOf(layout, order.length, scene);
-  return order.reduce((q, id, n) => updateItem(q, id, fillCell(cells[n], ratioOf(itemById(q, id)!), scene)), next);
+  return order.reduce((q, id, n) => { const item = itemById(q, id)!; return updateItem(q, id, { ...fillCell(cells[n], ratioOf(item), scene), ...noAuto(item, 'x', 'y', 'scale', 'turn', 'crop', 'fit') }); }, next);
 }
 
 /** Small, in a corner of the scene. -1 is left and top, 1 is right and bottom. */
@@ -173,7 +173,7 @@ export function toCorner(item: Item, side: -1 | 1, up: -1 | 1, picture: number, 
   const scale = item.scale <= 0.6 ? item.scale : SMALL; // one that is small already keeps its size
   const [w, h] = [scale * Math.min(1, shape / scene), scale * Math.min(1, scene / shape)];
   const [mx, my] = [EDGE * Math.min(1, 1 / scene), EDGE * Math.min(1, scene)];
-  return { x: 0.5 + side * (0.5 - mx - w / 2), y: 0.5 + up * (0.5 - my - h / 2), scale, turn: 0, fit: 'fit', ax: undefined, ay: undefined, keys: undefined };
+  return { x: 0.5 + side * (0.5 - mx - w / 2), y: 0.5 + up * (0.5 - my - h / 2), scale, turn: 0, fit: 'fit', ax: undefined, ay: undefined, ...noAuto(item, 'x', 'y', 'scale', 'turn', 'fit') };
 }
 
 /* ---------- Anchor point ---------- */
@@ -185,6 +185,7 @@ export function toMiddle(item: Pick<Item, 'ax' | 'ay'>, w: number, h: number, tu
   return [dx * Math.cos(a) - dy * Math.sin(a), dx * Math.sin(a) + dy * Math.cos(a)];
 }
 
+const WAY = ['x', 'y', 'scale', 'turn'] as const;
 /** Another anchor point, with the picture where it is. `w` and `h` are its size at 100 %, for a scene of W x H. */
 export function setAnchor(item: Item, ax: number, ay: number, [w, h, W, H]: [number, number, number, number]): Partial<Item> {
   const next = { ax: clamp(ax, 0, 1), ay: clamp(ay, 0, 1) };
@@ -194,7 +195,13 @@ export function setAnchor(item: Item, ax: number, ay: number, [w, h, W, H]: [num
   };
   const { x, y } = moved(item);
   const plain = next.ax === 0.5 && next.ay === 0.5;
-  return { ax: plain ? undefined : next.ax, ay: plain ? undefined : next.ay, x, y, ...(item.keys && { keys: item.keys.map(moved) }) };
+  // While the size or the turn changes, the way to the middle does too. So the place gets a keyframe at each of theirs.
+  const times = keyTimes(item, WAY);
+  const place = (key: 'x' | 'y') => times.map((at): Stop => {
+    const time = item.at + at;
+    return { ...WAY.map((path) => stopAt(item, path, time)).find(Boolean)!, at, value: moved(posed(item, time))[key] };
+  });
+  return { ax: plain ? undefined : next.ax, ay: plain ? undefined : next.ay, x, y, ...(times.length && { auto: { ...item.auto, x: place('x'), y: place('y') } }) };
 }
 
 /* ---------- Scene changes ---------- */

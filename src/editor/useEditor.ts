@@ -595,8 +595,7 @@ export function useEditor() {
     if (!own || !P.isVisual(own)) return say('Select a video, picture or text clip first');
     if (lockedNote(own.id)) return;
     if (time < own.at - 1e-3 || time > P.endOf(own) + 1e-3) return say('Put the playhead on the clip first');
-    const { keys, x, y, scale, turn, opacity } = P.keyAt(own, time) ? P.removeKey(own, time) : P.setKey(own, time);
-    change((p) => P.updateItem(p, own.id, { keys, x, y, scale, turn, opacity }));
+    change((p) => P.updateItem(p, own.id, P.isPosed(own, time) ? P.removePose(own, time) : P.setPose(own, time)));
   }, [change, engine, lockedNote, say, selected]);
 
   /** A keyframe for one value, like `volume` or `adjust.exposure`, at the playhead. */
@@ -606,6 +605,14 @@ export function useEditor() {
     if (!own || lockedNote(own.id)) return;
     if (time < own.at - 1e-3 || time > P.endOf(own) + 1e-3) return say('Put the playhead on the clip first');
     change((p) => ({ ...p, items: p.items.map((i) => (i.id !== own.id ? i : P.stopAt(i, path, time) ? P.removeStop(i, path, time) : P.setStop(i, path, time))) }));
+  }, [change, engine, lockedNote, say, selected]);
+  /** The same for the speed: a point of its curve. */
+  const toggleRamp = useCallback(() => {
+    const own = P.itemById(history.current.now, selected);
+    const { time } = engine;
+    if (!own || lockedNote(own.id)) return;
+    if (time < own.at - 1e-3 || time > P.endOf(own) + 1e-3) return say('Put the playhead on the clip first');
+    change((p) => P.toggleRampPoint(p, own.id, time));
   }, [change, engine, lockedNote, say, selected]);
 
   const marker = useCallback(() => change((p) => P.toggleMarker(p, engine.time)), [change, engine]);
@@ -691,7 +698,9 @@ export function useEditor() {
   const pickColor = useCallback((x: number, y: number) => {
     setPicking(false);
     const found = engine.colorAt(x, y);
-    if (!found || !item) return;
+    const plain = P.itemById(history.current.now, selected);
+    if (!found || !plain) return;
+    const item = P.posed(plain, engine.time);
     const [r, g, b] = found;
     if (picking === 'only') return edit({ grade: { ...item.grade, only: onlyLike(r, g, b, item.grade?.only) } });
     if (picking === 'chroma') {
@@ -704,7 +713,7 @@ export function useEditor() {
       temperature: Math.round(P.clamp(temperature + ((b - r) / 255) * 150, -100, 100)),
       tint: Math.round(P.clamp(tint + ((g - (r + b) / 2) / 255) * 150, -100, 100)),
     } });
-  }, [edit, engine, item, picking]);
+  }, [edit, engine, picking, selected]);
 
   /* ---------- Drawing in the picture, and following ---------- */
 
@@ -765,7 +774,7 @@ export function useEditor() {
         const at = spots[found.indexOf(face)];
         here.mask = { ...here.mask, x: at.x, y: at.y, w: ((face.w / cw) * place.w * 1.3) / W, h: ((face.h / ch) * place.h * 1.6) / H };
       }
-      change((q) => P.updateItem(q, now.id, what === 'mask' ? { mask: here.mask, ...followMask({ ...now, mask: here.mask }, spots, time, grow) } : { keys: followKeys({ ...here, keys: undefined }, spots, time, grow) }));
+      change((q) => P.updateItem(q, now.id, what === 'mask' ? { mask: here.mask, ...followMask({ ...now, mask: here.mask }, spots, time, grow) } : followKeys(here, spots, time, grow)));
       const last = spots.at(-1)!.time;
       say(last < to - 0.25 ? `Followed until ${tc(last)}. After that it was not found` : 'It follows now. Every keyframe can be changed', true);
     } catch (e) {
@@ -781,7 +790,7 @@ export function useEditor() {
     const plain = P.itemById(history.current.now, selected);
     if (!plain || !drawing || lockedNote(plain.id)) return;
     if (drawing.kind === 'follow') return void follow(drawing.what, drawing.grow, points);
-    if (drawing.kind === 'path') return change((p) => P.updateItem(p, plain.id, { keys: pathKeys({ ...P.posed(plain, engine.time), keys: undefined }, points) }));
+    if (drawing.kind === 'path') return change((p) => P.updateItem(p, plain.id, pathKeys(plain, points)));
     const [W, H] = P.sceneSize(history.current.now.ratio);
     const now = P.posed(plain, engine.time);
     const file = media.current.find((m) => m.id === plain.media);
@@ -806,7 +815,7 @@ export function useEditor() {
     settings, setSettings, zoom, setZoom, tool, setTool, loop, setLoop, picking, setPicking, pickColor, drawing, setDrawing, drawn, follow,
     projects, openProject, newProject, duplicateProject, deleteProject,
     importFiles, addMedia, removeMedia, addShape, addSticker, addSound, addText, addEffect, addTransition, applyTemplate,
-    color, split, splitOne, link, linked, remove, duplicate, copy, paste, detach, setSpeed, setRamp, toggleStop, marker, record, recording, ...editTools,
+    color, split, splitOne, link, linked, remove, duplicate, copy, paste, detach, setSpeed, setRamp, toggleRamp, toggleStop, marker, record, recording, ...editTools,
   };
 }
 
