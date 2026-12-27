@@ -1,8 +1,8 @@
 // How a clip sounds. Playback and export both use this, so they sound the same.
-import { PEAKS_PER_SECOND, type MediaMeta } from '../model/media';
-import { fadeShape } from '../model/audio';
-import { endOf, lengthOf, sourceAt, trackLevel, valueAt, type Item, type Project } from '../model/project';
-import { isLoaded, isReady, loadEffects, STAGES, type Stage, type StageKind } from './effects';
+import { PEAKS_PER_SECOND, type MediaMeta } from '../model/media.ts';
+import { effectKeys, fadeShape, isUsed } from '../model/audio.ts';
+import { clamp, endOf, intoAt, lengthOf, posed, sourceAt, trackLevel, valueAt, type Item, type Project } from '../model/project.ts';
+import { glide, isLoaded, isReady, line, loadEffects, put, STAGES, type Put, type Stage, type StageKind } from './effects.ts';
 
 type MediaOf = (id?: string) => MediaMeta | undefined;
 
@@ -14,13 +14,14 @@ function heard(item: Item, media: MediaMeta | undefined, time: number): boolean 
   const place = (t: number) => sourceAt(item, t - item.at) * PEAKS_PER_SECOND;
   const from = Math.max(item.start * PEAKS_PER_SECOND, place(time - 0.45));
   const to = Math.min(item.end * PEAKS_PER_SECOND, place(time + 0.2));
-  for (let i = Math.floor(from); i < to; i++) if (media.peaks[i] * item.volume > HEARD) return true;
+  const volume = (i: number) => (item.auto?.volume ? valueAt(item, 'volume', item.at + intoAt(item, i / PEAKS_PER_SECOND)) : item.volume);
+  for (let i = Math.floor(from); i < to; i++) if (media.peaks[i] * volume(i) > HEARD) return true;
   return false;
 }
 
 /** 0 when no other clip is heard, 1 when one is, and in between for a soft change. */
 function talk(p: Project, item: Item, time: number, mediaOf: MediaOf): number {
-  const others = p.items.filter((o) => o.id !== item.id && (o.type === 'audio' || o.type === 'video') && !o.duck && o.volume > 0
+  const others = p.items.filter((o) => o.id !== item.id && (o.type === 'audio' || o.type === 'video') && !isUsed(o, 'duck') && isUsed(o, 'volume')
     && time < endOf(o) + 1 && time > o.at - 1 && trackLevel(p, o.track) > 0);
   if (!others.length) return 0;
   let n = 0;
@@ -36,7 +37,8 @@ export function loudness(p: Project, item: Item, time: number, mediaOf: MediaOf)
   let v = valueAt(item, 'volume', time) * layer;
   if (item.fadeIn > 0) v *= fadeShape(into / item.fadeIn);
   if (item.fadeOut > 0) v *= fadeShape(left / item.fadeOut);
-  if (item.duck && v) v *= 1 - (item.duck / 100) * talk(p, item, time, mediaOf);
+  const duck = clamp(valueAt(item, 'duck', time), 0, 100);
+  if (duck && v) v *= 1 - (duck / 100) * talk(p, item, time, mediaOf);
   return v;
 }
 
@@ -46,7 +48,10 @@ export function panner(ctx: BaseAudioContext, pan = 0): StereoPannerNode {
   return new StereoPannerNode(ctx, { pan, channelCount: 2, channelCountMode: 'explicit' });
 }
 
-/** Everything that changes the sound of one clip, one behind the other. Only what is switched on is there. */
+/** So often the values of a clip with keyframes are set in an export. In between they go in a straight line. */
+const STEPS = 50; // for each second
+
+/** Everything that changes the sound of one clip, one behind the other. Only what is switched on is there, or will be by a keyframe. */
 export class Chain {
   readonly input: GainNode;
   readonly gain: GainNode;
@@ -55,6 +60,7 @@ export class Chain {
   private ctx: BaseAudioContext;
   private out: AudioNode;
   private since: number;
+  private turned = false; // it has a volume, so the next one can be reached from there
 
   /** `since`: the time of the project when the sound starts, for effects that move. */
   constructor(ctx: BaseAudioContext, out: AudioNode, since = 0) {
@@ -72,7 +78,40 @@ export class Chain {
     this.connect();
   }
 
-  set(item: Item) {
+  /** The clip as it sounds at this time of the project. */
+  set(item: Item, time: number) {
+    const fresh = this.build(item);
+    const keys = effectKeys(item);
+    const now = keys ? posed({ ...item, auto: keys }, time) : item;
+    for (const stage of this.stages.values()) stage.set(now, keys && !fresh.includes(stage) ? glide(this.ctx) : put);
+  }
+
+  /** The volume at this moment. With keyframes it changes with every picture, so it goes there softly. */
+  turn(level: number, soft: boolean) {
+    (soft && this.turned ? glide(this.ctx) : put)(this.gain.gain, level);
+    this.turned = true;
+  }
+
+  /** For an export: the values of all this time at once. The steps are the same in every piece, so nothing jumps where two of them meet. */
+  run(item: Item, from: number, to: number) {
+    const keys = effectKeys(item);
+    if (!keys) return this.set(item, from);
+    this.build(item);
+    const own = { ...item, auto: keys };
+    const draw = line();
+    const step = (time: number) => {
+      const now = posed(own, time);
+      const go: Put = (param, value) => draw(param, value, time - this.since);
+      for (const stage of this.stages.values()) stage.set(now, go);
+    };
+    step(from);
+    for (let n = Math.floor(from * STEPS + 1e-6) + 1; n / STEPS < to; n++) step(n / STEPS);
+    step(to);
+  }
+
+  /** Puts the stages together that this clip needs at any time. So nothing is taken apart while it plays. Gives the new ones. */
+  private build(item: Item): Stage[] {
+    const fresh: Stage[] = [];
     const wanted = STAGES.filter((s) => s.on(item));
     if (wanted.some((s) => s.file) && !isLoaded(this.ctx, item)) loadEffects(this.ctx, [item]).catch(() => {});
     const now = wanted.filter((s) => !s.file || isReady(this.ctx, s.file));
@@ -80,10 +119,10 @@ export class Chain {
     if (order !== this.order) {
       this.order = order;
       for (const [kind, stage] of this.stages) if (!now.some((s) => s.kind === kind)) { stage.close(); this.stages.delete(kind); }
-      for (const s of now) if (!this.stages.has(s.kind)) this.stages.set(s.kind, s.make(this.ctx, this.since));
+      for (const s of now) if (!this.stages.has(s.kind)) { const stage = s.make(this.ctx, this.since); this.stages.set(s.kind, stage); fresh.push(stage); }
       this.connect();
     }
-    for (const stage of this.stages.values()) stage.set(item);
+    return fresh;
   }
 
   /** The volume comes before echo and reverb, so they go on after the end of the clip. */

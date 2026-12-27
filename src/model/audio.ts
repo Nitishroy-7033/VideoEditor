@@ -1,6 +1,6 @@
 /** Changes and measurements of sound. Plain functions only: no screen code, no audio nodes. */
 import {
-  clamp, copyItem, endOf, intoAt, isFree, isLocked, itemById, lengthOf, placeItem, SHORTEST, sourceAt, splitItems, totalLength, trimItem, withLinks,
+  clamp, copyItem, endOf, intoAt, isFree, isLocked, itemById, lengthOf, noAuto, placeItem, SHORTEST, SOUND, sourceAt, splitItems, totalLength, trimItem, valuesOf, withLinks,
   type Item, type Project,
 } from './project.ts';
 
@@ -26,10 +26,17 @@ export const ECHO_GAP = 0.3;
 export const ECHO_BACK = 0.4;
 export const REVERB_SECONDS = 1.8;
 
-/** How long a clip can be heard after its end, until its echo and reverb are 60 dB quieter. */
+/** Is this value anything else than 0 at some time of the clip? */
+export const isUsed = (item: Item, path: string) => valuesOf(item, path).some(Boolean);
+/** The keyframes of the sound effects. Volume and "give way" are not among them, because they are not nodes of their own. */
+export function effectKeys(item: Item): Item['auto'] {
+  const own = Object.entries(item.auto ?? {}).filter(([path]) => { const top = path.split('.')[0]; return top !== 'volume' && top !== 'duck' && (SOUND as readonly string[]).includes(top); });
+  return own.length ? Object.fromEntries(own) : undefined;
+}
+
+/** How long a clip can be heard after its end, until its echo and reverb are 60 dB quieter. With keyframes: at most. */
 export function tailOf(item: Item): number {
-  const { echo, gap = ECHO_GAP, reverb } = item.fx ?? {};
-  return (echo ? gap * (1 + Math.ceil(Math.log(0.001) / Math.log(ECHO_BACK))) : 0) + (reverb ? REVERB_SECONDS : 0);
+  return (isUsed(item, 'fx.echo') ? Math.max(...valuesOf(item, 'fx.gap')) * (1 + Math.ceil(Math.log(0.001) / Math.log(ECHO_BACK))) : 0) + (isUsed(item, 'fx.reverb') ? REVERB_SECONDS : 0);
 }
 
 /** The shape of a fade from 0 to 1. Two of them over each other always have the same loudness together. */
@@ -44,7 +51,7 @@ export function onlyClip(p: Project, id: string): Project | null {
   const item = itemById(p, id);
   if (!item || !isSound(item)) return null;
   const track = { id: item.track, kind: 'audio' as const, name: '', locked: false, hidden: false, muted: false };
-  return { ...p, volume: undefined, tracks: [track], items: [{ ...item, at: 0, duck: undefined, volume: item.volume || (item.auto?.volume ? 0 : 1) }] };
+  return { ...p, volume: undefined, tracks: [track], items: [{ ...item, at: 0, duck: undefined, ...noAuto(item, 'duck'), volume: item.volume || (item.auto?.volume ? 0 : 1) }] };
 }
 
 /* ---------- Volume ---------- */

@@ -151,7 +151,11 @@ registerProcessor('hiss', class extends Effect {
 
 /** Makes the sound louder, but never lets it over -1 dB. It hears 3 ms ahead, so a loud moment is turned down before it comes. */
 registerProcessor('limit', class extends Effect {
-  static get parameterDescriptors() { return [{ name: 'drive', defaultValue: 1, minValue: 1, maxValue: 16, automationRate: 'k-rate' }]; }
+  static get parameterDescriptors() { return [
+    { name: 'drive', defaultValue: 1, minValue: 1, maxValue: 16, automationRate: 'k-rate' },
+    // With keyframes this amount, 0 to 1, is used and not the drive. From 0 on the first 5% bring the limiter in.
+    { name: 'moving', defaultValue: -1, minValue: -1, maxValue: 1, automationRate: 'k-rate' },
+  ]; }
 
   constructor() {
     super();
@@ -164,8 +168,10 @@ registerProcessor('limit', class extends Effect {
     this.gain = 1;
   }
 
-  process([input], [output], { drive: [drive] }) {
+  process([input], [output], { drive: [own], moving: [amount] }) {
     const { size, need, soft } = this;
+    const drive = amount < 0 ? own : 10 ** ((18 * amount) / 20);
+    const part = amount < 0 ? 1 : Math.min(1, amount / 0.05);
     const back = 1 - Math.exp(-1 / (0.08 * sampleRate));
     const top = 10 ** (-1 / 20);
     for (let i = 0; i < output[0].length; i++) {
@@ -184,7 +190,7 @@ registerProcessor('limit', class extends Effect {
       this.gain = Math.min(least, this.gain + (1 - this.gain) * back);
       this.sum += this.gain - soft[this.at];
       soft[this.at] = this.gain;
-      const by = this.sum / size;
+      const by = part < 1 ? 1 - part + (part * this.sum) / size : this.sum / size;
       for (let c = 0; c < output.length; c++) output[c][i] *= by;
       this.at = (this.at + 1) % size;
     }

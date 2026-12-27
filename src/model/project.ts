@@ -371,7 +371,7 @@ function between<T extends { at: number; ease: Ease; curve?: Curve }>(list: T[],
 
 /** What a value is while the clip does not have it. Without a line here: 0. */
 const REST: Record<string, unknown> = {
-  ax: 0.5, ay: 0.5, 'effect.x': 0.3, 'effect.y': 0.25, 'text.bar': null, 'wheels.low': NO_WHEEL, 'wheels.mid': NO_WHEEL, 'wheels.high': NO_WHEEL, 'wheels.all': NO_WHEEL,
+  ax: 0.5, ay: 0.5, 'fx.gap': 0.3 /* ECHO_GAP */, 'effect.x': 0.3, 'effect.y': 0.25, 'text.bar': null, 'wheels.low': NO_WHEEL, 'wheels.mid': NO_WHEEL, 'wheels.high': NO_WHEEL, 'wheels.all': NO_WHEEL,
 };
 const CURVES = 'grade.curves.';
 const restOf = (path: string): unknown => (path in REST ? REST[path] : path.startsWith(CURVES) ? startCurve(path.slice(CURVES.length) as CurveKey) : 0);

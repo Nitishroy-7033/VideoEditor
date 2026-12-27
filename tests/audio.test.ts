@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { line, STAGES } from '../src/engine/effects.ts';
+import { loudness } from '../src/engine/sound.ts';
 import * as A from '../src/model/audio.ts';
+import type { MediaMeta } from '../src/model/media.ts';
 import { LoudnessMeter } from '../src/model/loudness.ts';
 import { fineMatch, roughMatch } from '../src/model/match.ts';
 import * as P from '../src/model/project.ts';
@@ -183,4 +186,83 @@ test('the sound of a video takes its effects and volume keyframes along, and the
   const [own, made] = [P.itemById(p, 'v')!, P.itemById(p, id)!];
   assert.deepEqual([made.pitch, made.fx, made.auto], [3, { echo: 40 }, video.auto]);
   assert.deepEqual([P.valueAt(own, 'volume', 1), own.auto, own.fx], [0, undefined, undefined]);
+});
+
+/* ---------- Keyframes of the sound effects ---------- */
+
+/** A clip with keyframes: path, then pairs of time and value. */
+const keyed = (item: P.Item, path: string, ...stops: [number, number][]) => stops.reduce((i, [at, v]) => P.setStop(i, path, item.at + at, v), item);
+
+test('keyframes: an effect is there when it is used at any time, and the tail is as long as the longest', () => {
+  const on = (i: P.Item) => STAGES.filter((s) => s.on(i)).map((s) => s.kind).join();
+  assert.equal(on(sound({ fx: {}, eq: { low: 0, mid: 0, high: 0 } })), '');
+  assert.equal(on(keyed(sound(), 'fx.reverb', [0, 0], [2, 0])), '', 'always 0');
+  assert.equal(on([['pitch', 3], ['eq.mid', -4], ['fx.hum', 20], ['denoise', 9], ['fx.limit', 5]].reduce((i, [path, v]) => keyed(i, path as string, [0, 0], [2, v as number]), sound())), 'pitch,denoise,hum,eq,limit');
+  assert.equal(on(sound({ fx: { dirt: 20 } })), 'dirt');
+  assert.equal(on(keyed(sound(), 'fx.dirt', [0, 0], [2, 20])), 'dirtMoves');
+  assert.equal(P.valueAt(sound(), 'fx.gap', 0), A.ECHO_GAP, 'the echo without a time of its own');
+  near(A.tailOf(keyed(sound(), 'fx.echo', [0, 0], [2, 50])), A.ECHO_GAP * 9);
+  near(A.tailOf(keyed(sound({ fx: { echo: 50 } }), 'fx.gap', [0, 0.1], [2, 0.5], [3, 0.2])), 0.5 * 9);
+  near(A.tailOf(keyed(sound(), 'fx.reverb', [0, 0], [2, 50])), A.REVERB_SECONDS);
+  assert.deepEqual(Object.keys(A.effectKeys(['volume', 'duck', 'x', 'fx.hum', 'eq.low'].reduce((i, path) => keyed(i, path, [0, 1]), sound()))!), ['fx.hum', 'eq.low']);
+  assert.equal(A.effectKeys(keyed(sound(), 'volume', [0, 1])), undefined);
+});
+
+test('keyframes: giving way changes with the time, and only to what is heard just then', () => {
+  const mediaOf = () => ({ peaks: Array(200).fill(0.8) }) as unknown as MediaMeta;
+  const music = keyed(sound({ id: 'music', end: 8, source: 8 }), 'duck', [2, 0], [4, 100]);
+  const voice = sound({ id: 'voice', end: 8, source: 8 });
+  const heard = (time: number, ...items: P.Item[]) => { const p = put(...items); return loudness(p, p.items[0], time, mediaOf); };
+  near(heard(1, music, voice), 1);
+  near(heard(3, music, voice), 0.5);
+  near(heard(6, music, voice), 0);
+  // The voice is silent until 5 s. A volume of 0 is not talking, also with a file that is loud there.
+  const later: P.Item = { ...voice, auto: { volume: [{ at: 0, value: 0, ease: 'hold' }, { at: 5, value: 1, ease: 'hold' }] } };
+  const soft = sound({ id: 'music', end: 8, source: 8, duck: 100 });
+  near(heard(3, soft, later), 1);
+  near(heard(6.5, soft, later), 0);
+  // Two sounds that give way, at any time, do not give way to each other.
+  near(heard(6, music, keyed({ ...voice, duck: 50 }, 'duck', [0, 0], [7, 30])), 1);
+  near(heard(6, music, { ...voice, volume: 0 }), 1);
+});
+
+test('keyframes: a preset sets them at the playhead, 0 is a value, and a part that goes away takes them along', () => {
+  const item = keyed(keyed(sound(), 'eq.high', [0, 0], [4, 8]), 'pitch', [0, 5]);
+  const p = put(item);
+  const now = P.editItem(p, item.id, { eq: { low: 1, mid: 0, high: 6 } }, 2).items[0];
+  assert.deepEqual(now.auto!['eq.high'].map((s) => [s.at, s.value]), [[0, 0], [2, 6], [4, 8]]);
+  assert.equal(P.valueAt(now, 'eq.low', 2), 1);
+  assert.deepEqual(P.editItem(p, item.id, { pitch: undefined }, 3).items[0].auto!.pitch.map((s) => s.value), [5, 0]);
+  assert.deepEqual(Object.keys(P.editItem(p, item.id, { eq: undefined, ...P.noAuto(item, 'eq') }, 2).items[0].auto!), ['pitch']);
+});
+
+test('keyframes: they stay with the sound in every tool', () => {
+  const all = (i: P.Item) => ['fx.echo', 'eq.mid', 'pitch', 'denoise', 'duck'].reduce((x, path) => keyed(x, path, [1, 0], [3, 10]), i);
+  const at = (p: P.Project, id: string, time: number) => P.valueAt(P.itemById(p, id)!, 'eq.mid', time);
+  // Alone it gives way to nothing.
+  assert.deepEqual(Object.keys(A.onlyClip(put(all(sound({ id: 'a' }))), 'a')!.items[0].auto!), ['fx.echo', 'eq.mid', 'pitch', 'denoise']);
+  // The sound of a video takes all of them along.
+  const [apart, id] = P.detachAudio(put(all(P.newItem({ type: 'video', id: 'v', name: 'v', media: 'v', end: 4, source: 4 }))), 'v')!;
+  assert.equal(Object.keys(P.itemById(apart, id)!.auto!).length, 5);
+  assert.equal(P.itemById(apart, 'v')!.auto, undefined);
+  near(at(apart, id, 2), 5);
+  // Speed, cut out, repeat, crossfade, loudness.
+  near(at(P.setSpeed(put(all(sound({ id: 'a' }))), 'a', 2), 'a', 1), 5);
+  const cut = A.cutOut(put(all(sound({ id: 'a' }))), 'a', [[1.2, 1.8]]);
+  near(at(cut, cut.items.find((i) => i.id !== 'a')!.id, 1.4), 5);
+  const twice = A.repeatItem(put(all(sound({ id: 'a' }))), 'a', 2)!;
+  near(at(twice, twice.items[1].id, 6), 5);
+  const cross = A.crossfade(put(all(sound({ id: 'a', end: 4, source: 6 })), all(sound({ id: 'b', at: 4, start: 2, end: 6, source: 8 }))), 'a', 'b');
+  assert.ok(typeof cross !== 'string');
+  near(at(cross.project, 'a', 2), 5); near(at(cross.project, 'b', 6), 5);
+  assert.deepEqual(A.louder(all(sound({ id: 'a' })), 0.5).auto, all(sound({ id: 'a' })).auto);
+});
+
+test('keyframes: an export draws lines between the values, and nothing while they rest', () => {
+  const told: [string, number, number][] = [];
+  const param = { value: 0, setValueAtTime: (v: number, t: number) => told.push(['set', v, t]), linearRampToValueAtTime: (v: number, t: number) => told.push(['line', v, t]) } as unknown as AudioParam;
+  const draw = line();
+  [3, 3, 3, 4, 5, 5, 5, 6].forEach((v, t) => draw(param, v, t));
+  assert.equal(param.value, 3);
+  assert.deepEqual(told, [['set', 3, 2], ['line', 4, 3], ['line', 5, 4], ['set', 5, 6], ['line', 6, 7]]);
 });

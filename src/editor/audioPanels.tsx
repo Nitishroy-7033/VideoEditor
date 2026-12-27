@@ -16,8 +16,10 @@ export function SoundPanel({ ed, item, children }: { ed: Editor; item: Item; chi
   const setFx = (patch: Partial<SoundFx>, group?: string) => ed.edit({ fx: { ...item.fx, ...patch } }, group);
   const without = (...keys: (keyof SoundFx)[]) => ({ fx: { ...item.fx, ...Object.fromEntries(keys.map((k) => [k, undefined])) } });
   const amount = (key: 'hum' | 'wind' | 'hiss' | 'press' | 'limit' | 'chorus' | 'dirt' | 'echo' | 'reverb', label: string) => (
-    <SliderRow label={label} min={0} max={100} value={fx[key] ?? 0} onChange={(v) => setFx({ [key]: v || undefined }, `fx-${key}`)} />
+    <SliderRow label={label} min={0} max={100} value={Math.round(fx[key] ?? 0)} onChange={(v) => setFx({ [key]: v || undefined }, `fx-${key}`)} keyed={keyedOf(ed, item, `fx.${key}`)} />
   );
+  /** With keyframes an effect can be at 0 just now. What belongs to it stays there. */
+  const uses = (key: keyof SoundFx) => !!fx[key] || !!item.auto?.[`fx.${key}`];
   return (
     <div className="panel-body">
       <header className="panel-head"><h2 className="ellipsis" title={item.name}>{item.type === 'audio' ? item.name : 'Sound'}</h2></header>
@@ -28,33 +30,33 @@ export function SoundPanel({ ed, item, children }: { ed: Editor; item: Item; chi
         <LoudnessRow ed={ed} ids={[item.id]} />
         <Button icon={item.volume ? 'mute' : 'volume'} onClick={() => ed.edit({ ...noAuto(item, 'volume'), volume: item.volume ? 0 : 1 })}>{item.volume ? 'Mute clip' : 'Unmute clip'}</Button>
       </Section>
-      <Section title="Clean" onReset={() => ed.edit({ denoise: undefined, ...without('hum', 'wind', 'hiss') })}>
-        <SliderRow label="Noise" min={0} max={100} value={item.denoise ?? 0} onChange={(v) => ed.edit({ denoise: v || undefined }, 'denoise')} />
+      <Section title="Clean" onReset={() => ed.edit({ denoise: undefined, ...without('hum', 'wind', 'hiss'), ...noAuto(item, 'denoise', 'fx.hum', 'fx.wind', 'fx.hiss') })}>
+        <SliderRow label="Noise" min={0} max={100} value={Math.round(item.denoise ?? 0)} onChange={(v) => ed.edit({ denoise: v || undefined }, 'denoise')} keyed={keyedOf(ed, item, 'denoise')} />
         {amount('hum', 'Hum')}
-        {!!fx.hum && <Row label="Power line"><Segmented label="Power line" options={['50', '60'] as const} value={fx.humHz === 60 ? '60' : '50'} onChange={(v) => setFx({ humHz: v === '60' ? 60 : undefined })} render={(v) => `${v} Hz`} /></Row>}
+        {uses('hum') && <Row label="Power line"><Segmented label="Power line" options={['50', '60'] as const} value={fx.humHz === 60 ? '60' : '50'} onChange={(v) => setFx({ humHz: v === '60' ? 60 : undefined })} render={(v) => `${v} Hz`} /></Row>}
         {amount('wind', 'Wind')}
         {amount('hiss', 'Sharp S')}
         <p className="hint">How much of it is taken away.</p>
       </Section>
-      <Section title="Even volume" closed onReset={() => ed.edit({ duck: undefined, ...without('press', 'pressKind', 'limit') })}>
-        <Segmented label="Compressor for" options={['voice', 'music', 'strong'] as const} value={(fx.press ? fx.pressKind ?? 'voice' : '') as PressKind}
-          onChange={(pressKind) => setFx({ pressKind, press: fx.press || 50 })} render={(k) => ({ voice: 'Voice', music: 'Music', strong: 'Strong' })[k]} />
+      <Section title="Even volume" closed onReset={() => ed.edit({ duck: undefined, ...without('press', 'pressKind', 'limit'), ...noAuto(item, 'duck', 'fx.press', 'fx.limit') })}>
+        <Segmented label="Compressor for" options={['voice', 'music', 'strong'] as const} value={(uses('press') ? fx.pressKind ?? 'voice' : '') as PressKind}
+          onChange={(pressKind) => setFx({ pressKind, press: uses('press') ? fx.press : 50 })} render={(k) => ({ voice: 'Voice', music: 'Music', strong: 'Strong' })[k]} />
         {amount('press', 'Compressor')}
         {amount('limit', 'Limiter')}
-        <SliderRow label="Give way" min={0} max={100} value={item.duck ?? 0} onChange={(v) => ed.edit({ duck: v || undefined }, 'duck')} />
+        <SliderRow label="Give way" min={0} max={100} value={Math.round(item.duck ?? 0)} onChange={(v) => ed.edit({ duck: v || undefined }, 'duck')} keyed={keyedOf(ed, item, 'duck')} />
         <p className="hint">The compressor lifts quiet words. The limiter makes all of it louder, but never too loud. "Give way" is for music: it gets quieter while another clip can be heard.</p>
       </Section>
-      <Section title="Equalizer" closed onReset={() => ed.edit({ eq: undefined })}>
+      <Section title="Equalizer" closed onReset={() => ed.edit({ eq: undefined, ...noAuto(item, 'eq') })}>
         {([['low', 'Bass'], ['mid', 'Middle'], ['high', 'Treble']] as const).map(([key, name]) => (
-          <SliderRow key={key} label={name} min={-12} max={12} value={eq[key]} onChange={(v) => ed.edit({ eq: { ...eq, [key]: v } }, `eq-${key}`)} />
+          <SliderRow key={key} label={name} min={-12} max={12} value={Math.round(eq[key] * 10) / 10} onChange={(v) => ed.edit({ eq: { ...eq, [key]: v } }, `eq-${key}`)} keyed={keyedOf(ed, item, `eq.${key}`)} />
         ))}
         <div className="grid2">{EQ_PRESETS.map((e) => <Button key={e.name} onClick={() => ed.edit({ eq: e.eq })}>{e.name}</Button>)}</div>
       </Section>
-      <Section title="Sound effects" closed onReset={() => ed.edit({ pitch: undefined, ...without('reverb', 'echo', 'gap', 'chorus', 'dirt') })}>
-        <SliderRow label="Pitch" min={-12} max={12} value={item.pitch ?? 0} onChange={(v) => ed.edit({ pitch: v || undefined }, 'pitch')} />
+      <Section title="Sound effects" closed onReset={() => ed.edit({ pitch: undefined, ...without('reverb', 'echo', 'gap', 'chorus', 'dirt'), ...noAuto(item, 'pitch', 'fx.reverb', 'fx.echo', 'fx.gap', 'fx.chorus', 'fx.dirt') })}>
+        <SliderRow label="Pitch" min={-12} max={12} value={Math.round((item.pitch ?? 0) * 10) / 10} onChange={(v) => ed.edit({ pitch: v || undefined }, 'pitch')} keyed={keyedOf(ed, item, 'pitch')} />
         {amount('reverb', 'Reverb')}
         {amount('echo', 'Echo')}
-        {!!fx.echo && <SliderRow label="Echo after s" min={0.05} max={1} step={0.05} value={fx.gap ?? ECHO_GAP} onChange={(gap) => setFx({ gap }, 'fx-gap')} />}
+        {(uses('echo') || item.auto?.['fx.gap']) && <SliderRow label="Echo gap s" min={0.05} max={1} step={0.05} value={fx.gap ?? ECHO_GAP} onChange={(gap) => setFx({ gap }, 'fx-gap')} keyed={keyedOf(ed, item, 'fx.gap')} />}
         {amount('chorus', 'Chorus')}
         {amount('dirt', 'Distortion')}
       </Section>
