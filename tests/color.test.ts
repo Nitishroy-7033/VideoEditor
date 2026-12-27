@@ -160,6 +160,35 @@ test('wheels and the choice of one color with keyframes', () => {
   assert.deepEqual(P.posed(G.ungraded(both), item.at + 1).grade, undefined);
 });
 
+test('keyframes: a slow start does not make a keyframe for a curve that nobody touched', () => {
+  const start = G.startCurve('hueSat');
+  let item = keyed('grade.curves.hueSat', [[0, start], [10, start.map(([x]): G.Point => [x, 0.9])]], { end: 12 });
+  item = { ...item, ...P.setEase(item, item.at, { ease: 'in' }) };
+  const time = item.at + 0.1; // the curve has moved by less than a millionth
+  const shown = P.posed(item, time).grade;
+  const next = P.editItem({ ...P.newProject(), items: [item] }, item.id, { grade: G.withCurve(shown, 'red', [[0, 0], [0.5, 0.8], [1, 1]]) }, time).items[0];
+  assert.deepEqual(next.auto!['grade.curves.hueSat'].map((s) => s.at), [0, 10]);
+});
+
+test('keyframes: with the playhead beside the clip a slider sets one keyframe at its end, not one for every step', () => {
+  const item = keyed('filterAmount', [[0, 0]]);
+  let p = { ...P.newProject(), items: [item] };
+  for (const v of [0.2, 0.4, 0.6]) p = P.editItem(p, item.id, { filterAmount: v }, P.endOf(item) + 3);
+  assert.deepEqual(p.items[0].auto!.filterAmount.map((s) => [s.at, s.value]), [[0, 0], [P.lengthOf(item), 0.6]]);
+});
+
+test('keyframes: only a movement goes past its keyframes with an own curve, an amount and a choice do not', () => {
+  const past: P.Curve = [0.3, -0.3, 0.6, 1.3];
+  const at = (path: string, a: unknown, b: unknown, extra: Partial<P.Item> = {}) => {
+    const plain = keyed(path, [[0, a], [2, b]], extra);
+    const item = { ...plain, ...P.setEase(plain, plain.at, { ease: 'curve', curve: past }) };
+    return Array.from({ length: 41 }, (_, i) => P.valueAt<any>(item, path, item.at + i / 20.01));
+  };
+  assert.ok(Math.min(...at('x', 0, 1)) < 0, 'a movement swings');
+  for (const path of ['opacity', 'filterAmount', 'chroma.soft', 'person.soft', 'adjust.blur']) assert.ok(at(path, 0, 1, { chroma: { color: '#00FF00', amount: 30, soft: 0, spill: 0 }, person: { mode: 'blur', amount: 50, soft: 0 } }).every((v) => v >= 0 && v <= 1), path);
+  assert.ok(at('person.mode', 'remove', 'blur', { person: { mode: 'remove', amount: 50, soft: 0 } }).slice(0, 40).every((v) => v === 'remove'), 'a choice stays until the next keyframe');
+});
+
 test('grade: for several clips, not for locked layers, and only the simple colors for texts', () => {
   let p = P.placeItem(P.newProject(), video());
   p = P.placeItem(p, P.newItem({ type: 'image', name: 'b', media: 'n', at: 6 }));

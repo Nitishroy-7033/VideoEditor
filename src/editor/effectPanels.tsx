@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { EFFECTS, MASKS } from '../data/catalog';
 import { loadPeople } from '../engine/vision';
-import { endOf, noAuto, placeItem, ratioValue, valuesOf, type Item, type Mask } from '../model/project';
+import { endOf, keysMoved, noAuto, placeItem, ratioValue, valuesOf, type Item, type Mask } from '../model/project';
 import { TimeSection } from './panels';
 import { Button, ColorField, IconButton, Section, Segmented, Select, SliderRow, SwitchRow } from './ui';
 import { CHROMA, keyedOf, type Editor } from './useEditor';
@@ -143,6 +143,11 @@ function MaskSection({ ed, item, title }: { ed: Editor; item: Item; title: strin
 }
 
 export function EffectPanel({ ed, item, effect }: { ed: Editor; item: Item; effect: NonNullable<Item['effect']> }) {
+  /** The keyframes stay at the same place of the video. */
+  const useForAll = () => ed.change((p) => {
+    const end = Math.max(...p.items.filter((i) => i.type !== 'effect').map(endOf), 1);
+    return placeItem(p, { ...item, ...keysMoved(item, (at) => at + item.at), at: 0, start: 0, end });
+  });
   return (
     <div className="panel-body">
       <header className="panel-head"><h2>Effect</h2></header>
@@ -157,7 +162,7 @@ export function EffectPanel({ ed, item, effect }: { ed: Editor; item: Item; effe
       )}
       <MaskSection ed={ed} item={item} title="Where" />
       <TimeSection ed={ed} item={item} />
-      <Button onClick={() => ed.change((p) => { const end = Math.max(...p.items.filter((i) => i.type !== 'effect').map(endOf), 1); return placeItem(p, { ...item, at: 0, start: 0, end }); })}>
+      <Button onClick={useForAll}>
         Use for the whole video
       </Button>
       <p className="hint">An effect changes all layers below it.</p>

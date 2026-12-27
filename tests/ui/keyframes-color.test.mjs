@@ -322,6 +322,10 @@ describe('keyframes of colors', { concurrency: 2 }, () => {
     await app.ed((e) => e.addEffect('glow', 'Glow'));
     await app.page.waitForTimeout(150);
     assert.deepEqual((await stops(app, 'effect.x')).map((s) => s[0]), [0, 2], 'no keyframe comes from another effect');
+    // It is made longer to both sides. The keyframes stay where they are in the video.
+    await app.ed((e) => e.change((p) => ({ ...p, items: p.items.map((i) => (i.effect ? { ...i, at: 1 } : i)) })));
+    await app.page.getByRole('button', { name: 'Use for the whole video' }).click();
+    assert.deepEqual([await app.ed((e) => e.item.at), (await stops(app, 'effect.x')).map((s) => s[0])], [0, [1, 3]]);
     await app.healthy();
   });
 
@@ -358,6 +362,48 @@ describe('keyframes of colors', { concurrency: 2 }, () => {
     await app.page.getByLabel('Mask shape').selectOption('circle');
     await key(app, 'Show the outside').click();
     await app.shot('phone-keyframes-mask');
+    await app.healthy();
+  });
+
+  test('an exported file follows the cutout, after a cut, another speed and a new start of the app', { timeout: 420000 }, async () => {
+    const app = await open(['keyed-patches.mp4'], 'Effects');
+    const line = (a, b) => [{ at: 0, value: a, ease: 'linear' }, { at: 2, value: b, ease: 'linear' }];
+    await app.ed((e, auto) => {
+      e.change((p) => ({ ...p, background: { kind: 'color', color: '#FFFFFF' } }));
+      e.edit({
+        chroma: { color: '#28B43C', amount: 15, soft: 10, spill: 0 }, mask: { shape: 'rect', x: 0.5, y: 0.5, w: 1, h: 1, turn: 0, feather: 0, invert: false },
+        grade: { only: { hue: 22, width: 16, sat: [15, 90], light: [15, 92], soft: 15, toHue: 0, toSat: -100, toLight: 0 } }, wheels: { low: { x: 0, y: 0, light: 0 }, mid: { x: 0, y: 0, light: 0 }, high: { x: 0, y: 0, light: 0 }, log: true }, auto,
+      });
+    }, {
+      'chroma.color': line('#28B43C', '#3246D2'), 'chroma.amount': line(15, 25), 'grade.only.width': line(16, 180), 'grade.only.sat': line([15, 90], [0, 100]), opacity: line(1, 0.6),
+      'mask.grow': line(0, -30), 'mask.invert': [{ at: 0, value: false, ease: 'hold' }, { at: 1.5, value: true, ease: 'hold' }], 'wheels.mid': line({ x: 0, y: 0, light: 0 }, { x: 0.5, y: 0, light: 0.3 }),
+    });
+    const places = [grey(1), grey(3), patch('skin'), patch('green'), patch('blue'), patch('grey'), [0.02, 0.5]];
+    const look = async (times) => { const all = []; for (const t of times) { await app.seek(t); const row = []; for (const [x, y] of places) row.push((await app.color(x, y)).slice(0, 3)); all.push(row); } return all; };
+    const plain = await look([0.3, 1.1, 1.7]);
+    assert.ok(plain[0][3][1] > 240 && plain[0][3][0] > 240, `green is cut out at first: ${plain[0]}`);
+    assert.ok(plain[2][5][0] > 240 && plain[0][5][0] < 240, `the mask is turned around at the end: ${plain[2]}`);
+    // Cut at 1 s, and the second part plays at half its speed: 1.1 is at 1.2 now, and 1.7 at 2.4.
+    await app.seek(1);
+    await app.ed((e) => e.split());
+    const second = await app.ed((e) => { const i = e.project.items.reduce((a, b) => (a.at > b.at ? a : b)); e.setSelected(i.id); return i.id; });
+    await app.page.waitForFunction((id) => window.editor.item?.id === id, second);
+    await app.ed((e) => e.setSpeed(0.5));
+    const slow = await look([0.3, 1.2, 2.4]);
+    slow.forEach((row, t) => row.forEach((c, n) => near(c, plain[t][n], 4, `after the cut, time ${t}, place ${n}`)));
+    // Stored and opened again.
+    await app.page.waitForTimeout(1500);
+    const auto = await app.ed((e) => e.project.items.map((i) => i.auto));
+    await app.page.reload();
+    await app.page.waitForFunction(() => window.editor?.loaded && window.editor.project.items.length === 2);
+    assert.deepEqual(await app.ed((e) => e.project.items.map((i) => i.auto)), auto);
+    await app.page.waitForTimeout(500);
+    const TIMES = [0.3, 1.2, 2.4];
+    const preview = await look(TIMES);
+    preview.forEach((row, t) => row.forEach((c, n) => near(c, plain[t][n], 4, `opened again, time ${t}, place ${n}`)));
+    await app.view('Export');
+    const path = await saved(app, () => app.page.getByRole('button', { name: 'Export now' }).click(), 300000);
+    TIMES.forEach((t, i) => places.forEach(([x, y], n) => near(pixelHd(path, t, x, y), preview[i][n], 8, `file at ${t} s, place ${n}`)));
     await app.healthy();
   });
 

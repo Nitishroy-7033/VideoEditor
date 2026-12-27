@@ -202,7 +202,7 @@ function KeyButton({ name, value, normal, onChange }: { name: string; value: str
     <>
       {value && !waiting && <IconButton icon="x" label={`No key for ${name}`} size={12} onClick={() => onChange('')} />}
       {value !== normal && !waiting && <IconButton icon="undo" label={`Normal key for ${name}`} size={12} onClick={() => onChange(normal)} />}
-      <button type="button" className={`shortkey ${waiting ? 'is-waiting' : ''} ${value ? '' : 'is-empty'}`} aria-label={`Key for ${name}: ${value || 'none'}`}
+      <button type="button" className={`combo ${waiting ? 'is-waiting' : ''} ${value ? '' : 'is-empty'}`} aria-label={`Key for ${name}: ${value || 'none'}`}
         onClick={() => setWaiting(true)} onBlur={() => setWaiting(false)}
         onKeyDown={(e) => {
           if (!waiting || e.key === 'Tab') return;

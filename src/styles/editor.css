@@ -488,10 +488,10 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .setnum { display: flex; align-items: center; gap: var(--space-10); }
 .setnum .range { width: 170px; }
 .setnum output { min-width: 58px; text-align: right; font: var(--type-small) var(--font-mono); }
-.shortkey { min-width: 116px; height: var(--control); padding: 0 var(--space-10); border: 1px solid transparent; border-radius: var(--radius); background: var(--inset); font: var(--type-small) var(--font-mono); }
-.shortkey:hover { border-color: var(--line-strong); }
-.shortkey.is-empty { color: var(--text-3); }
-.shortkey.is-waiting { border-color: var(--accent); color: var(--accent); }
+.combo { min-width: 116px; height: var(--control); padding: 0 var(--space-10); border: 1px solid transparent; border-radius: var(--radius); background: var(--inset); font: var(--type-small) var(--font-mono); }
+.combo:hover { border-color: var(--line-strong); }
+.combo.is-empty { color: var(--text-3); }
+.combo.is-waiting { border-color: var(--accent); color: var(--accent); }
 @media (max-width: 760px) {
   .setpage { width: 100vw; height: 100dvh; border: 0; border-radius: 0; }
   .setpage__box { grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr); }

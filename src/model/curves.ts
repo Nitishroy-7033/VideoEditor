@@ -16,8 +16,8 @@ export const startCurve = (key: CurveKey): Point[] => (isHueCurve(key) ? LEVEL :
 /** As it was at the start. A point that was added stays, also when it lies on the line. */
 export const isIdle = (key: CurveKey, points: Point[]) => {
   const start = startCurve(key);
-  // Very exact: a curve that begins to bend after a keyframe is not idle any more.
-  return points.length === start.length && points.every((p, i) => Math.hypot(p[0] - start[i][0], p[1] - start[i][1]) < 1e-6);
+  // As exact as numbers can be: a curve that slowly begins to bend after a keyframe is not idle any more.
+  return points.length === start.length && points.every((p, i) => Math.hypot(p[0] - start[i][0], p[1] - start[i][1]) < 1e-12);
 };
 
 /** How steep the curve is at each point. It never goes higher or lower than its points (Fritsch and Carlson). */
