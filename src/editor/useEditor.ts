@@ -615,6 +615,19 @@ export function useEditor() {
     retime((p, id) => P.toggleRampPoint(p, id, time));
   }, [engine, lockedNote, retime, say, selected]);
 
+  /** The speed slider: for the whole clip, or for the point at the playhead when the clip has a speed curve. */
+  const changeSpeed = useCallback((speed: number) => {
+    const own = P.itemById(history.current.now, selected);
+    if (!own?.ramp || lockedNote(own.id)) return setSpeed(speed);
+    const { time } = engine;
+    if (time < own.at - 1e-3 || time > P.endOf(own) + 1e-3) return say('Put the playhead on the clip first');
+    const at = P.rampPointAt(own, time)?.at ?? P.sourceAt(own, time - own.at);
+    retime((p, id) => P.setSpeedAt(p, id, time, speed), 'speed-at');
+    // Another speed moves the picture in time. The playhead stays on it, so the next step of a drag changes the same point.
+    const now = P.itemById(history.current.now, own.id)!;
+    engine.seek(now.at + P.intoAt(now, at));
+  }, [engine, lockedNote, retime, say, selected, setSpeed]);
+
   const marker = useCallback(() => change((p) => P.toggleMarker(p, engine.time)), [change, engine]);
 
   /* ---------- What to export ---------- */
@@ -817,7 +830,7 @@ export function useEditor() {
     settings, setSettings, zoom, setZoom, tool, setTool, loop, setLoop, picking, setPicking, pickColor, drawing, setDrawing, drawn, follow,
     projects, openProject, newProject, duplicateProject, deleteProject,
     importFiles, addMedia, removeMedia, addShape, addSticker, addSound, addText, addEffect, addTransition, applyTemplate,
-    color, split, splitOne, link, linked, remove, duplicate, copy, paste, detach, setSpeed, setRamp, toggleRamp, toggleStop, marker, record, recording, ...editTools,
+    color, split, splitOne, link, linked, remove, duplicate, copy, paste, detach, setSpeed, setRamp, toggleRamp, changeSpeed, toggleStop, marker, record, recording, ...editTools,
   };
 }
 

@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { CAPTION_LOOKS, EFFECTS, EMOJI, FONTS, LANGUAGES, NEW_COLORS, SHAPES, SOUNDS, STICKERS, TEXTS, TEMPLATES, TRANSITIONS } from '../data/catalog';
 import { captionsOf } from '../model/captions';
-import { endOf, SHORTEST, updateItem, type TextStyle } from '../model/project';
+import { endOf, noAuto, SHORTEST, updateItem, type TextStyle } from '../model/project';
 import { ACTIONS, keyOf } from '../model/settings';
 import { Button, ColorField, IconButton, MenuItem, Pop, Row, Search, Section, Segmented, Select, SliderRow } from './ui';
 import { tc, type Editor } from './useEditor';
@@ -235,7 +235,7 @@ export function BrandPanel({ ed }: { ed: Editor }) {
       <span className="caption">Font</span>
       <Select label="Brand font" value={brand.font} options={FONTS.map((f) => [f, f] as const)} onChange={(font) => save({ ...brand, font })} />
       <Button disabled={!text} onClick={() => text && ed.edit({ text: { ...text, font: brand.font } })}>Use on the selected text</Button>
-      <Button onClick={() => ed.change((p) => ({ ...p, items: p.items.map((i) => (i.text ? { ...i, text: { ...i.text, font: brand.font } } : i)) }))}>Use on all texts</Button>
+      <Button onClick={() => ed.change((p) => ({ ...p, items: p.items.map((i) => (i.text ? { ...i, ...noAuto(i, 'text.font'), text: { ...i.text, font: brand.font } } : i)) }))}>Use on all texts</Button>
       <p className="hint">Kept on this device, for all projects.</p>
     </div>
   );

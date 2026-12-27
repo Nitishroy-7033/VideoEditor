@@ -92,6 +92,20 @@ test('a keyframe for the speed is a point of its curve', () => {
   p = P.toggleRampPoint(p, id, 7);
   assert.equal(p.items[0].ramp, undefined);
 });
+test('the speed at a time changes the point there, or makes one', () => {
+  let p = clip({ speed: 2 });
+  const id = p.items[0].id;
+  p = P.setSpeedAt(P.toggleRampPoint(p, id, 2), id, 6, 1);
+  assert.deepEqual(p.items[0].ramp!.map((r) => r.speed), [1, 0.5]);
+  const at = p.items[0].ramp![1].at;
+  p = P.setSpeedAt(p, id, p.items[0].at + P.intoAt(p.items[0], at), 4);
+  assert.deepEqual(p.items[0].ramp!.map((r) => [r.at, r.speed]), [[p.items[0].ramp![0].at, 1], [at, 2]]);
+  near(P.speedAt(p.items[0], P.intoAt(p.items[0], at)), 4);
+});
+test('only a full pose counts as a keyframe of the place', () => {
+  const one = P.setStop(clip().items[0], 'scale', 5);
+  assert.ok(!P.isPosed(one, 5) && P.isPosed(P.setPose(one, 5), 5));
+});
 test('removing the last keyframe keeps the look', () => {
   const i = P.removePose(P.setStop(P.setPose(clip().items[0], 5), 'x', 5, 0.2), 5);
   assert.equal(i.auto, undefined);

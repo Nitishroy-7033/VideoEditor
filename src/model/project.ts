@@ -465,7 +465,7 @@ export const setEase = (item: Item, time: number, change: Partial<Pick<Stop, 'ea
   auto: item.auto && Object.fromEntries(Object.entries(item.auto).map(([path, stops]) => { const here = stopAt(item, path, time); return [path, stops.map((s) => (s === here ? { ...s, ...change } : s))]; })),
 });
 
-export const isPosed = (item: Item, time: number) => POSE.some((path) => stopAt(item, path, time));
+export const isPosed = (item: Item, time: number) => POSE.every((path) => stopAt(item, path, time));
 /** Keeps place, size, turn and opacity as they are at this moment. */
 export const setPose = (item: Item, time: number): Item => POSE.reduce((i, path) => setStop(i, path, time), item);
 export const removePose = (item: Item, time: number): Item => POSE.reduce((i, path) => (stopAt(i, path, time) ? removeStop(i, path, time) : i), item);
@@ -557,6 +557,15 @@ export function toggleRampPoint(p: Project, id: string, time: number): Project {
   const at = clamp(sourceAt(item, time - item.at), item.start, item.end);
   const ramp = old ? item.ramp!.filter((r) => r !== old) : [...(item.ramp ?? []), { at, speed: item.ramp?.length ? rampAt(item.ramp, at) : 1 }].sort((a, b) => a.at - b.at);
   return placeItem(p, retimed(item, ramp.length ? { ramp } : { ramp: undefined, speed: clamp(item.speed * old!.speed, 0.25, 4) }));
+}
+
+/** The speed at this time, for a clip with a speed curve: the point there gets it. Without a point there is a new one, like for other keyframes. */
+export function setSpeedAt(p: Project, id: string, time: number, speed: number): Project {
+  const made = rampPointAt(itemById(p, id) ?? ({} as Item), time) ? p : toggleRampPoint(p, id, time);
+  const item = itemById(made, id);
+  const point = item && rampPointAt(item, time);
+  if (!item || !point || isLocked(p, item)) return p;
+  return placeItem(made, retimed(item, { ramp: item.ramp!.map((r) => (r === point ? { ...r, speed: clamp(speed / item.speed, 0.1, 8) } : r)) }));
 }
 
 /** Cuts an item in two. Null when a piece would be too short. */

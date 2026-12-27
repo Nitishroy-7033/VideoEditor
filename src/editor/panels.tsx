@@ -4,7 +4,7 @@ import { Icon } from '../components/Icon';
 import { BLENDS, EFFECTS, FONTS, LOOPS, MASKS, MOVES, NEW_COLORS, RAMPS, TEXT, TRANSITIONS } from '../data/catalog';
 import { captionsOf, styleCaptions } from '../model/captions';
 import {
-  clamp, endOf, isPosed, isVisual, CURVE, KEY_NEAR, keyTimes, lengthOf, noAuto, placeItem, POSE, posed, rampPointAt, RATIOS, setEase, SHORTEST, stopsAt, trimItem, updateItem,
+  clamp, endOf, isPosed, isVisual, CURVE, KEY_NEAR, keyTimes, lengthOf, noAuto, placeItem, POSE, posed, rampPointAt, RATIOS, setEase, SHORTEST, speedAt, stopsAt, trimItem, updateItem,
   type Ease, type Item, type Mask, type Project, type Stop, type TextStyle,
 } from '../model/project';
 import { ManySound, MoveBy, SoundPanel, WholeSoundPanel } from './audioPanels';
@@ -323,7 +323,7 @@ export function TimeSection({ ed, item, children }: { ed: Editor; item: Item; ch
           onChange={(v) => ed.change((p) => trimItem(p, item.id, 'r', item.at + v), `${item.id}:length`)} />
       </div>
       {children}
-      {hasSpeed && <SliderRow label="Speed ×" min={0.25} max={4} step={0.05} value={item.speed} onChange={ed.setSpeed} keyed={speed} />}
+      {hasSpeed && <SliderRow label="Speed ×" min={0.25} max={4} step={0.05} value={Math.round((item.ramp ? speedAt(item, clamp(ed.engine.time - item.at, 0, lengthOf(item))) : item.speed) * 100) / 100} onChange={ed.changeSpeed} keyed={speed} />}
       {hasSpeed && <RampRow ed={ed} item={item} />}
     </Section>
   );
@@ -347,7 +347,7 @@ function RampRow({ ed, item }: { ed: Editor; item: Item }) {
         <SliderRow key={i} label={`At ${Math.round(r.at * 1000) / 10}% ×`} min={0.1} max={8} step={0.1} value={r.speed}
           onChange={(speed) => ed.setRamp(points.map((q, k) => (k === i ? { ...q, speed } : q)))} />
       ))}
-      {kind === 'own' && <p className="hint">Each row is a point of the clip: 0% is its start, 100% its end. The diamond at "Speed ×" adds one at the playhead, or takes the one there away.{points.some((r) => r.at < -1e-3 || r.at > 1.001) && ' Points below 0% or above 100% lie in a part that is cut off.'}</p>}
+      {kind === 'own' && <p className="hint">Each row is a point of the clip: 0% is its start, 100% its end. "Speed ×" changes the speed at the playhead, and its diamond takes that point away.{points.some((r) => r.at < -1e-3 || r.at > 1.001) && ' Points below 0% or above 100% lie in a part that is cut off.'}</p>}
     </>
   );
 }

@@ -76,10 +76,10 @@ test('the keyframes of the next lines and of the said word go away with them', (
   assert.deepEqual(Object.keys(p.items[0].auto!), ['text.bar']);
 });
 
-test('an own curve that goes past its keyframes gives no size, opacity or crop below zero, but a place and a turn may go there', () => {
+test('an own curve that goes past its keyframes gives no size, opacity or crop below zero, but a place and a turn may go there. An amount stays between them', () => {
   const curve: P.Curve = [0.3, -0.3, 0.7, 1.3];
   const way = (path: string, from: unknown, to: unknown) => { const i = P.setStop(P.setStop(P.newItem({ type: 'image', name: 'i' }), path, 0, from), path, 2, to); i.auto![path] = i.auto![path].map((s) => ({ ...s, ease: 'curve', curve })); return P.valueAt(i, path, 0.2); };
   for (const path of ['scale', 'opacity', 'crop.l', 'smear']) assert.equal(way(path, 0, 1), 0, path); // a canvas takes an opacity below zero for a full one
   for (const path of ['x', 'turn', 'mask.x', 'mask.turn']) assert.ok(way(path, 0, 1) < -0.01, path);
-  assert.ok(way('adjust.contrast', -10, 50) < -10);
+  assert.equal(way('adjust.contrast', -10, 50), -10); // an amount stays between its keyframes
 });

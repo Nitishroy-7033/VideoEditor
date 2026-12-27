@@ -113,6 +113,30 @@ describe('keyframes in the panels', { concurrency: 2 }, () => {
     await app.healthy();
   });
 
+  test('the speed slider changes the point at the playhead, and the playhead stays on its picture', async () => {
+    const app = await openApp(browser, { files: ['scenes.mp4'] });
+    await app.ed((e) => e.setSelected(e.project.items[0].id));
+    await app.seek(1);
+    await diamond(app, 'Speed ×').click();
+    await app.seek(3);
+    const slider = app.page.getByRole('slider', { name: 'Speed ×', exact: true });
+    await slider.focus();
+    for (let i = 0; i < 6; i++) await app.page.keyboard.press('ArrowRight');
+    const ramp = await app.ed((e) => e.item.ramp);
+    assert.equal(ramp.length, 2, JSON.stringify(ramp));
+    assert.equal(ramp[0].speed, 1);
+    near(ramp[1].speed, 1.3, 0.001, 'six steps');
+    near(ramp[1].at, 3, 0.02, 'the same place of the file');
+    assert.equal(await diamond(app, 'Speed ×').getAttribute('aria-pressed'), 'true', 'still on the point');
+    assert.ok(await app.ed((e) => e.engine.time) < 3, 'the picture comes earlier now');
+    await app.ed((e) => e.undo());
+    await app.page.waitForFunction(() => window.editor.item.ramp.length === 1, null, { timeout: 5000 });
+    // A style of another control must not make the diamonds large.
+    const sizes = await app.page.locator('.keybtn').evaluateAll((all) => all.map((b) => b.getBoundingClientRect().width));
+    assert.ok(sizes.length > 5 && sizes.every((w) => w > 0 && w <= 24), sizes.join());
+    await app.healthy();
+  });
+
   test('the sound of a video that lies on its own layer gets the same speed points', async () => {
     const app = await openApp(browser, { files: ['scenes.mp4'] });
     await app.ed((e) => e.setSelected(e.project.items[0].id));
