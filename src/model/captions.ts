@@ -1,5 +1,5 @@
 /** Captions: texts with a time. Reads and writes SRT, and cuts a long text into short pieces. */
-import { endOf, lengthOf, newItem, newTrack, SHORTEST, type Item, type Project, type TextStyle } from './project.ts';
+import { endOf, lengthOf, newItem, newTrack, noAuto, SHORTEST, type Item, type Project, type TextStyle } from './project.ts';
 
 /** `words`: when each word is said, in the same time as `at`. */
 export interface Cue { at: number; end: number; text: string; words?: number[] }
@@ -106,9 +106,9 @@ export function addCaptions(p: Project, cues: Cue[], text: TextStyle, y: number)
   return { ...p, tracks: known ? p.tracks : [track, ...p.tracks], items: [...p.items.filter(free), ...added] };
 }
 
-/** Gives all captions the look and the place of this one. Their words and times stay. */
+/** Gives all captions the look and the place that this one has now. Their words and times stay. Only its own keyframes stay. */
 export function styleCaptions(p: Project, from: Item): Project {
   if (!from.text) return p;
   const { text, x, y, scale, turn, tIn, tOut, loop, opacity } = from;
-  return { ...p, items: p.items.map((i) => (i.caption && i.text ? { ...i, x, y, scale, turn, tIn, tOut, loop, opacity, text: { ...text, content: i.text.content } } : i)) };
+  return { ...p, items: p.items.map((i) => (i.caption && i.text ? { ...i, ...(i.id !== from.id && noAuto(i, 'x', 'y', 'scale', 'turn', 'opacity', 'loop', 'text')), x, y, scale, turn, tIn, tOut, loop, opacity, text: { ...text, content: i.text.content } } : i)) };
 }

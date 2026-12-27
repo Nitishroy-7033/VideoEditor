@@ -273,7 +273,7 @@ export function useEditor() {
   const lookCaptions = useCallback((name: string) => {
     const { y, style } = CAPTION_LOOKS.find((l) => l.name === name)!;
     setCaptionLook(name);
-    if (captionsOf(history.current.now).length) change((p) => ({ ...p, items: p.items.map((i) => (i.caption && i.text ? { ...i, y, text: { ...TEXT, ...style, content: i.text.content } } : i)) }));
+    if (captionsOf(history.current.now).length) change((p) => ({ ...p, items: p.items.map((i) => (i.caption && i.text ? { ...i, ...P.noAuto(i, 'y', 'text'), y, text: { ...TEXT, ...style, content: i.text.content } } : i)) }));
   }, [change]);
 
   const importFiles = useCallback(async (files: Iterable<File>, place?: { at?: number; track?: string } | null) => {
@@ -458,13 +458,13 @@ export function useEditor() {
   }, [change, lockedNote, say, selected]);
 
   /** Linked sound keeps running with its video, as long as both have the same speed. */
-  const retime = useCallback((run: (p: P.Project, id: string) => P.Project, group: string) => {
+  const retime = useCallback((run: (p: P.Project, id: string) => P.Project, group?: string) => {
     if (!selected) return;
     change((p) => {
       const own = P.itemById(p, selected);
       const pace = (i?: P.Item) => JSON.stringify([i?.speed, i?.ramp]);
       return P.withLinks(p, [selected]).filter((id) => { const i = P.itemById(p, id)!; return id === selected || (pace(i) === pace(own) && !!i.media && i.type !== 'image'); }).reduce(run, p);
-    }, `${selected}:${group}`);
+    }, group ? `${selected}:${group}` : null);
   }, [change, selected]);
   const setSpeed = useCallback((speed: number) => retime((p, id) => P.setSpeed(p, id, speed), 'speed'), [retime]);
   const setRamp = useCallback((points: P.RampPoint[] | null) => retime((p, id) => P.setRamp(p, id, points), 'ramp'), [retime]);
@@ -612,8 +612,8 @@ export function useEditor() {
     const { time } = engine;
     if (!own || lockedNote(own.id)) return;
     if (time < own.at - 1e-3 || time > P.endOf(own) + 1e-3) return say('Put the playhead on the clip first');
-    change((p) => P.toggleRampPoint(p, own.id, time));
-  }, [change, engine, lockedNote, say, selected]);
+    retime((p, id) => P.toggleRampPoint(p, id, time));
+  }, [engine, lockedNote, retime, say, selected]);
 
   const marker = useCallback(() => change((p) => P.toggleMarker(p, engine.time)), [change, engine]);
 
@@ -738,14 +738,15 @@ export function useEditor() {
     });
     const file = mediaOf(video?.media);
     if (!video || !file?.url) return say('There is no video here to follow');
-    const { l, t, r, b } = video.crop;
-    const [cw, ch] = [Math.max(0.05, 1 - l - r), Math.max(0.05, 1 - t - b)];
     const shown = P.posed(video, time);
+    /** The left upper corner and the size of what is left after the crop. */
+    const cropped = ({ crop: { l, t, r, b } }: Item) => [l, t, Math.max(0.05, 1 - l - r), Math.max(0.05, 1 - t - b)];
+    const [l, t, cw, ch] = cropped(shown);
     let area = null;
     if (box) {
       const place = boxOf(shown, file, W, H)!;
       const [x, y] = inPicture(shown, file, W, H, middle![0], middle![1]);
-      const [ax, ay] = steadyPoint(video.steady, P.sourceAt(video, time - video.at), l + x * cw, t + y * ch, file.width / file.height, true);
+      const [ax, ay] = steadyPoint(shown.steady, P.sourceAt(video, time - video.at), l + x * cw, t + y * ch, file.width / file.height, true);
       area = { x: ax, y: ay, w: (Math.abs(box[1][0] - box[0][0]) * W * cw) / place.w, h: (Math.abs(box[1][1] - box[0][1]) * H * ch) / place.h };
     }
     const [from, to] = [Math.max(target.at, video.at), Math.min(P.endOf(target), P.endOf(video))];
@@ -761,9 +762,10 @@ export function useEditor() {
       if (found.length < 3) return say('It could not be followed. Mark something with clear edges');
       const spots = steady(found.map((f) => {
         const at = video.at + P.intoAt(video, f.source);
-        const [fx, fy] = steadyPoint(video.steady, f.source, f.x, f.y, file.width / file.height); // it is looked for in the shaky file
-        const [x, y] = [(fx - l) / cw, (fy - t) / ch];
         const then = P.posed(video, at);
+        const [fx, fy] = steadyPoint(then.steady, f.source, f.x, f.y, file.width / file.height); // it is looked for in the shaky file
+        const [left, top, wide, high] = cropped(then);
+        const [x, y] = [(fx - left) / wide, (fy - top) / high];
         const [sx, sy] = own ? [x, y] : onScene(then, file, W, H, x, y);
         return { time: at, x: sx, y: sy, size: own ? f.w : f.w * then.scale };
       }));
@@ -848,6 +850,9 @@ export const onTime = listen;
 export const keyedOf = (ed: Editor, item: Item, path: string): Keyed => ({
   state: P.stopAt(item, path, ed.engine.time) ? 'here' : item.auto?.[path] ? 'other' : 'none', toggle: () => ed.toggleStop(path),
 });
+/** Between two keyframes a number has many digits. A box shows only a few of them, but all of what was typed in. */
+export const between = (ed: Editor, item: Item, path: string, value: number, digits = 0) =>
+  (!item.auto?.[path] || P.stopAt(item, path, ed.engine.time) ? value : Math.round(value * 10 ** digits) / 10 ** digits);
 
 export const tc = (s: number, frames = true) => {
   const whole = Math.floor(s + 1e-6);
