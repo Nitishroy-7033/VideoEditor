@@ -282,7 +282,8 @@ test('loudness: the meter agrees with ffmpeg, and "Set" reaches the target', asy
   near(ffloud(path), -23, 0.5, 'mix');
   // The live meter hears the same while playing.
   await app.ed((e) => { e.engine.seek(0); e.engine.play(); });
-  await app.page.waitForFunction(() => window.editor.engine.time > 6, null, { timeout: 40000 });
+  // On a busy computer the sound can start later than the picture.
+  await app.page.waitForFunction(() => window.editor.engine.time > 6 && window.editor.engine.meter.integrated > -70, null, { timeout: 40000 });
   const live = await app.ed((e) => { e.engine.pause(); return { whole: e.engine.meter.integrated, peak: e.engine.meter.peak, clipped: e.engine.meter.clipped }; });
   near(live.whole, -23, 2.5, 'live');
   assert.ok(live.peak > 0.01 && !live.clipped);

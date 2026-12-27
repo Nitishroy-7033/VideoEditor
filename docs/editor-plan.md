@@ -138,6 +138,7 @@ The switch in the middle of the top bar (or `Alt + 1` to `Alt + 5`) changes the 
 - What a screen shows is chosen in three lists: `FIRST` (library tabs) and `TOOLS` (buttons over the timeline) in `DesktopEditor.tsx`, `TABS_OF` (properties) in `panels.tsx`.
 - `J`, `K`, `L` play backwards, stop and play. Pressing `J` or `L` again plays twice and four times as fast (`shuttle` in `Engine.ts`).
 - `npm run test:ui` tests the running app in Chrome (`tests/ui`). It needs Chrome and ffmpeg.
+- `npm run test:desktop` builds the app and tests it in Electron: people, sound effects, export and captions behind the address `app://`.
 - `trackLevel` (volume, mute, solo) and `panner` are used by playback and export, so both sound the same.
 - The wheels are drawn by the shader in `chroma.ts`, for preview and export. Pictures larger than 4096 pixels are made smaller when the shader is used.
 

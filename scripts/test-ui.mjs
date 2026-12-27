@@ -1,7 +1,7 @@
 // Tests in the real app: starts it on its own port, makes the test files, then runs tests/ui at the same time.
 // Run: npm run test:ui, or only some: npm run test:ui -- audio color. It needs Chrome and ffmpeg on this computer.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,8 @@ import { createServer } from 'vite';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const FILES = join(tmpdir(), 'video-editor-tests');
 mkdirSync(FILES, { recursive: true });
+// The files of earlier runs start with their time. Those of the last hour may belong to a run that still goes on.
+for (const name of readdirSync(FILES)) if (/^\d{13}-/.test(name) && Number(name.slice(0, 13)) < Date.now() - 36e5) rmSync(join(FILES, name), { force: true });
 
 /** Test files that are made once. Their content is known, so a test can check the result. */
 const MAKE = {
