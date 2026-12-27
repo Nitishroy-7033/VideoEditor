@@ -44,10 +44,11 @@ export async function openApp(browser, { size = DESKTOP, files = [] } = {}) {
       await page.waitForTimeout(300);
     },
     view: async (name) => { await page.getByRole('radio', { name, exact: true }).click(); await page.waitForTimeout(250); },
-    /** The color of the preview at a place, 0 to 1. */
+    /** The color of the preview at a place, 0 to 1. A picture that was asked for before is drawn first, however busy the computer is. */
     async color(x, y) {
       await page.waitForTimeout(150);
-      return page.evaluate(([px, py]) => {
+      return page.evaluate(async ([px, py]) => {
+        for (let i = 0; i < 2; i++) await new Promise((done) => requestAnimationFrame(done));
         const c = document.querySelector('.scene canvas');
         return [...c.getContext('2d').getImageData(Math.floor(px * c.width), Math.floor(py * c.height), 1, 1).data];
       }, [x, y]);
