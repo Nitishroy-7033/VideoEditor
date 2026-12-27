@@ -1,6 +1,6 @@
 /** The project and every change that can be made to it. Plain functions only: no screen code, no storage. */
 import type { SoundFx } from './audio.ts';
-import { mixCurves, startCurve, type CurveKey, type Point } from './curves.ts';
+import { isHueCurve, mixCurves, startCurve, type CurveKey, type Point } from './curves.ts';
 import type { Grade } from './grade.ts';
 import { steadyStill, steadyTurned } from './steady.ts';
 
@@ -402,10 +402,13 @@ function mix(a: unknown, b: unknown, k: number): unknown {
   }
   if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) return a.map((v, i) => mix(v, b[i], k));
   if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) return Object.fromEntries(Object.entries(a).map(([key, v]) => [key, mix(v, (b as Bag)[key] ?? v, k)]));
-  return k < 1 ? a : b;
+  return a;
 }
+/** Only a movement may go past its keyframes, like a swing. An amount would leave its range there: a picture with an opacity below zero is drawn as a whole. */
+const SWINGS = new Set(['x', 'y', 'ax', 'ay', 'scale', 'turn', 'effect.x', 'effect.y', 'mask.x', 'mask.y', 'mask.w', 'mask.h', 'mask.turn']);
 function mixAt(path: string, a: unknown, b: unknown, k: number): unknown {
-  if (path.startsWith(CURVES)) return mixCurves(a as Point[], b as Point[], k);
+  if (!SWINGS.has(path)) k = clamp(k, 0, 1);
+  if (path.startsWith(CURVES)) return mixCurves(a as Point[], b as Point[], k, isHueCurve(path.slice(CURVES.length) as CurveKey));
   // The colors are a circle, so the short way from red to pink does not go through green.
   if (path === 'grade.only.hue') return ((a as number) + ((((b as number) - (a as number) + 540) % 360) - 180) * k + 360) % 360;
   const value = mix(a, b, k);
@@ -425,8 +428,9 @@ export const valuesOf = <T = number>(item: Item, path: string): T[] => (item.aut
 export const stopAt = (item: Item, path: string, time: number) => item.auto?.[path]?.find((s) => Math.abs(s.at - (time - item.at)) < KEY_NEAR);
 
 export function setStop(item: Item, path: string, time: number, value: unknown = valueAt<unknown>(item, path, time)): Item {
-  const old = stopAt(item, path, time);
-  const stop: Stop = { ease: 'smooth', ...old, at: old?.at ?? clamp(time - item.at, 0, lengthOf(item)), value };
+  const at = clamp(time - item.at, 0, lengthOf(item)); // beside the clip it is the one at its end
+  const old = stopAt(item, path, item.at + at);
+  const stop: Stop = { ease: 'smooth', ...old, at: old?.at ?? at, value };
   return { ...item, auto: { ...item.auto, [path]: [...(item.auto?.[path] ?? []).filter((s) => s !== old), stop].sort((a, b) => a.at - b.at) } };
 }
 
@@ -496,7 +500,7 @@ export function upgradeItem(old: Item & { keys?: OldKey[] }): Item {
 export const upgrade = (p: Project): Project => ({ ...p, items: p.items.map(upgradeItem) });
 
 /** Every keyframe of a clip at another moment. */
-const keysMoved = (item: Item, to: (at: number) => number): Pick<Item, 'auto' | 'words'> => ({
+export const keysMoved = (item: Item, to: (at: number) => number): Pick<Item, 'auto' | 'words'> => ({
   words: item.words?.map(to),
   auto: item.auto && Object.fromEntries(Object.entries(item.auto).map(([path, stops]) => [path, stops.map((s) => ({ ...s, at: to(s.at) }))])),
 });

@@ -34,27 +34,34 @@ const SIDE = 256; // the size the model works with
 const canvasOf = (side: number) => { const c = document.createElement('canvas'); c.width = c.height = side; return c.getContext('2d', { willReadFrequently: true })!; };
 let small: CanvasRenderingContext2D | null = null;
 let mask: CanvasRenderingContext2D | null = null;
-let last: { source: TexImageSource; time: number; edge: number } | null = null;
+/** `sure`: how sure the model is of a person, for each pixel. */
+let last: { source: TexImageSource; time: number; edge: number; sure: Float32Array } | null = null;
 
 /** A small see-through picture: solid where a person is. Null while the model is loading. `edge` 0 to 1 is how soft it ends. */
 export function personMask(source: TexImageSource & CanvasImageSource, edge: number): HTMLCanvasElement | null {
   if (!people) return null;
   // Only a player tells which frame it shows. The canvases of an export are used again for other frames.
   const time = source instanceof HTMLVideoElement ? source.currentTime : source instanceof HTMLImageElement ? 0 : NaN;
-  if (last && mask && last.source === source && last.time === time && last.edge === edge) return mask.canvas;
+  const known = last?.source === source && last.time === time ? last : null;
+  if (known?.edge === edge && mask) return mask.canvas;
   small ??= canvasOf(SIDE);
   mask ??= canvasOf(SIDE);
-  small.drawImage(source, 0, 0, SIDE, SIDE);
-  const found = people.segment(small.canvas);
-  const sure = found.confidenceMasks![0].getAsFloat32Array();
+  // With keyframes the edge of a still picture changes all the time. The person in it is found only once.
+  const sure = known?.sure ?? findPeople(people, source, small);
   const out = mask.createImageData(SIDE, SIDE);
   const wide = 0.08 + edge * 0.42;
   for (let i = 0; i < sure.length; i++) {
     const k = Math.min(1, Math.max(0, (sure[i] - 0.5 + wide) / (2 * wide)));
     out.data[i * 4 + 3] = 255 * k * k * (3 - 2 * k);
   }
-  found.close();
   mask.putImageData(out, 0, 0);
-  last = { source, time, edge };
+  last = { source, time, edge, sure };
   return mask.canvas;
+}
+function findPeople(model: ImageSegmenter, source: CanvasImageSource, small: CanvasRenderingContext2D): Float32Array {
+  small.drawImage(source, 0, 0, SIDE, SIDE);
+  const found = model.segment(small.canvas);
+  const sure = found.confidenceMasks![0].getAsFloat32Array().slice(); // a copy, because the memory of the model is used again
+  found.close();
+  return sure;
 }

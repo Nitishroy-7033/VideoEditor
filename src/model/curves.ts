@@ -16,7 +16,8 @@ export const startCurve = (key: CurveKey): Point[] => (isHueCurve(key) ? LEVEL :
 /** As it was at the start. A point that was added stays, also when it lies on the line. */
 export const isIdle = (key: CurveKey, points: Point[]) => {
   const start = startCurve(key);
-  return points.length === start.length && points.every((p, i) => Math.hypot(p[0] - start[i][0], p[1] - start[i][1]) < 1e-3);
+  // As exact as numbers can be: a curve that slowly begins to bend after a keyframe is not idle any more.
+  return points.length === start.length && points.every((p, i) => Math.hypot(p[0] - start[i][0], p[1] - start[i][1]) < 1e-12);
 };
 
 /** How steep the curve is at each point. It never goes higher or lower than its points (Fritsch and Carlson). */
@@ -40,7 +41,8 @@ export function curveReader(points: Point[]): (x: number) => number {
   return (x) => {
     if (x <= p[0][0]) return p[0][1];
     if (x >= p[p.length - 1][0]) return p[p.length - 1][1];
-    const i = p.findIndex((q) => q[0] > x) - 1;
+    let i = 0;
+    while (p[i + 1][0] <= x) i++;
     const [[x0, y0], [x1, y1]] = [p[i], p[i + 1]];
     const h = x1 - x0;
     const t = (x - x0) / h;
@@ -57,6 +59,7 @@ export function hueReader(points: Point[]): (x: number) => number {
 }
 
 const NEAR = 0.01; // two points cannot come closer
+const MOST = 16; // points of one curve
 /** Moves a point. It stays between its neighbors. The two ends of a value curve can move inwards, but not past others. */
 export function movePoint(points: Point[], index: number, x: number, y: number): Point[] {
   const low = index ? points[index - 1][0] + NEAR : 0;
@@ -65,7 +68,7 @@ export function movePoint(points: Point[], index: number, x: number, y: number):
 }
 /** Null when there is a point already. */
 export function addPoint(points: Point[], x: number, y: number): Point[] | null {
-  if (points.some((p) => Math.abs(p[0] - x) < NEAR * 1.5) || points.length >= 16) return null;
+  if (points.some((p) => Math.abs(p[0] - x) < NEAR * 1.5) || points.length >= MOST) return null;
   return [...points, [clamp(x, 0, 1), clamp(y, 0, 1)] as Point].sort((a, b) => a[0] - b[0]);
 }
 /** The ends of a value curve stay. */
@@ -79,11 +82,35 @@ export function linePoints(a: number, b: number): Point[] {
   return [[from, clamp(a * from + b, 0, 1)], [to, clamp(a * to + b, 0, 1)]];
 }
 
-/** The curve between two others. With other points in each, both are read at all of these places. */
-export function mixCurves(a: Point[], b: Point[], k: number): Point[] {
+/**
+ * The curve between two others. With other points in each, both are read at all of these places.
+ * The points of the longer one stay. One that only the other has is left out where it changes nothing, so a curve that is
+ * made from two others again and again does not get more and more points.
+ */
+export function mixCurves(a: Point[], b: Point[], k: number, hue = false): Point[] {
+  if (k <= 0 || k >= 1) return k <= 0 ? a : b;
   const mix = (v: number, w: number) => v + (w - v) * k;
   if (a.length === b.length) return a.map(([x, y], i): Point => [mix(x, b[i][0]), mix(y, b[i][1])]);
-  const [readA, readB] = [curveReader(a), curveReader(b)];
-  const all = [...a, ...b].map((p) => p[0]).sort((v, w) => v - w);
-  return all.filter((x, i) => !i || x - all[i - 1] > 1e-3).map((x): Point => [x, mix(readA(x), readB(x))]);
+  const read = hue ? hueReader : curveReader;
+  const [readA, readB] = [read(a), read(b)];
+  const [long, short] = (a.length > b.length ? [a, b] : [b, a]).map((all) => all.map((p) => p[0]));
+  const own = short.filter((x) => long.every((v) => Math.abs(x - v) > NEAR)); // a point needs room around it, to be dragged
+  const all = [...long, ...own].sort((v, w) => v - w).map((x): Point => [x, mix(readA(x), readB(x))]);
+  let out = all;
+  for (const x of own) {
+    if (!hue && (x === all[0][0] || x === all[all.length - 1][0])) continue; // the ends of a value curve are always needed
+    const without = out.filter((p) => p[0] !== x);
+    const now = read(without);
+    if (all.every(([px, py]) => Math.abs(now(px) - py) < 0.002)) out = without;
+  }
+  // Still too many: the point goes that is nearest to the line between its neighbors.
+  while (out.length > MOST) {
+    const far = out.map(([x, y], i) => {
+      if (!i || i === out.length - 1) return Infinity;
+      const [[x0, y0], [x1, y1]] = [out[i - 1], out[i + 1]];
+      return Math.abs(y0 + ((y1 - y0) * (x - x0)) / Math.max(1e-6, x1 - x0) - y);
+    });
+    out = out.filter((_, i) => i !== far.indexOf(Math.min(...far)));
+  }
+  return out;
 }

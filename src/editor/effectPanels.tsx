@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { EFFECTS, MASKS } from '../data/catalog';
 import { loadPeople } from '../engine/vision';
-import { endOf, noAuto, placeItem, ratioValue, type Item, type Mask } from '../model/project';
+import { endOf, keysMoved, noAuto, placeItem, ratioValue, valuesOf, type Item, type Mask } from '../model/project';
 import { TimeSection } from './panels';
 import { Button, ColorField, IconButton, Section, Segmented, Select, SliderRow, SwitchRow } from './ui';
 import { CHROMA, keyedOf, type Editor } from './useEditor';
@@ -42,24 +42,25 @@ export function FollowSection({ ed, item }: { ed: Editor; item: Item }) {
 export function CutoutPanel({ ed, item }: { ed: Editor; item: Item }) {
   const { chroma } = item;
   const picking = ed.picking === 'chroma';
+  const turn = (on: boolean) => { ed.setPicking(false); ed.edit({ ...noAuto(item, 'chroma'), chroma: on ? CHROMA : undefined }); };
   return (
     <div className="panel-body">
       <header className="panel-head"><h2>Cutout</h2></header>
       <PersonSection ed={ed} item={item} />
-      <Section title="Green screen" onReset={chroma && (() => { ed.setPicking(false); ed.edit({ chroma: undefined }); })}>
-        <SwitchRow label="Remove one color" on={!!chroma} onChange={(on) => { ed.setPicking(false); ed.edit({ chroma: on ? CHROMA : undefined }); }} />
+      <Section title="Green screen" onReset={chroma && (() => turn(false))}>
+        <SwitchRow label="Remove one color" on={!!chroma} onChange={turn} />
         {chroma && (
           <>
             <div className="optional">
-              <ColorField label="Color to remove" value={chroma.color} onChange={(color) => ed.edit({ chroma: { ...chroma, color } }, 'chroma-color')} />
+              <ColorField label="Color to remove" value={chroma.color} onChange={(color) => ed.edit({ chroma: { ...chroma, color } }, 'chroma-color')} keyed={keyedOf(ed, item, 'chroma.color')} />
               <IconButton icon="dropper" label="Pick the color in the picture" size={15} active={picking} onClick={() => ed.setPicking(picking ? false : 'chroma')} />
             </div>
             {picking && <p className="hint">Click the background in the picture.</p>}
-            <SliderRow label="Strength" min={0} max={100} value={chroma.amount} onChange={(amount) => ed.edit({ chroma: { ...chroma, amount } }, 'chroma-amount')} />
-            <SliderRow label="Soft edge" min={0} max={100} value={chroma.soft} onChange={(soft) => ed.edit({ chroma: { ...chroma, soft } }, 'chroma-soft')} />
-            <SliderRow label="Cut the edge" min={0} max={100} value={chroma.trim ?? 0} onChange={(trim) => ed.edit({ chroma: { ...chroma, trim: trim || undefined } }, 'chroma-trim')} />
-            <SliderRow label="Edge color" min={0} max={100} value={chroma.spill} onChange={(spill) => ed.edit({ chroma: { ...chroma, spill } }, 'chroma-spill')} />
-            <SliderRow label="Keep shadows" min={0} max={100} value={chroma.shadow ?? 0} onChange={(shadow) => ed.edit({ chroma: { ...chroma, shadow: shadow || undefined } }, 'chroma-shadow')} />
+            <SliderRow label="Strength" min={0} max={100} value={Math.round(chroma.amount)} onChange={(amount) => ed.edit({ chroma: { ...chroma, amount } }, 'chroma-amount')} keyed={keyedOf(ed, item, 'chroma.amount')} />
+            <SliderRow label="Soft edge" min={0} max={100} value={Math.round(chroma.soft)} onChange={(soft) => ed.edit({ chroma: { ...chroma, soft } }, 'chroma-soft')} keyed={keyedOf(ed, item, 'chroma.soft')} />
+            <SliderRow label="Cut the edge" min={0} max={100} value={Math.round(chroma.trim ?? 0)} onChange={(trim) => ed.edit({ chroma: { ...chroma, trim: trim || undefined } }, 'chroma-trim')} keyed={keyedOf(ed, item, 'chroma.trim')} />
+            <SliderRow label="Edge color" min={0} max={100} value={Math.round(chroma.spill)} onChange={(spill) => ed.edit({ chroma: { ...chroma, spill } }, 'chroma-spill')} keyed={keyedOf(ed, item, 'chroma.spill')} />
+            <SliderRow label="Keep shadows" min={0} max={100} value={Math.round(chroma.shadow ?? 0)} onChange={(shadow) => ed.edit({ chroma: { ...chroma, shadow: shadow || undefined } }, 'chroma-shadow')} keyed={keyedOf(ed, item, 'chroma.shadow')} />
           </>
         )}
       </Section>
@@ -80,9 +81,10 @@ function PersonSection({ ed, item }: { ed: Editor; item: Item }) {
       <SwitchRow label="Find the person" on={!!person} onChange={turn} />
       {person && (
         <>
-          <Segmented label="Background" options={['remove', 'blur'] as const} value={person.mode} render={(m) => (m === 'remove' ? 'Remove' : 'Blur')} onChange={(mode) => set({ mode })} />
-          {person.mode === 'blur' && <SliderRow label="Blur" min={5} max={100} value={person.amount} onChange={(amount) => set({ amount }, 'person-amount')} keyed={keyedOf(ed, item, 'person.amount')} />}
-          <SliderRow label="Soft edge" min={0} max={100} value={person.soft} onChange={(soft) => set({ soft }, 'person-soft')} />
+          <Segmented label="Background" options={['remove', 'blur'] as const} value={person.mode} render={(m) => (m === 'remove' ? 'Remove' : 'Blur')} onChange={(mode) => set({ mode })} keyed={keyedOf(ed, item, 'person.mode')} />
+          {/* Also while it is removed at the playhead, when another keyframe blurs. */}
+          {(person.mode === 'blur' || valuesOf<string>(item, 'person.mode').includes('blur')) && <SliderRow label="Blur" min={5} max={100} value={Math.round(person.amount)} onChange={(amount) => set({ amount }, 'person-amount')} keyed={keyedOf(ed, item, 'person.amount')} />}
+          <SliderRow label="Soft edge" min={0} max={100} value={Math.round(person.soft)} onChange={(soft) => set({ soft }, 'person-soft')} keyed={keyedOf(ed, item, 'person.soft')} />
         </>
       )}
       <p className="hint">Keeps the people and changes what is behind them. No green screen is needed.</p>
@@ -123,10 +125,10 @@ function MaskSection({ ed, item, title }: { ed: Editor; item: Item; title: strin
               <SliderRow label="Height" min={5} max={200} value={Math.round(mask.h * 100)} onChange={(v) => setMask({ h: v / 100 }, 'mask-h')} keyed={keyedOf(ed, item, 'mask.h')} />
             </>
           )}
-          <SliderRow label="Turn" min={-180} max={180} value={mask.turn} onChange={(turn) => setMask({ turn }, 'mask-turn')} keyed={keyedOf(ed, item, 'mask.turn')} />
-          <SliderRow label="Edge in / out" value={mask.grow ?? 0} onChange={(v) => setMask({ grow: v || undefined }, 'mask-grow')} />
-          <SliderRow label="Soft edge" min={0} max={100} value={mask.feather} onChange={(feather) => setMask({ feather }, 'mask-feather')} keyed={keyedOf(ed, item, 'mask.feather')} />
-          <SwitchRow label={item.effect ? 'Only outside' : 'Show the outside'} on={mask.invert} onChange={(invert) => setMask({ invert })} />
+          <SliderRow label="Turn" min={-180} max={180} value={Math.round(mask.turn)} onChange={(turn) => setMask({ turn }, 'mask-turn')} keyed={keyedOf(ed, item, 'mask.turn')} />
+          <SliderRow label="Edge in / out" value={Math.round(mask.grow ?? 0)} onChange={(v) => setMask({ grow: v || undefined }, 'mask-grow')} keyed={keyedOf(ed, item, 'mask.grow')} />
+          <SliderRow label="Soft edge" min={0} max={100} value={Math.round(mask.feather)} onChange={(feather) => setMask({ feather }, 'mask-feather')} keyed={keyedOf(ed, item, 'mask.feather')} />
+          <SwitchRow label={item.effect ? 'Only outside' : 'Show the outside'} on={mask.invert} onChange={(invert) => setMask({ invert })} keyed={keyedOf(ed, item, 'mask.invert')} />
           {(item.type === 'video' || item.effect) && mask.shape !== 'half' && (
             <>
               <span className="caption">Follow in the video</span>
@@ -141,21 +143,26 @@ function MaskSection({ ed, item, title }: { ed: Editor; item: Item; title: strin
 }
 
 export function EffectPanel({ ed, item, effect }: { ed: Editor; item: Item; effect: NonNullable<Item['effect']> }) {
+  /** The keyframes stay at the same place of the video. */
+  const useForAll = () => ed.change((p) => {
+    const end = Math.max(...p.items.filter((i) => i.type !== 'effect').map(endOf), 1);
+    return placeItem(p, { ...item, ...keysMoved(item, (at) => at + item.at), at: 0, start: 0, end });
+  });
   return (
     <div className="panel-body">
       <header className="panel-head"><h2>Effect</h2></header>
       <Select label="Effect" value={effect.kind} options={EFFECTS.map((e) => [e.id, e.name] as const)}
         onChange={(kind) => ed.edit({ name: EFFECTS.find((e) => e.id === kind)!.name, effect: { ...effect, kind } })} />
-      <SliderRow label="Strength" min={0} max={100} value={effect.amount} onChange={(amount) => ed.edit({ effect: { ...effect, amount } }, 'amount')} keyed={keyedOf(ed, item, 'effect.amount')} />
+      <SliderRow label="Strength" min={0} max={100} value={Math.round(effect.amount)} onChange={(amount) => ed.edit({ effect: { ...effect, amount } }, 'amount')} keyed={keyedOf(ed, item, 'effect.amount')} />
       {effect.kind === 'flare' && (
         <>
-          <SliderRow label="Left / right" min={0} max={100} value={Math.round((effect.x ?? 0.3) * 100)} onChange={(v) => ed.edit({ effect: { ...effect, x: v / 100 } }, 'effect-x')} />
-          <SliderRow label="Up / down" min={0} max={100} value={Math.round((effect.y ?? 0.25) * 100)} onChange={(v) => ed.edit({ effect: { ...effect, y: v / 100 } }, 'effect-y')} />
+          <SliderRow label="Left / right" min={0} max={100} value={Math.round((effect.x ?? 0.3) * 100)} onChange={(v) => ed.edit({ effect: { ...effect, x: v / 100 } }, 'effect-x')} keyed={keyedOf(ed, item, 'effect.x')} />
+          <SliderRow label="Up / down" min={0} max={100} value={Math.round((effect.y ?? 0.25) * 100)} onChange={(v) => ed.edit({ effect: { ...effect, y: v / 100 } }, 'effect-y')} keyed={keyedOf(ed, item, 'effect.y')} />
         </>
       )}
       <MaskSection ed={ed} item={item} title="Where" />
       <TimeSection ed={ed} item={item} />
-      <Button onClick={() => ed.change((p) => { const end = Math.max(...p.items.filter((i) => i.type !== 'effect').map(endOf), 1); return placeItem(p, { ...item, at: 0, start: 0, end }); })}>
+      <Button onClick={useForAll}>
         Use for the whole video
       </Button>
       <p className="hint">An effect changes all layers below it.</p>

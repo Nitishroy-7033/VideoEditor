@@ -63,7 +63,7 @@ export interface FullGrade { adjust: Adjust; wheels?: Wheels; grade?: Grade; fil
 /** Values with keyframes are taken as they are at this time. */
 export function gradeOf(item: Item, time: number): FullGrade {
   const { adjust, wheels, grade, filter, filterAmount } = posed(item, time);
-  return { adjust, wheels, grade, filter, filterAmount };
+  return { adjust, wheels, grade: grade && cleanGrade(grade), filter, filterAmount };
 }
 /** What a clip has to change to get these colors. Its own keyframes of colors go away. */
 export const gradeChange = (item: Item, g: FullGrade): Partial<Item> =>
@@ -77,6 +77,9 @@ export const gradeClips = (p: Project, ids: string[], g: FullGrade): Project => 
 });
 /** The clip as it came out of the camera. */
 export const ungraded = (item: Item): Item => ({ ...item, ...gradeChange(item, NO_GRADE) });
+/** Of its colors only the choice of "one color only", with its keyframes, to look at it. */
+export const onlyChosen = (item: Item): Item =>
+  ({ ...ungraded(item), grade: { only: item.grade?.only }, ...noAuto(item, 'adjust', 'wheels', 'grade.curves', 'grade.lut', 'filterAmount') });
 
 /* ---------- Tables for the graphics card ---------- */
 
@@ -114,10 +117,14 @@ export function bakeTables(adjust: Partial<Record<ToneKey, number>>, curves?: Cu
   const hues = HUE_CURVES.map(read);
   for (let i = 0; i < TABLE; i++) {
     const x = i / (TABLE - 1);
-    const row = (n: number, values: number[]) => out.set([...values, 255], (n * TABLE + i) * 4);
-    row(0, Array(3).fill(byte(toned(x))));
-    row(1, own.map((f) => byte(f(all(x)))));
-    row(2, hues.map((f) => around(f(x))));
+    const [light, bent] = [byte(toned(x)), all(x)];
+    // Written one by one, because with keyframes this runs for every picture.
+    for (let c = 0; c < 3; c++) {
+      out[i * 4 + c] = light;
+      out[(TABLE + i) * 4 + c] = byte(own[c](bent));
+      out[(2 * TABLE + i) * 4 + c] = around(hues[c](x));
+    }
+    for (let n = 0; n < 3; n++) out[(n * TABLE + i) * 4 + 3] = 255;
   }
   return out;
 }
