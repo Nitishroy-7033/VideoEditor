@@ -87,7 +87,7 @@ Different: the camera studio joins its main clips without gaps. Here all layers 
 
 - **Keyframes** are in `auto` of a clip: one list for each value, named by its path, like `x`, `text.color` or `fx.hum`. Their time counts from the start of the clip. Split, trim and speed move them along. Numbers, colors, points and lists change little by little, choices and switches jump at the next keyframe.
 - `posed(item, time)` gives the clip as it is at a moment. Everything that draws, plays or shows a clip has to use it. `editItem` turns a change of a value with keyframes into a keyframe at the playhead, so a panel makes its changes from the clip as shown. A reset has to add `noAuto(item, ...)`.
-- The button "Keyframe" (K) sets place, size, turn and opacity together. The speed has no list in `auto`: its keyframes are the points of the speed curve (`ramp`).
+- The button "Keyframe" (Shift+K) sets place, size, turn and opacity together. The speed has no list in `auto`: its keyframes are the points of the speed curve (`ramp`).
 - Projects from before had the pose in `keys`. `upgrade` converts them when they are opened.
 - **Reverse** writes a new file and keeps the first one in `forward`, so it can be undone at any time. See-through parts stay see-through.
 - **Noise reduction** learns the noise in the quietest moment of the last two to four seconds, so the first seconds are cleaned less.
