@@ -3,7 +3,7 @@ import { lookCss } from '../data/catalog';
 import type { MediaMeta } from '../model/media';
 import { toMiddle } from '../model/arrange';
 import { wordAt } from '../model/captions';
-import { endOf, isVisual, itemBefore, lengthOf, posed, sourceAt, valueAt, type Item, type Mask, type Project, type TextStyle } from '../model/project';
+import { clamp, endOf, hasFrame, isVisual, itemBefore, lengthOf, posed, sourceAt, valueAt, type Frame, type Item, type Mask, type Project, type TextStyle } from '../model/project';
 import { roundsAt } from '../model/repeat';
 import { steadyAt } from '../model/steady';
 import { isGraded, recolor } from './chroma';
@@ -338,7 +338,7 @@ function edgeMotion(item: Item, time: number): Motion {
 /* ---------- Masks ---------- */
 
 /** A mask shape in a box from -1 to 1. */
-function maskPath({ shape, points: line }: Mask): Path2D {
+function maskPath({ shape, points: line, sides }: Mask): Path2D {
   const path = new Path2D();
   const points = (n: number, inner: number) => {
     for (let i = 0; i < n * 2; i++) {
@@ -353,6 +353,12 @@ function maskPath({ shape, points: line }: Mask): Path2D {
     case 'round': path.roundRect(-1, -1, 2, 2, 0.35); break;
     case 'heart': path.moveTo(0, 1); path.bezierCurveTo(-1.9, -0.15, -0.9, -1.6, 0, -0.6); path.bezierCurveTo(0.9, -1.6, 1.9, -0.15, 0, 1); break;
     case 'star': points(5, 0.42); break;
+    case 'polygon': {
+      const n = Math.round(clamp(sides ?? 6, 3, 12));
+      for (let i = 0; i < n; i++) { const a = (i * 2 * Math.PI) / n - Math.PI / 2; path.lineTo(Math.cos(a), Math.sin(a)); }
+      path.closePath();
+      break;
+    }
     case 'diamond': path.moveTo(0, -1); path.lineTo(1, 0); path.lineTo(0, 1); path.lineTo(-1, 0); path.closePath(); break;
     case 'half': path.rect(-20, -20, 40, 20); break; // everything above a line
     case 'path': for (const [x, y] of line ?? []) path.lineTo(x, y); path.closePath(); break;
@@ -381,6 +387,75 @@ function applyMask(layer: Ctx, m: Mask, w: number, h: number) {
   layer.filter = blur ? `blur(${blur}px)` : 'none';
   layer.drawImage(shape.canvas, -room, -room);
   layer.filter = 'none';
+}
+
+/* ---------- Frame: corners, soft edge, border, shadow ---------- */
+
+/** The radius of each corner in pixels: top left, top right, bottom right, bottom left. */
+function radii(f: Frame, w: number, h: number): number[] {
+  const most = Math.min(w, h) / 2;
+  return (f.corners ?? [f.round, f.round, f.round, f.round]).map((c) => (clamp(c, 0, 100) / 100) * most);
+}
+
+/** Cuts round corners and a soft edge into a picture that fills the layer. */
+function cutFrame(layer: Ctx, f: Frame, w: number, h: number) {
+  const r = radii(f, w, h);
+  if (!f.soft && !r.some((v) => v > 0)) return;
+  const blur = (f.soft / 100) * Math.min(w, h) * 0.12;
+  const shape = blank('copy', w, h);
+  shape.beginPath();
+  // A soft edge fades in from the border, so the shape is a little smaller than the picture.
+  const inset = blur * 1.5;
+  shape.roundRect(inset, inset, Math.max(1, w - inset * 2), Math.max(1, h - inset * 2), r.map((v) => Math.max(0, v - inset)));
+  shape.fill();
+  layer.globalCompositeOperation = 'destination-in';
+  layer.globalAlpha = 1;
+  layer.filter = blur ? `blur(${blur}px)` : 'none';
+  layer.drawImage(shape.canvas, 0, 0);
+  layer.filter = 'none';
+}
+
+/** The outline of a picture of w by h around 0, 0: its mask shape, or its rectangle with round corners. */
+function outline(item: Item, f: Frame, w: number, h: number): Path2D {
+  const m = item.mask;
+  const path = new Path2D();
+  if (m && !m.invert && m.shape !== 'half') {
+    path.addPath(maskPath(m), new DOMMatrix().translate((m.x - 0.5) * w, (m.y - 0.5) * h).rotate(m.turn).scale((m.w * w) / 2, (m.h * h) / 2));
+  } else path.roundRect(-w / 2, -h / 2, w, h, radii(f, w, h));
+  return path;
+}
+
+/** Puts the finished picture on the scene with its shadow and border. */
+function drawFramed(ctx: Ctx, picture: CanvasImageSource, item: Item, w: number, h: number) {
+  const f = item.frame;
+  if (!hasFrame(f)) { ctx.drawImage(picture, -w / 2, -h / 2, w, h); return; }
+  const least = Math.min(w, h);
+  if (f.shadow > 0) {
+    ctx.save();
+    ctx.shadowColor = rgba(f.shadowColor, clamp(f.shadow, 0, 100) / 100);
+    ctx.shadowBlur = (f.shadowBlur / 100) * least * 0.25;
+    ctx.shadowOffsetX = (f.shadowX / 100) * least * 0.2;
+    ctx.shadowOffsetY = (f.shadowY / 100) * least * 0.2;
+    ctx.drawImage(picture, -w / 2, -h / 2, w, h);
+    ctx.restore();
+  } else ctx.drawImage(picture, -w / 2, -h / 2, w, h);
+  if (f.border > 0) {
+    const path = outline(item, f, w, h);
+    ctx.save();
+    if (f.outside) {
+      const around = new Path2D();
+      around.rect(-w * 2, -h * 2, w * 4, h * 4);
+      around.addPath(path);
+      ctx.clip(around, 'evenodd');
+    } else ctx.clip(path);
+    ctx.filter = 'none';
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.strokeStyle = f.borderColor;
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = (f.border / 100) * least * 0.2; // half of it is cut away
+    ctx.stroke(path);
+    ctx.restore();
+  }
 }
 
 /* ---------- One picture ---------- */
@@ -452,13 +527,14 @@ function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: So
   ctx.scale(item.flipX ? -1 : 1, item.flipY ? -1 : 1);
 
   const { temperature, tint } = item.adjust;
-  if (!temperature && !tint && !item.mask && !person) {
+  if (!temperature && !tint && !item.mask && !person && !hasFrame(item.frame)) {
     ctx.filter = css;
     ctx.drawImage(source!, ...part, -w / 2, -h / 2, w, h);
   } else {
     // White balance lays a color over the picture and a mask cuts it, so the picture is first drawn alone.
-    const lw = Math.min(w, W * 2);
-    const lh = Math.min(h, H * 2);
+    const most = Math.min(1, (W * 2) / w, (H * 2) / h); // the same shape, so round corners stay round
+    const lw = Math.max(1, Math.round(w * most));
+    const lh = Math.max(1, Math.round(h * most));
     const layer = blank('layer', lw, lh);
     layer.filter = css;
     layer.drawImage(source!, ...part, 0, 0, lw, lh);
@@ -489,7 +565,8 @@ function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: So
       }
     }
     if (item.mask) applyMask(layer, item.mask, layer.canvas.width, layer.canvas.height);
-    ctx.drawImage(layer.canvas, -w / 2, -h / 2, w, h);
+    if (item.frame) cutFrame(layer, item.frame, layer.canvas.width, layer.canvas.height);
+    drawFramed(ctx, layer.canvas, item, w, h);
   }
   ctx.restore();
 }
@@ -776,7 +853,7 @@ export function itemsAt(p: Project, time: number): Drawn[] {
 /** Only the picture of a clip with all its colors, over the whole canvas. To measure it. */
 export function drawAlone(ctx: Ctx, item: Item, source: Source) {
   ctx.reset();
-  const all: Item = { ...item, x: 0.5, y: 0.5, ax: undefined, ay: undefined, scale: 1, turn: 0, fit: 'fill', crop: { l: 0, t: 0, r: 0, b: 0 }, blend: 'source-over', opacity: 1, mask: undefined, chroma: undefined };
+  const all: Item = { ...item, x: 0.5, y: 0.5, ax: undefined, ay: undefined, scale: 1, turn: 0, fit: 'fill', crop: { l: 0, t: 0, r: 0, b: 0 }, blend: 'source-over', opacity: 1, mask: undefined, chroma: undefined, frame: undefined };
   drawItem(ctx, all, undefined, source, STILL, ctx.canvas.width, ctx.canvas.height);
 }
 
@@ -794,7 +871,7 @@ export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: str
     const source = lowest && sourceOf(lowest.item);
     if (lowest && source) {
       const own = posed(lowest.item, time);
-      const back: Item = { ...own, auto: undefined, mask: undefined, chroma: undefined, person: undefined, fit: 'fill', x: 0.5, y: 0.5, ax: undefined, ay: undefined, scale: 1.15, turn: 0, opacity: 1, blend: 'source-over', adjust: { ...own.adjust, blur: 100, sharpness: 0 } };
+      const back: Item = { ...own, auto: undefined, mask: undefined, frame: undefined, chroma: undefined, person: undefined, fit: 'fill', x: 0.5, y: 0.5, ax: undefined, ay: undefined, scale: 1.15, turn: 0, opacity: 1, blend: 'source-over', adjust: { ...own.adjust, blur: 100, sharpness: 0 } };
       drawItem(ctx, back, mediaOf(back.media), steadied(own, source, time - own.at), STILL, W, H);
       ctx.fillStyle = 'rgba(0,0,0,.25)';
       ctx.fillRect(0, 0, W, H);

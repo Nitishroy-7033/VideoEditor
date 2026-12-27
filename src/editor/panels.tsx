@@ -10,6 +10,7 @@ import {
 import { ManySound, MoveBy, SoundPanel, WholeSoundPanel } from './audioPanels';
 import { AdjustPanel } from './colorPanels';
 import { AnchorSection, CornerRow, LayoutSection, MergeSection, OwnRatio, resetPlace, ScenesSection, SteadySection } from './editPanels';
+import { BorderSection, CropSection, LooksSection, ShadowSection, ShapeSection } from './framePanels';
 import { CutoutPanel, EffectPanel, FollowSection } from './effectPanels';
 import { Button, ColorField, CurveBox, IconButton, Keyable, MenuItem, NumField, Pop, Row, Section, Segmented, Select, SliderRow, SwitchRow, type Keyed } from './ui';
 import { between, keyedOf, tc, useTimeIf, type Editor, type Tab, type View } from './useEditor';
@@ -117,8 +118,6 @@ export function ScenePanel({ ed }: { ed: Editor }) {
 /* ---------- Clip ---------- */
 
 function ClipPanel({ ed, item }: { ed: Editor; item: Item }) {
-  const crop = (side: keyof Item['crop'], other: keyof Item['crop']) => (v: number) =>
-    ed.edit({ crop: { ...item.crop, [side]: clamp(v / 100, 0, 0.95 - item.crop[other]) } }, `crop-${side}`);
   const picture = item.type !== 'text';
   return (
     <div className="panel-body">
@@ -144,12 +143,13 @@ function ClipPanel({ ed, item }: { ed: Editor; item: Item }) {
         <AnchorSection ed={ed} item={ed.item!} />
       </Section>
       {picture && (
-        <Section title="Crop" onReset={() => ed.edit({ ...noAuto(item, 'crop'), crop: { l: 0, t: 0, r: 0, b: 0 } })}>
-          <SliderRow label="Left" min={0} max={90} value={Math.round(item.crop.l * 100)} onChange={crop('l', 'r')} keyed={keyedOf(ed, item, 'crop.l')} />
-          <SliderRow label="Right" min={0} max={90} value={Math.round(item.crop.r * 100)} onChange={crop('r', 'l')} keyed={keyedOf(ed, item, 'crop.r')} />
-          <SliderRow label="Top" min={0} max={90} value={Math.round(item.crop.t * 100)} onChange={crop('t', 'b')} keyed={keyedOf(ed, item, 'crop.t')} />
-          <SliderRow label="Bottom" min={0} max={90} value={Math.round(item.crop.b * 100)} onChange={crop('b', 't')} keyed={keyedOf(ed, item, 'crop.b')} />
-        </Section>
+        <>
+          <LooksSection ed={ed} item={item} />
+          <CropSection ed={ed} item={item} />
+          <ShapeSection ed={ed} item={item} />
+          <BorderSection ed={ed} item={item} />
+          <ShadowSection ed={ed} item={item} />
+        </>
       )}
       <Section title="Blend">
         <Select label="Blend" value={item.blend} options={BLENDS} onChange={(blend) => ed.edit({ blend })} keyed={keyedOf(ed, item, 'blend')} />

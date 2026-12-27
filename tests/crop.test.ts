@@ -44,8 +44,6 @@ test('frame: only a used frame changes the picture, and its values have keyframe
   assert.equal(P.hasFrame({ ...P.NO_FRAME, corners: [0, 10, 0, 0] }), true);
   let item = P.newItem({ type: 'video', name: 'v', media: 'm', at: 0, start: 0, end: 4, source: 4, track: 't' });
   item = { ...item, frame: { ...P.NO_FRAME, round: 0 } };
-  item = P.setStop(item, 'frame.round', 0);
-  item = { ...item, frame: { ...item.frame!, round: 40 } };
-  item = P.setStop(item, 'frame.round', 2);
+  item = P.setStop(P.setStop(item, 'frame.round', 0, 0), 'frame.round', 2, 40);
   near(P.posed(item, 1).frame!.round, 20, 1);
 });

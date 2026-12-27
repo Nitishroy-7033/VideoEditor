@@ -1,7 +1,9 @@
 // The scene. Its shape follows the ratio of the project. Pictures and texts can be moved, sized and turned right here.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { boxOf, itemsAt } from '../engine/draw';
+import { boxOf, inPicture, itemsAt } from '../engine/draw';
+import { setSide, type Crop, type Side } from '../model/crop';
+import { pictureOf } from './framePanels';
 import { clamp, editItem, isLocked, isVisual, keyTimes, lengthOf, posed, ratioValue, sceneSize, valueAt, type Item } from '../model/project';
 import { LookOver } from './colorPanels';
 import { useTime, type Editor } from './useEditor';
@@ -161,7 +163,8 @@ export function Preview({ ed, onOpen, onEditText }: { ed: Editor; onOpen(): void
         {guides.y && <span className="scene__guide scene__guide--y" />}
         {ed.item && !ed.drawing && <Way ed={ed} item={ed.item} />}
         {ed.item && !ed.drawing && <Handles ed={ed} item={ed.item} k={k} W={W} H={H} begin={begin} />}
-        {ed.drawing && <Pen key={ed.drawing.kind} ed={ed} kind={ed.drawing.kind} />}
+        {ed.drawing?.kind === 'crop' ? ed.item && <CropBox ed={ed} item={ed.item} k={k} W={W} H={H} />
+          : ed.drawing && <Pen key={ed.drawing.kind} ed={ed} kind={ed.drawing.kind} />}
         <LookOver ed={ed} />
         {!project.items.length && (
           <button type="button" className="scene__empty" onPointerDown={(e) => e.stopPropagation()} onClick={onOpen}>
@@ -271,5 +274,60 @@ function Handles({ ed, item: plain, k, W, H, begin }: {
     </div>
     {item.ax !== undefined && <span className="scene__anchor" style={{ left: item.x * W * k, top: item.y * H * k }} aria-hidden />}
     </>
+  );
+}
+
+const CROP_HANDLES = ['l', 'r', 't', 'b', 'tl', 'tr', 'bl', 'br'] as const;
+type CropHandle = (typeof CROP_HANDLES)[number];
+
+/** Crop by dragging: each edge and corner of the picture moves its side of the crop. */
+function CropBox({ ed, item: plain, k, W, H }: { ed: Editor; item: Item; k: number; W: number; H: number }) {
+  const time = useTime(ed.engine);
+  const item = posed(plain, time);
+  const media = ed.media.find((m) => m.id === item.media);
+  const start = useRef<{ item: Item; handle: CropHandle; p: [number, number] } | null>(null);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' || e.key === 'Enter') ed.setDrawing(null); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [ed]);
+  const shown = itemsAt(ed.project, Math.min(time, ed.total - 0.001)).some((d) => d.item.id === item.id);
+  const b = shown ? boxOf(item, media, W, H) : null;
+  if (!b) return <p className="scene__note">Move the playhead onto the clip to crop it</p>;
+  const at = (e: React.PointerEvent, of: Item) => {
+    const r = (e.currentTarget as Element).closest('.scene')!.getBoundingClientRect();
+    return inPicture(of, media, W, H, (e.clientX - r.left) / k / W, (e.clientY - r.top) / k / H);
+  };
+  const begin = (handle: CropHandle) => (e: React.PointerEvent) => {
+    e.stopPropagation();
+    if (e.button || isLocked(ed.project, item)) return;
+    (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    start.current = { item, handle, p: at(e, item) };
+  };
+  const move = (e: React.PointerEvent) => {
+    const s = start.current;
+    if (!s) return;
+    const [px, py] = at(e, s.item);
+    const c = s.item.crop;
+    const dx = (px - s.p[0]) * (1 - c.l - c.r); // from parts of the cropped picture to parts of the whole file
+    const dy = (py - s.p[1]) * (1 - c.t - c.b);
+    const rule = { ratio: s.item.cropRatio, picture: pictureOf(ed, s.item) };
+    // With a kept shape a corner moves only its side; the other direction follows by itself.
+    const flip: Record<string, Side> = { l: s.item.flipX ? 'r' : 'l', r: s.item.flipX ? 'l' : 'r', t: s.item.flipY ? 'b' : 't', b: s.item.flipY ? 't' : 'b' };
+    const sides = (rule.ratio && s.handle.length === 2 ? [s.handle[1]] : [...s.handle]).map((h) => flip[h]);
+    const wanted: Crop = { l: c.l + dx, r: c.r - dx, t: c.t + dy, b: c.b - dy };
+    const crop = sides.reduce((now, side) => setSide(now, side, wanted[side], rule), c);
+    ed.change((p) => editItem(p, s.item.id, { crop }, ed.engine.time), `${s.item.id}:crop`);
+  };
+  const end = () => { start.current = null; };
+  return (
+    <div className="scene__catch" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => { e.stopPropagation(); ed.setDrawing(null); }}>
+      <div className="cropbox" style={{ left: b.x * k, top: b.y * k, width: b.w * k, height: b.h * k, transform: `translate(-50%, -50%) rotate(${b.turn}deg)` }}>
+        <i className="cropbox__third" aria-hidden />
+        {CROP_HANDLES.map((h) => (
+          <span key={h} className={`cropbox__h cropbox__h--${h}`} onPointerDown={begin(h)} onPointerMove={move} onPointerUp={end} onPointerCancel={end} />
+        ))}
+      </div>
+    </div>
   );
 }

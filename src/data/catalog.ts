@@ -78,7 +78,21 @@ export const MOVES: { name: string; from: { scale: number; x: number; y: number 
 ];
 
 export const MASKS = [
-  ['circle', 'Circle'], ['rect', 'Rectangle'], ['round', 'Rounded'], ['heart', 'Heart'], ['star', 'Star'], ['diamond', 'Diamond'], ['half', 'Half'],
+  ['circle', 'Circle'], ['rect', 'Rectangle'], ['round', 'Rounded'], ['heart', 'Heart'], ['star', 'Star'], ['diamond', 'Diamond'], ['polygon', 'Polygon'], ['half', 'Half'],
+] as const;
+
+/** Shapes that a crop can keep: width / height. 0 is free. */
+export const CROP_RATIOS = [['0', 'Free'], ['1.7778', '16:9'], ['0.5625', '9:16'], ['1', '1:1'], ['0.8', '4:5']] as const;
+
+/**
+ * Ready looks for the edge of a picture. `circle` makes the shape round, `ratio` crops to that shape, the rest is set as it is.
+ * Colors here are content, so they are written directly.
+ */
+export const FRAME_LOOKS = [
+  { name: 'PiP circle', icon: 'float', circle: true, place: { scale: 0.35, x: 0.8, y: 0.75 }, frame: { border: 30, borderColor: '#FFFFFF', shadow: 60 } },
+  { name: 'Soft vignette', icon: 'square', frame: { soft: 70 } },
+  { name: 'Card', icon: 'layout', place: { scale: 0.8, x: 0.5, y: 0.5 }, frame: { round: 14, shadow: 50, shadowBlur: 45 } },
+  { name: 'Phone frame', icon: 'ratio', ratio: 0.5625, place: { scale: 0.85, x: 0.5, y: 0.5 }, frame: { round: 18, border: 45, borderColor: '#111111', outside: true, shadow: 45 } },
 ] as const;
 
 export const EQ_PRESETS = [

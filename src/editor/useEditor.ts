@@ -40,7 +40,7 @@ function readSettings(): Settings {
 }
 
 /** What the next line or box in the picture is for: the edge of a mask, the way of a clip, or the thing that a clip or mask follows. */
-export type Drawing = { kind: 'mask' } | { kind: 'path' } | { kind: 'follow'; what: 'clip' | 'mask'; grow: boolean };
+export type Drawing = { kind: 'mask' } | { kind: 'path' } | { kind: 'crop' } | { kind: 'follow'; what: 'clip' | 'mask'; grow: boolean };
 
 /** The screens of the desktop, each for one kind of work. */
 export const VIEWS = [['edit', 'Edit', 'scissors'], ['audio', 'Audio', 'sound'], ['color', 'Color', 'wheels'], ['effects', 'Effects', 'sparkles'], ['export', 'Export', 'export']] as const;

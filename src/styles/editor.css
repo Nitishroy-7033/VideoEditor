@@ -238,6 +238,26 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .handles__dot--br { right: -7px; bottom: -7px; cursor: nwse-resize; }
 /* Inside the box when the picture is as high as the scene, so it can always be reached. */
 .handles .handles__turn { left: calc(50% - 6px); top: 12px; border-radius: 50%; background: var(--accent); cursor: grab; }
+.scene__note { position: absolute; left: 50%; bottom: var(--space-12); translate: -50% 0; margin: 0; padding: var(--space-4) var(--space-10); border-radius: var(--radius); background: var(--shade-strong); color: var(--ink-light); font-size: var(--type-small); pointer-events: none; }
+.scene__catch { position: absolute; inset: 0; cursor: default; touch-action: none; }
+.cropbox { position: absolute; border: 1.5px solid var(--accent); box-shadow: 0 0 0 9999px var(--shade); pointer-events: none; }
+.cropbox__third { position: absolute; inset: 0; }
+.cropbox__third::before, .cropbox__third::after { content: ''; position: absolute; border: 0 solid var(--tint-3); }
+.cropbox__third::before { inset: 33.333% 0; border-width: 1px 0; }
+.cropbox__third::after { inset: 0 33.333%; border-width: 0 1px; }
+.cropbox__h { position: absolute; background: var(--accent); box-shadow: var(--shadow-thumb); pointer-events: auto; touch-action: none; }
+.cropbox__h::after { content: ''; position: absolute; inset: -9px; }
+.cropbox__h--l, .cropbox__h--r { top: calc(50% - 12px); width: 5px; height: 24px; cursor: ew-resize; }
+.cropbox__h--t, .cropbox__h--b { left: calc(50% - 12px); width: 24px; height: 5px; cursor: ns-resize; }
+.cropbox__h--l { left: -3px; }
+.cropbox__h--r { right: -3px; }
+.cropbox__h--t { top: -3px; }
+.cropbox__h--b { bottom: -3px; }
+.cropbox__h--tl, .cropbox__h--tr, .cropbox__h--bl, .cropbox__h--br { width: 12px; height: 12px; border-radius: var(--radius-xs); }
+.cropbox__h--tl { left: -6px; top: -6px; cursor: nwse-resize; }
+.cropbox__h--tr { right: -6px; top: -6px; cursor: nesw-resize; }
+.cropbox__h--bl { left: -6px; bottom: -6px; cursor: nesw-resize; }
+.cropbox__h--br { right: -6px; bottom: -6px; cursor: nwse-resize; }
 .stagecard:fullscreen, .mb__stage:fullscreen { padding: var(--space-12); background: var(--stage); }
 
 .transport { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-6); }
