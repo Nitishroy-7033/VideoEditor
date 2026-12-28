@@ -228,7 +228,7 @@ test('a whole project, the loudness and one clip of two follow the keyframes', a
 test('phone: the diamonds are there and can be touched', async () => {
   const app = await openApp(browser, { size: PHONE, files: ['keys-tone.wav'] });
   await choose(app);
-  await app.page.locator('.mb__tool', { hasText: 'Sound' }).click();
+  await app.page.locator('.mb__tool', { hasText: 'Audio' }).click();
   await app.seek(2);
   const button = app.page.getByRole('button', { name: 'Keyframe for Noise', exact: true });
   await button.tap();

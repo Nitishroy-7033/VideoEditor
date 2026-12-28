@@ -3,21 +3,22 @@ import type { ReactNode } from 'react';
 import { Icon } from '../components/Icon';
 import { BLENDS, EFFECTS, FONTS, LOOPS, MASKS, MOVES, NEW_COLORS, RAMPS, TEXT, TRANSITIONS } from '../data/catalog';
 import { captionsOf, styleCaptions } from '../model/captions';
+import { startGradient } from '../model/gradient';
 import {
   clamp, endOf, isPosed, isVisual, CURVE, KEY_NEAR, keyTimes, lengthOf, noAuto, placeItem, POSE, posed, rampPointAt, RATIOS, setEase, SHORTEST, speedAt, stopsAt, trimItem, updateItem,
   type Ease, type Item, type Mask, type Project, type Stop, type TextStyle,
 } from '../model/project';
 import { ManySound, MoveBy, SoundPanel, WholeSoundPanel } from './audioPanels';
 import { AdjustPanel } from './colorPanels';
-import { AnchorSection, CornerRow, LayoutSection, MergeSection, OwnRatio, resetPlace, ScenesSection, SteadySection } from './editPanels';
+import { AnchorSection, CornerRow, LayoutSection, MergeSection, OwnRatio, PlaceRow, resetPlace, ScenesSection, SteadySection } from './editPanels';
 import { BorderSection, CropSection, LooksSection, ShadowSection, ShapeSection } from './framePanels';
 import { CutoutPanel, EffectPanel, FollowSection } from './effectPanels';
-import { Button, ColorField, CurveBox, IconButton, Keyable, MenuItem, NumField, Pop, Row, Section, Segmented, Select, SliderRow, SwitchRow, type Keyed } from './ui';
+import { Button, ColorField, CurveBox, GradientField, IconButton, Keyable, MenuItem, NumField, PairRow, PinGroup, Pop, Row, Section, Segmented, Select, SliderRow, SwitchRow, type Keyed } from './ui';
 import { between, keyedOf, tc, useTimeIf, type Editor, type Tab, type View } from './useEditor';
 
 /** What each screen is for. Its panel shows only these tabs. A clip that has none of them shows all of its own. */
 const TABS_OF: Record<View, readonly Tab[]> = {
-  edit: ['text', 'effect', 'clip', 'move', 'audio'], audio: ['audio'], color: ['adjust'], effects: ['effect', 'cutout', 'move'], export: ['text', 'effect', 'clip', 'move', 'audio'],
+  edit: ['text', 'effect', 'clip', 'move', 'audio', 'file'], audio: ['audio'], color: ['adjust'], effects: ['effect', 'cutout', 'move'], export: ['text', 'effect', 'clip', 'move', 'audio', 'file'],
 };
 export function tabsFor(item: Item | undefined, view?: View): (readonly [string, Tab, string])[] {
   const all = allTabs(item);
@@ -29,12 +30,13 @@ export function tabsFor(item: Item | undefined, view?: View): (readonly [string,
 function allTabs(item: Item | undefined): (readonly [string, Tab, string])[] {
   const clip = ['panel', 'clip', 'Clip'] as const;
   const adjust = ['adjust', 'adjust', 'Adjust'] as const;
-  const sound = ['volume', 'audio', 'Sound'] as const;
+  const sound = ['volume', 'audio', 'Audio'] as const;
   const move = ['key', 'move', 'Animate'] as const;
   const cutout = ['mask', 'cutout', 'Cutout'] as const;
+  const file = ['folder', 'file', 'File'] as const;
   switch (item?.type) {
-    case 'video': return [clip, move, cutout, adjust, sound];
-    case 'image': return [clip, move, cutout, adjust];
+    case 'video': return [['film', 'clip', 'Video'], sound, move, cutout, adjust, file];
+    case 'image': return [['image', 'clip', 'Image'], move, cutout, adjust, file];
     case 'text': return [['text', 'text', 'Typography'], clip, move, adjust];
     case 'audio': return [sound];
     case 'effect': return [['sparkles', 'effect', 'Effect']];
@@ -56,6 +58,13 @@ export function Inspector({ ed, tab }: { ed: Editor; tab: Tab }) {
     <fieldset className="panel-lock" disabled={locked} key={item.id}>
       {locked && <p className="note">This layer is locked. Unlock it on the timeline to change this clip.</p>}
       {own === 'clip' && <ClipPanel ed={ed} item={item} />}
+      {own === 'file' && (
+        <div className="panel-body">
+          <header className="panel-head"><h2 className="ellipsis" title={item.name}>{item.name}</h2></header>
+          <TimeSection ed={ed} item={item} />
+          <FileSection ed={ed} item={item} />
+        </div>
+      )}
       {own === 'move' && <AnimatePanel ed={ed} item={item} />}
       {own === 'cutout' && <CutoutPanel ed={ed} item={item} />}
       {own === 'adjust' && <AdjustPanel ed={ed} item={item} />}
@@ -106,8 +115,10 @@ export function ScenePanel({ ed }: { ed: Editor }) {
         <p className="hint">Fit shows the whole picture. Fill covers the scene and cuts off the sides.</p>
       </Section>
       <Section title="Background">
-        <Segmented label="Background" options={['color', 'blur'] as const} value={background.kind} onChange={(kind) => set({ kind })}
-          render={(k) => (k === 'color' ? 'Color' : 'Blurred clip')} />
+        <Segmented label="Background" options={['color', 'gradient', 'blur'] as const} value={background.kind}
+          onChange={(kind) => set({ kind, ...(kind === 'gradient' && !background.gradient && { gradient: startGradient(background.color, NEW_COLORS.shape) }) })}
+          render={(k) => ({ color: 'Color', gradient: 'Gradient', blur: 'Blurred clip' })[k]} />
+        {background.kind === 'gradient' && background.gradient && <GradientField label="Background gradient" value={background.gradient} onChange={(gradient) => set({ gradient }, 'background')} />}
         {background.kind === 'color' && <ColorField label="Background color" value={background.color} onChange={(color) => set({ color }, 'background')} />}
       </Section>
       <p className="hint">Select a clip on the timeline or in the picture to change it.</p>
@@ -117,50 +128,57 @@ export function ScenePanel({ ed }: { ed: Editor }) {
 
 /* ---------- Clip ---------- */
 
+/** One diamond for two values, as X and Y: it sets or takes away the keyframe of both. */
+const both = (a: Keyed, b: Keyed): Keyed => ({ state: a.state === 'here' || b.state === 'here' ? 'here' : a.state === 'other' || b.state === 'other' ? 'other' : 'none', toggle() { a.toggle(); if (a.state === b.state) b.toggle(); } });
+
 function ClipPanel({ ed, item }: { ed: Editor; item: Item }) {
   const picture = item.type !== 'text';
   return (
     <div className="panel-body">
       <header className="panel-head"><h2 className="ellipsis" title={item.name}>{item.name}</h2></header>
-      <TimeSection ed={ed} item={item} />
-      {picture && <FileSection ed={ed} item={item} />}
-      <Section title="Place" onReset={() => resetPlace(ed, ed.item!)}>
-        <div className="grid2">
-          <NumField label="Position X" unit="x %" value={between(ed, item, 'x', item.x * 100, 1)} onChange={(v) => ed.edit({ x: v / 100 }, 'x')} min={-50} max={150} keyed={keyedOf(ed, item, 'x')} />
-          <NumField label="Position Y" unit="y %" value={between(ed, item, 'y', item.y * 100, 1)} onChange={(v) => ed.edit({ y: v / 100 }, 'y')} min={-50} max={150} keyed={keyedOf(ed, item, 'y')} />
-        </div>
-        <SliderRow label="Size" min={5} max={400} value={Math.round(item.scale * 100)} onChange={(v) => ed.edit({ scale: v / 100 }, 'scale')} keyed={keyedOf(ed, item, 'scale')} />
-        <SliderRow label="Turn" min={-180} max={180} value={between(ed, item, 'turn', item.turn)} onChange={(turn) => ed.edit({ turn }, 'turn')} keyed={keyedOf(ed, item, 'turn')} />
+      {!picture && <TimeSection ed={ed} item={item} />}
+      {/* The groups used most come first. Each one can be pinned to the top. */}
+      <PinGroup name="clip">
+      <Section key="transform" title="Transform" onReset={() => resetPlace(ed, ed.item!)}>
+        <SliderRow label="Zoom" min={5} max={400} value={Math.round(item.scale * 100)} onChange={(v) => ed.edit({ scale: v / 100 }, 'scale')} keyed={keyedOf(ed, item, 'scale')} normal={100} />
+        <PlaceRow ed={ed} item={item} />
+        <PairRow label="Position" keyed={both(keyedOf(ed, item, 'x'), keyedOf(ed, item, 'y'))} onReset={() => ed.edit({ x: 0.5, y: 0.5 })}>
+          <NumField label="Position X" unit="%" value={between(ed, item, 'x', item.x * 100, 1)} onChange={(v) => ed.edit({ x: v / 100 }, 'x')} min={-50} max={150} />
+          <NumField label="Position Y" unit="%" value={between(ed, item, 'y', item.y * 100, 1)} onChange={(v) => ed.edit({ y: v / 100 }, 'y')} min={-50} max={150} />
+        </PairRow>
+        <SliderRow label="Rotation angle" min={-180} max={180} value={between(ed, item, 'turn', item.turn)} onChange={(turn) => ed.edit({ turn }, 'turn')} keyed={keyedOf(ed, item, 'turn')} normal={0} />
         {picture && (
-          <Segmented label="Fit" options={['fit', 'fill'] as const} value={item.fit} onChange={(fit) => ed.edit({ fit })}
-            render={(f) => (f === 'fit' ? 'Fit in scene' : 'Fill scene')} keyed={keyedOf(ed, item, 'fit')} />
+          <Row label="Fit" keyed={keyedOf(ed, item, 'fit')}>
+            <Segmented label="Fit" options={['fit', 'fill'] as const} value={item.fit} onChange={(fit) => ed.edit({ fit })} render={(f) => (f === 'fit' ? 'Fit' : 'Fill')} />
+          </Row>
         )}
-        <div className="grid2">
-          <Keyable label="Flip" keyed={keyedOf(ed, item, 'flipX')}><Button icon="flipX" className={item.flipX ? 'is-on' : ''} onClick={() => ed.edit({ flipX: !item.flipX })}>Flip</Button></Keyable>
-          <Keyable label="Upside down" keyed={keyedOf(ed, item, 'flipY')}><Button icon="flipY" className={item.flipY ? 'is-on' : ''} onClick={() => ed.edit({ flipY: !item.flipY })}>Upside down</Button></Keyable>
-        </div>
+        <Row label="Flip" tools onReset={item.flipX || item.flipY ? () => ed.edit({ flipX: false, flipY: false }) : undefined}>
+          <span className="fliprow">
+            <Keyable label="Flip" keyed={keyedOf(ed, item, 'flipX')}><IconButton icon="flipX" label="Flip" variant="soft" active={item.flipX} onClick={() => ed.edit({ flipX: !item.flipX })} /></Keyable>
+            <Keyable label="Upside down" keyed={keyedOf(ed, item, 'flipY')}><IconButton icon="flipY" label="Upside down" variant="soft" active={item.flipY} onClick={() => ed.edit({ flipY: !item.flipY })} /></Keyable>
+          </span>
+        </Row>
         {picture && <CornerRow ed={ed} item={item} />}
         <AnchorSection ed={ed} item={ed.item!} />
       </Section>
-      {picture && (
-        <>
-          <LooksSection ed={ed} item={item} />
-          <CropSection ed={ed} item={item} />
-          <ShapeSection ed={ed} item={item} />
-          <BorderSection ed={ed} item={item} />
-          <ShadowSection ed={ed} item={item} />
-        </>
-      )}
-      <Section title="Blend">
-        <Select label="Blend" value={item.blend} options={BLENDS} onChange={(blend) => ed.edit({ blend })} keyed={keyedOf(ed, item, 'blend')} />
-        <SliderRow label="Opacity" min={0} max={100} value={Math.round(item.opacity * 100)} onChange={(v) => ed.edit({ opacity: v / 100 }, 'opacity')} keyed={keyedOf(ed, item, 'opacity')} />
+      {picture && <CropSection key="crop" ed={ed} item={item} />}
+      <Section key="composite" title="Composite" onReset={item.blend !== 'source-over' || item.opacity !== 1 ? () => ed.edit({ blend: 'source-over', opacity: 1 }) : undefined}>
+        <Row label="Mode" keyed={keyedOf(ed, item, 'blend')} onReset={item.blend !== 'source-over' ? () => ed.edit({ blend: 'source-over' }) : undefined}>
+          <Select label="Blend" value={item.blend} options={BLENDS} onChange={(blend) => ed.edit({ blend })} />
+        </Row>
+        <SliderRow label="Opacity" min={0} max={100} value={Math.round(item.opacity * 100)} onChange={(v) => ed.edit({ opacity: v / 100 }, 'opacity')} keyed={keyedOf(ed, item, 'opacity')} normal={100} />
       </Section>
-      <Section title="Transitions">
+      <Section key="transitions" title="Transitions">
         <TransitionRow ed={ed} item={item} side="tIn" label="Start" />
         <TransitionRow ed={ed} item={item} side="tOut" label="End" />
       </Section>
+      {picture && <LooksSection key="looks" ed={ed} item={item} />}
+      {picture && <ShapeSection key="shape" ed={ed} item={item} />}
+      {picture && <BorderSection key="border" ed={ed} item={item} />}
+      {picture && <ShadowSection key="shadow" ed={ed} item={item} />}
       {item.type === 'video' && <SteadySection key={`steady ${!!item.steady}`} ed={ed} item={item} />}
-      {item.type === 'video' && <ScenesSection ed={ed} />}
+      {item.type === 'video' && <ScenesSection key="scenes" ed={ed} />}
+      </PinGroup>
     </div>
   );
 }
@@ -222,7 +240,7 @@ function ManyPanel({ ed }: { ed: Editor }) {
 
 /* ---------- Animate ---------- */
 
-const EASES = [['smooth', 'Smooth'], ['linear', 'Even'], ['in', 'Slow start'], ['out', 'Slow end'], ['hold', 'Jump'], ['curve', 'Own curve']] as const satisfies readonly (readonly [Ease, string])[];
+export const EASES = [['smooth', 'Smooth'], ['linear', 'Even'], ['in', 'Slow start'], ['out', 'Slow end'], ['hold', 'Jump'], ['curve', 'Own curve']] as const satisfies readonly (readonly [Ease, string])[];
 const REVEALS = [['', 'All at once'], ['letters', 'Letter by letter'], ['words', 'Word by word'], ['lines', 'Line by line']] as const;
 
 function AnimatePanel({ ed, item }: { ed: Editor; item: Item }) {
@@ -251,7 +269,8 @@ function AnimatePanel({ ed, item }: { ed: Editor; item: Item }) {
         <SliderRow label="Strength" min={0} max={100} value={between(ed, item, 'smear', item.smear ?? 0)} onChange={(v) => ed.edit({ smear: v || undefined }, 'smear')} keyed={keyedOf(ed, item, 'smear')} />
         <p className="hint">Smears the clip while it moves, like a camera does.</p>
       </Section>
-      <Section title="Repeat" onReset={loop && (() => ed.edit({ ...noAuto(item, 'loop'), loop: undefined }))}>
+      <Section title="Repeat" on={!!loop} onToggle={(on) => ed.edit(on ? { loop: { kind: LOOPS[0].id, amount: 50, seconds: LOOPS[0].seconds } } : { ...noAuto(item, 'loop'), loop: undefined })}
+        onReset={loop && (() => ed.edit({ ...noAuto(item, 'loop'), loop: undefined }))}>
         <Select label="Repeating movement" value={loop?.kind ?? ''} options={[['', 'None'], ...LOOPS.map((l) => [l.id, l.name] as const)]}
           onChange={(kind) => ed.edit({ ...noAuto(item, kind ? 'loop.seconds' : 'loop'), loop: kind ? { kind, amount: loop?.amount ?? 50, seconds: LOOPS.find((l) => l.id === kind)!.seconds } : undefined })} />
         {loop && (
@@ -375,7 +394,7 @@ function TypographyPanel({ ed, item, text: t }: { ed: Editor; item: Item; text: 
       )}
       <div className="form">
         <Row label="Text">
-          <Select label="Font" value={t.font} options={FONTS.map((f) => [f, f] as const)} onChange={(font) => set({ font })} keyed={keyedOf(ed, item, 'text.font')} />
+          <Select label="Font" value={t.font} fonts options={FONTS.map((f) => [f, f] as const)} onChange={(font) => set({ font })} keyed={keyedOf(ed, item, 'text.font')} />
           <div className="grid3">
             <NumField label="Size" caption="Size" min={8} max={600} value={between(ed, item, 'text.size', t.size)} onChange={(size) => set({ size }, 'size')} keyed={keyedOf(ed, item, 'text.size')} />
             <NumField label="Spacing" caption="Spacing" min={-20} max={100} value={between(ed, item, 'text.spacing', t.spacing, 1)} onChange={(spacing) => set({ spacing }, 'spacing')} keyed={keyedOf(ed, item, 'text.spacing')} />
@@ -388,15 +407,21 @@ function TypographyPanel({ ed, item, text: t }: { ed: Editor; item: Item; text: 
         </Row>
         <Row label="Case"><Segmented label="Case" options={CASES} value={t.textCase} onChange={(textCase) => set({ textCase })} render={(o) => CASE_LABEL[o]} keyed={keyedOf(ed, item, 'text.textCase')} /></Row>
         <Row label="Position">
+          <PlaceRow ed={ed} item={item} />
           <div className="grid3">
             <NumField label="Position X" unit="x" value={Math.round(item.x * 1000) / 10} min={-50} max={150} onChange={(v) => ed.edit({ x: v / 100 }, 'x')} keyed={keyedOf(ed, item, 'x')} />
             <NumField label="Position Y" unit="y" value={Math.round(item.y * 1000) / 10} min={-50} max={150} onChange={(v) => ed.edit({ y: v / 100 }, 'y')} keyed={keyedOf(ed, item, 'y')} />
             <NumField label="Turn" unit="°" value={between(ed, item, 'turn', item.turn)} min={-180} max={180} onChange={(turn) => ed.edit({ turn }, 'turn')} keyed={keyedOf(ed, item, 'turn')} />
           </div>
         </Row>
-        <Row label="Color">
+        <Row label="Fill">
+          <Segmented label="Fill of the text" options={['color', 'gradient'] as const} value={t.gradient ? 'gradient' : 'color'} render={(o) => (o === 'color' ? 'Color' : 'Gradient')}
+            onChange={(kind) => (kind === 'color' ? ed.edit({ ...noAuto(item, 'text.gradient'), text: { ...t, gradient: undefined } }) : !t.gradient && set({ gradient: startGradient(t.color, NEW_COLORS.shape) }))} />
+          {t.gradient && <GradientField label="Text gradient" value={t.gradient} onChange={(gradient) => set({ gradient }, 'gradient')} keyed={keyedOf(ed, item, 'text.gradient')} />}
+        </Row>
+        <Row label={t.gradient ? 'Opacity' : 'Color'}>
           <div className="colorline">
-            <ColorField label="Text color" value={t.color} onChange={(color) => set({ color }, 'color')} keyed={keyedOf(ed, item, 'text.color')} />
+            {!t.gradient && <ColorField label="Text color" value={t.color} onChange={(color) => set({ color }, 'color')} keyed={keyedOf(ed, item, 'text.color')} />}
             <NumField label="Text opacity" unit="%" min={0} max={100} value={between(ed, item, 'text.colorAlpha', t.colorAlpha)} onChange={(colorAlpha) => set({ colorAlpha }, 'colorAlpha')} keyed={keyedOf(ed, item, 'text.colorAlpha')} />
           </div>
         </Row>

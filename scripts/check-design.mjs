@@ -9,7 +9,7 @@ const TOKENS = 'src/design/tokens.css';
 const CONTROLS = 'src/editor/ui.tsx';
 const ICONS = 'src/components/Icon.tsx';
 /** The only places for styles. A new style file would escape from the system. */
-const STYLES = [TOKENS, 'src/design/index.css', 'src/design/base.css', 'src/design/components.css', 'src/design/motion.css', 'src/design/gallery.css', 'src/styles/editor.css'];
+const STYLES = [TOKENS, 'src/design/index.css', 'src/design/base.css', 'src/design/components.css', 'src/design/motion.css', 'src/design/gallery.css', 'src/styles/editor.css', 'src/site/site.css'];
 /** Colors in here are content of a video (texts, filters, green screen), not the look of the app. */
 const CONTENT = ['src/data/', 'src/engine/', 'src/model/'];
 /** These cannot read CSS, so they repeat the color of the page. */
@@ -31,7 +31,7 @@ const NAMED = new RegExp(`(?<![\\w-])(?:${NAMES.join('|')})(?![\\w-])`, 'i');
 const COLORED = /^--|color|background|border|shadow|outline|fill|stroke|filter|decoration/;
 const STYLE_FILE = /\.(?:css|scss|sass|less|styl)(?:\?.*)?$/;
 const OTHER_ICONS = /^(?:lucide|react-icons|@heroicons|@phosphor-icons|phosphor-react|@tabler\/icons|@radix-ui\/react-icons|@fortawesome|@mui\/icons|feather-icons|react-feather)/;
-const LOADS_STYLES = { 'src/main.tsx': /^(?:\.\/design\/index|dockview-react\/dist\/styles\/dockview)\.css$/, 'src/design/gallery.tsx': /^\.\/(?:index\.css|gallery\.css|tokens\.css\?raw)$/ };
+const LOADS_STYLES = { 'src/main.tsx': /^(?:\.\/design\/index|dockview-react\/dist\/styles\/dockview)\.css$/, 'src/design/main.tsx': /^\.\/index\.css$/, 'src/design/gallery.tsx': /^\.\/(?:gallery\.css|tokens\.css\?raw)$/, 'src/site/main.tsx': /^(?:\.\.\/design\/index|\.\/site)\.css$/ };
 /** Looks that belong in a class. Places and sizes (left, width, transform) may be calculated in the code. */
 const LOOKS = /^(?:color|background(?:Color)?|font(?:Size|Family|Weight)?|lineHeight|letterSpacing|padding\w*|margin\w*|gap|rowGap|columnGap|border\w*|outline\w*|boxShadow|textShadow|fill|stroke)$/;
 const INSTEAD = { range: '<Range> or <SliderRow>', checkbox: '<Switch> or <SwitchRow>', radio: '<Segmented>', color: '<ColorField>' };

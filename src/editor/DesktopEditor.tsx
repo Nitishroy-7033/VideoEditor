@@ -1,28 +1,34 @@
 // Desktop layout: a top bar above a work area of panels. See Dock.tsx for moving the panels.
 import { createContext, Fragment, useContext, useEffect, useRef, useState } from 'react';
-import { Icon } from '../components/Icon';
+import { AppLogo, Icon } from '../components/Icon';
+import type { UpdateState } from '../platform/desktop';
 import { clipBeside, endOf, isVisual, totalLength, type ItemType } from '../model/project';
 import { keyOf, type Settings } from '../model/settings';
 import { DockArea, LayoutMenu, PAGE, useDock, type Dock } from './Dock';
 import {
   BrandPanel, CaptionPanel, EffectLibrary, HelpPanel, MediaPanel, ProjectsPanel, ShapePanel, SoundLibrary, TemplatePanel, TextLibrary, TransitionLibrary,
 } from './library';
+import { PresetLibrary } from './presetPanels';
 import { Inspector, tabsFor } from './panels';
-import { Preview } from './Preview';
-import { SettingsPage } from './SettingsPage';
+import { Preview, QualityMenu } from './Preview';
+import { SettingsPage, settingsPageNext } from './SettingsPage';
 import { MAX_ZOOM, MIN_ZOOM, Timeline } from './Timeline';
 import { ColorWheels, CurvesPanel, LookTools } from './colorPanels';
 import { ExportChip, ExportPanel, QueuePanel } from './exportPanels';
 import { ChaptersPanel } from './chapters';
+import { KeysPanel } from './keysPanel';
+import { Overview } from './Overview';
+import { StepsPanel } from './stepsPanel';
 import { Mixer, Scopes } from './screens';
 import { Meters } from './meters';
+import { PhonePanel } from './PhonePanel';
 import { Button, IconButton, MenuItem, Pop, Range, ScrubTime, Tabs } from './ui';
 import { tc, usePlaying, useTime, VIEWS, type Editor, type Tab, type View } from './useEditor';
 
-const LIBRARY = [['image', 'Media'], ['text', 'Text'], ['sparkles', 'Effects'], ['transitions', 'Transitions'], ['music', 'Audio'], ['captions', 'Captions'], ['shapes', 'Assets'], ['templates', 'Templates'], ['brand', 'Brand Kit'], ['folder', 'Projects']] as const;
+const LIBRARY = [['image', 'Media'], ['text', 'Text'], ['sparkles', 'Effects'], ['transitions', 'Transitions'], ['music', 'Audio'], ['captions', 'Captions'], ['shapes', 'Assets'], ['templates', 'Templates'], ['bookmark', 'Presets'], ['brand', 'Brand Kit'], ['phone', 'Phone'], ['folder', 'Projects']] as const;
 /** The library pages each screen shows as tabs. The first one is open at the start. All others are under "More". */
 const FIRST: Record<View, readonly string[]> = {
-  edit: ['Media', 'Text', 'Transitions', 'Captions'], audio: ['Audio', 'Media'], color: ['Media'], effects: ['Effects', 'Media', 'Assets'], export: ['Media'],
+  edit: ['Media', 'Text', 'Transitions', 'Captions'], audio: ['Audio', 'Media'], color: ['Presets', 'Media'], effects: ['Effects', 'Presets', 'Media', 'Assets'], export: ['Media'],
 };
 
 interface Shared {
@@ -33,6 +39,7 @@ interface Shared {
   tab: Tab | undefined;
   /** Opens the properties of this kind of clip on this tab. */
   show(type: ItemType, tab: Tab): void;
+  dock: Dock;
 }
 // Panels are drawn by the dock, so they get their data from here and not from props.
 const Context = createContext<Shared | null>(null);
@@ -64,6 +71,8 @@ export function DesktopEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
   const wish = item && chosen[`${view}:${item.type}`];
   const tab = (tabs.find(([, t]) => t === wish) ?? tabs[0])?.[1];
   useSubject(ed);
+  // A new chapter opens the list of chapters, where it is named.
+  useEffect(() => { if (ed.chapterNew) dock.show('chapters'); }, [ed.chapterNew]); // eslint-disable-line react-hooks/exhaustive-deps
   const show = (type: ItemType, t: Tab) => {
     setChosen((c) => ({ ...c, [`${view}:${type}`]: t }));
     dock.show('inspector');
@@ -73,13 +82,15 @@ export function DesktopEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
     setLeft(name);
     dock.show('library');
   };
+  // A preset that was just kept opens its page, with its name ready to change.
+  useEffect(() => { if (ed.presets.fresh) go('Presets'); }, [ed.presets.fresh]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <Context.Provider value={{ ed, onOpen, left, setLeft, tab, show }}>
+    <Context.Provider value={{ ed, onOpen, left, setLeft, tab, show, dock }}>
       <div className="dk">
         <TopBar ed={ed} dock={dock} onOpen={onOpen} go={go} />
         <div className="dk__body">
-          <div className="dk__main"><DockArea dock={dock} components={PANELS} /></div>
+          <div className="dk__main"><DockArea dock={dock} components={PANELS} gap={ed.settings.gap} /></div>
         </div>
       </div>
       {ed.adjusting && <SettingsPage ed={ed} dock={dock} />}
@@ -97,8 +108,10 @@ function Page({ name }: { name: string }) {
     case 'Transitions': return <TransitionLibrary ed={ed} />;
     case 'Projects': return <ProjectsPanel ed={ed} />;
     case 'Templates': return <TemplatePanel ed={ed} />;
+    case 'Phone': return <PhonePanel ed={ed} />;
     case 'Brand Kit': return <BrandPanel ed={ed} />;
     case 'Assets': return <ShapePanel ed={ed} />;
+    case 'Presets': return <PresetLibrary ed={ed} />;
     case 'Audio': return <SoundLibrary ed={ed} onOpen={onOpen} />;
     case 'Captions': return <CaptionPanel ed={ed} onOpen={onOpen} />;
     case 'Help': return <HelpPanel ed={ed} />;
@@ -153,6 +166,7 @@ function PreviewPanel() {
         <PlayButton ed={ed} variant="soft" />
         <IconButton icon="skipFwd" label="Go to end" size={15} onClick={() => ed.engine.seek(totalLength(ed.project))} />
         <div className="transport__side transport__side--end">
+          <QualityMenu ed={ed} />
           <IconButton icon="rotate" label={ed.loop ? 'Loop is on' : 'Loop'} active={ed.loop} onClick={() => ed.setLoop(!ed.loop)} />
           <IconButton icon="crop" label="Crop and place the clip" onClick={() => {
             if (ed.item?.type === 'video' || ed.item?.type === 'image') show(ed.item.type, 'clip');
@@ -172,11 +186,11 @@ export function toggleFullscreen(el: HTMLElement | null) {
   void (el.ownerDocument.fullscreenElement ? el.ownerDocument.exitFullscreen() : el.requestFullscreen());
 }
 
-type Tool = 'split' | 'copy' | 'delete' | 'marker' | 'key' | 'link' | 'mute' | 'detach' | 'clips' | 'record' | 'copyGrade' | 'pasteGrade' | 'in' | 'out';
+type Tool = 'split' | 'copy' | 'delete' | 'marker' | 'chapter' | 'key' | 'link' | 'mute' | 'detach' | 'clips' | 'record' | 'copyGrade' | 'pasteGrade' | 'in' | 'out';
 /** The buttons over the timeline of each screen, in this order. Everything else is under "More tools". */
 const TOOLS: Record<View, readonly Tool[]> = {
-  edit: ['split', 'copy', 'delete', 'marker', 'key', 'link', 'record'], audio: ['split', 'copy', 'delete', 'marker', 'mute', 'detach', 'record'],
-  color: ['copyGrade', 'pasteGrade', 'clips', 'split', 'marker'], effects: ['key', 'clips', 'split', 'copy', 'delete'], export: ['in', 'out', 'marker', 'clips'],
+  edit: ['split', 'copy', 'delete', 'marker', 'chapter', 'key', 'record'], audio: ['split', 'copy', 'delete', 'marker', 'chapter', 'mute', 'detach', 'record'],
+  color: ['copyGrade', 'pasteGrade', 'clips', 'split', 'marker'], effects: ['key', 'clips', 'split', 'copy', 'delete'], export: ['in', 'out', 'marker', 'chapter', 'clips'],
 };
 
 function TimelineTool({ ed, tool }: { ed: Editor; tool: Tool }) {
@@ -191,6 +205,7 @@ function TimelineTool({ ed, tool }: { ed: Editor; tool: Tool }) {
     case 'copy': return <IconButton icon="copy" label="Duplicate" variant="soft" size={15} disabled={!item} onClick={ed.duplicate} />;
     case 'delete': return <IconButton icon="trash" label="Delete" variant="soft" size={15} disabled={!item} onClick={() => ed.remove()} />;
     case 'marker': return <IconButton icon="bookmark" label="Marker" variant="soft" size={15} onClick={ed.marker} />;
+    case 'chapter': return <IconButton icon="chapter" label="Mark a chapter here (Shift + M)" variant="soft" size={15} onClick={ed.chapter} />;
     case 'key': return <IconButton icon="key" label="Keyframe" variant="soft" size={15} disabled={!item || !isVisual(item)} onClick={ed.toggleKey} />;
     case 'link': return <IconButton icon={ed.linked ? 'unlink' : 'link'} label={ed.linked ? 'Unlink clips' : 'Link clips'} variant="soft" size={15} disabled={!ed.linked && ed.selection.length < 2} onClick={ed.link} />;
     case 'mute': return <IconButton icon={item?.volume === 0 ? 'volume' : 'mute'} label={item?.volume === 0 ? 'Unmute clip' : 'Mute clip'} variant="soft" size={15} disabled={!sound} onClick={() => ed.edit({ volume: item!.volume ? 0 : 1 })} />;
@@ -207,7 +222,7 @@ function TimelineTool({ ed, tool }: { ed: Editor; tool: Tool }) {
     case 'out': return <IconButton icon="rangeOut" label="Export up to here (O)" variant="soft" size={15} disabled={!ed.total} onClick={() => ed.markRange('to')} />;
     case 'record': return (
       <>
-        <IconButton icon="mic" label={ed.recording ? 'Stop recording' : 'Record voice'} variant="soft" className={ed.recording ? 'is-recording' : ''} size={15} onClick={() => void ed.record()} />
+        <IconButton icon="mic" label={ed.recording ? 'Stop recording' : 'Record voice'} variant="soft" className={ed.recording ? 'is-recording' : ''} size={15} onClick={ed.recording ? ed.stopVoice : ed.record} />
         {ed.recording && <span className="rec">Recording</span>}
       </>
     );
@@ -222,18 +237,21 @@ const EDIT_TOOLS = [
 ] as const;
 
 function TimelinePanel() {
-  const { ed } = useShared();
+  const { ed, dock } = useShared();
   return (
     <div className="tlcard">
       <div className="tlbar">
-        <Pop label="Tool" button={<Icon name={EDIT_TOOLS.find(([id]) => id === ed.tool)![1]} size={14} />}>
-          {EDIT_TOOLS.map(([id, icon, name], n) => (
-            <Fragment key={id}>
-              {n === 2 && <><hr /><span className="pop__title">Trim</span></>}
-              <MenuItem icon={icon} active={ed.tool === id} onClick={() => ed.setTool(id)}>{name}{keyOf(ed.settings.keys, id) ? ` (${keyOf(ed.settings.keys, id)})` : ''}</MenuItem>
-            </Fragment>
-          ))}
-        </Pop>
+        <span className="tlbar__group" role="radiogroup" aria-label="Tool">
+          {EDIT_TOOLS.map(([id, icon, name], n) => {
+            const key = keyOf(ed.settings.keys, id);
+            return (
+              <Fragment key={id}>
+                {n === 2 && <span className="tlbar__sep" />}
+                <IconButton icon={icon} label={key ? `${name} (${key})` : name} size={15} active={ed.tool === id} onClick={() => ed.setTool(id)} />
+              </Fragment>
+            );
+          })}
+        </span>
         <span className="tlbar__sep" />
         <IconButton icon="undo" label="Undo" variant="soft" size={15} disabled={!ed.canUndo} onClick={ed.undo} />
         <IconButton icon="redo" label="Redo" variant="soft" size={15} disabled={!ed.canRedo} onClick={ed.redo} />
@@ -245,17 +263,21 @@ function TimelinePanel() {
           <MenuItem icon="detach" disabled={ed.item?.type !== 'video'} onClick={ed.detach}>Put sound on its own layer</MenuItem>
           {ed.item?.merged && ed.selection.length < 2 ? <MenuItem icon="unmerge" onClick={ed.takeApart}>Take apart</MenuItem>
             : <MenuItem icon="merge" disabled={!!ed.working || ed.selection.length < 2} onClick={() => void ed.merge()}>Merge into one clip</MenuItem>}
+          <MenuItem icon="key" onClick={() => dock.show('keys')}>Edit keyframes</MenuItem>
+          <MenuItem icon="speed" disabled={!!ed.working || !ed.total} onClick={() => void ed.makeSmooth()}>Render for smooth playback</MenuItem>
           <hr />
           <MenuItem icon="copy" disabled={!ed.item} onClick={ed.copy}>Copy (Ctrl + C)</MenuItem>
           <MenuItem icon="plus" onClick={ed.paste}>Paste (Ctrl + V)</MenuItem>
           <MenuItem icon="cursor" disabled={!ed.total} onClick={() => ed.select(ed.project.items.map((i) => i.id))}>Select all (Ctrl + A)</MenuItem>
         </Pop>
         <span className="grow" />
+        <TimelineTool ed={ed} tool="link" />
         <IconButton icon="magnet" label={ed.settings.snap ? 'Snapping is on' : 'Snapping is off'} variant="soft" active={ed.settings.snap} size={15} onClick={() => ed.setSettings({ snap: !ed.settings.snap })} />
         <span className="tlbar__sep" />
         <ZoomControl ed={ed} />
       </div>
       <Timeline ed={ed} variant="desktop" />
+      {ed.settings.overview && <Overview ed={ed} />}
     </div>
   );
 }
@@ -269,7 +291,10 @@ const ExportScreen = () => <ExportPanel ed={useShared().ed} />;
 const QueueScreen = () => <QueuePanel />;
 const ChaptersScreen = () => <ChaptersPanel ed={useShared().ed} />;
 
-const PANELS = { library: LibraryPanel, preview: PreviewPanel, inspector: InspectorPanel, timeline: TimelinePanel, page: PagePanel, mixer: MixerPanel, meters: MetersPanel, wheels: WheelsPanel, curves: Curves, scopes: ScopesPanel, export: ExportScreen, queue: QueueScreen, chapters: ChaptersScreen };
+const KeysScreen = () => <KeysPanel ed={useShared().ed} />;
+const HistoryScreen = () => <StepsPanel ed={useShared().ed} />;
+
+const PANELS = { library: LibraryPanel, preview: PreviewPanel, inspector: InspectorPanel, timeline: TimelinePanel, page: PagePanel, mixer: MixerPanel, meters: MetersPanel, wheels: WheelsPanel, curves: Curves, scopes: ScopesPanel, export: ExportScreen, queue: QueueScreen, chapters: ChaptersScreen, keys: KeysScreen, history: HistoryScreen };
 
 /** Changes the whole work area for one kind of work. */
 function ViewSwitch({ ed }: { ed: Editor }) {
@@ -289,7 +314,7 @@ function TopBar({ ed, dock, onOpen, go }: { ed: Editor; dock: Dock; onOpen(): vo
   return (
     <header className="topbar">
       <div className="topbar__side">
-      <span className="topbar__logo"><Icon name="logo" size={18} /></span>
+      <span className="topbar__logo"><AppLogo size={22} /></span>
       <IconButton icon="home" label="Home: all projects" size={15} onClick={() => void ed.goHome()} />
       <Pop label="Menu" className="topbar__btn" button="Menu">
         <MenuItem icon="plus" onClick={() => void ed.newProject()}>New project</MenuItem>
@@ -299,7 +324,9 @@ function TopBar({ ed, dock, onOpen, go }: { ed: Editor; dock: Dock; onOpen(): vo
         <hr />
         <MenuItem icon="undo" disabled={!ed.canUndo} onClick={ed.undo}>Undo</MenuItem>
         <MenuItem icon="redo" disabled={!ed.canRedo} onClick={ed.redo}>Redo</MenuItem>
+        <MenuItem icon="history" onClick={() => dock.show('history')}>History</MenuItem>
         <hr />
+        <MenuItem icon="search" onClick={() => ed.setFinding(true)}>Find an action{keyOf(ed.settings.keys, 'find') ? ` (${keyOf(ed.settings.keys, 'find')})` : ''}</MenuItem>
         <MenuItem icon="help" onClick={() => go('Help')}>Help and shortcuts</MenuItem>
         <MenuItem icon="settings" onClick={() => ed.setAdjusting(true)}>Settings</MenuItem>
         {window.desktop && <MenuItem icon="x" onClick={() => window.desktop!.windowDo('close')}>Close</MenuItem>}
@@ -310,14 +337,31 @@ function TopBar({ ed, dock, onOpen, go }: { ed: Editor; dock: Dock; onOpen(): vo
       <ViewSwitch ed={ed} />
       <div className="topbar__side topbar__side--end">
       <LayoutMenu dock={dock} />
-      <button type="button" className="topbar__btn topbar__btn--line" title="Shortcuts" onClick={() => go('Help')}><Icon name="keyboard" size={14} /> <span>Shortcut</span></button>
+      <button type="button" className="topbar__btn topbar__btn--line" title="Shortcuts" onClick={() => { settingsPageNext('Shortcuts'); ed.setAdjusting(true); }}><Icon name="keyboard" size={14} /> <span>Shortcut</span></button>
       <IconButton icon="settings" label="Settings" size={15} onClick={() => ed.setAdjusting(true)} />
-      <IconButton icon="share" label="Share comes in a later version" size={15} disabled />
+      <UpdateButton />
       {ed.view !== 'export' && <ExportChip onOpen={() => ed.setView('export')} />}
-      {ed.view !== 'export' && <button type="button" className="topbar__btn topbar__btn--main" disabled={!ed.total} title="Export (Ctrl + E)" onClick={() => ed.setExporting(true)}><Icon name="export" size={14} /> <span>Export</span></button>}
       <WindowButtons />
       </div>
     </header>
+  );
+}
+
+/** A newer version on GitHub: download it, then restart into it. Only in the installed app. */
+function UpdateButton() {
+  const [up, setUp] = useState<UpdateState>({ state: 'none' });
+  useEffect(() => window.desktop?.onUpdate?.(setUp), []);
+  const bridge = window.desktop;
+  if (!bridge || up.state === 'none') return null;
+  const [text, title, act] =
+    up.state === 'available' ? [`Update to ${up.version}`, 'A new version is ready to download', () => bridge.updateDo('download')]
+    : up.state === 'downloading' ? [`Downloading ${up.percent ?? 0}%`, 'The app keeps working while it downloads', undefined]
+    : up.state === 'ready' ? ['Restart to update', `Version ${up.version} is downloaded. The app closes and opens again`, () => bridge.updateDo('install')]
+    : ['Update failed. Try again', 'Check the internet connection', () => bridge.updateDo('download')];
+  return (
+    <button type="button" className={`topbar__btn ${up.state === 'ready' ? 'topbar__btn--main' : 'topbar__btn--line'}`} title={title} disabled={!act} onClick={act}>
+      <Icon name="update" size={14} /> <span>{text}</span>
+    </button>
   );
 }
 

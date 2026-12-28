@@ -75,15 +75,15 @@ async function mono(reader: SoundReader, from: number, seconds: number, rate: nu
   return out;
 }
 
-/** How far the second clip has to move to be in step with the first one. Null when they do not have the same sound. Both need the same speed. */
-export async function matchClips(first: Item, firstMedia: Media, second: Item, secondMedia: Media, onProgress: Told): Promise<number | null> {
+/** How far the second clip has to move to be in step with the first one. Null when they do not have the same sound. Both need the same speed. `near`: they are already in step up to this many seconds. */
+export async function matchClips(first: Item, firstMedia: Media, second: Item, secondMedia: Media, onProgress: Told, near?: number): Promise<number | null> {
   const scanA = await scan(firstMedia, (d) => onProgress(d * 0.45));
   const scanB = await scan(secondMedia, (d) => onProgress(0.45 + d * 0.45));
   if (!scanA || !scanB) return null;
   const [partA, partB] = [usedPart(first), usedPart(second)];
   const cut = (s: Scan, [a, b]: [number, number]) => s.power.slice(Math.floor(a * SCAN), Math.ceil(b * SCAN));
   const [a, b] = [cut(scanA, partA), cut(scanB, partB)];
-  const rough = roughMatch(a, b, SCAN);
+  const rough = roughMatch(a, b, SCAN, near === undefined ? undefined : { lag: Math.round((second.at - first.at) * SCAN), most: near * SCAN });
   if (!rough) return null;
   // The loudest six seconds that both of them have are compared sample by sample.
   const [low, high] = [Math.max(0, rough.lag), Math.min(a.length, b.length + rough.lag)];

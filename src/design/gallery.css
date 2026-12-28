@@ -1,5 +1,6 @@
-/* Only for the page that shows the design system. */
-.gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); grid-auto-rows: max-content; align-items: start; gap: var(--space-8); height: 100%; padding: var(--space-16); overflow-y: auto; }
+/* Only for the design system itself: its own page, and the page in the settings. */
+.gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); grid-auto-rows: max-content; align-items: start; gap: var(--space-8); padding: var(--space-10) 0; }
+.gal--page { height: 100%; padding: var(--space-16); overflow-y: auto; }
 .gal__head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-12); }
 .gal__head h1 { flex: 1; font-size: var(--type-large); }
 .gal__card { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--panel); }

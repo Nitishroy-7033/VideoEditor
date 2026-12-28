@@ -6,7 +6,7 @@ Gold marks where you are, blue shows an amount, green means on, white is the one
 This file is for people and for AI agents. **Follow it for every change of the screen.**
 `npm run check:design` finds code that does not. It also runs in `npm run build` and `npm test`.
 
-See everything at once: `npm run dev`, then open `http://localhost:5173/design.html`.
+See everything at once: `npm run dev`, then open `http://localhost:5173/design.html`, or Settings > Design system in the app.
 
 ## Where things are
 
@@ -19,7 +19,8 @@ See everything at once: `npm run dev`, then open `http://localhost:5173/design.h
 | `src/styles/editor.css` | Where things are: bar, panels, timeline, library, screens, home page, settings, phone |
 | `src/design/motion.css` | All movement |
 | `src/components/Icon.tsx` | All icons (Lucide) |
-| `src/design/gallery.tsx` | The page that shows the system. Development only |
+| `src/design/gallery.tsx` | All parts of the system. Shown by `/design.html` (`src/design/main.tsx`) and by Settings > Design system. Development only |
+| `src/site/`, `site.html` | The website that shows the app (`npm run site:build`). `src/site/site.css` has its places, and it follows every rule of this file. The pictures of its examples are content and live in `src/data/scenes.ts` |
 
 ## Before you add something
 
@@ -51,6 +52,7 @@ Pick a color by its meaning, never by how it looks.
 | One channel: lines and values of red, green, blue | `--channel-red`, `--channel-green`, `--channel-blue` |
 | On top of a picture | `--shade`, `--shade-strong`, `--tint-1` to `--tint-3`, `--ink-light` |
 
+- People can change `--accent`, the mode (dark, dim, black, blue, light), the gap between windows and the roundness in Settings > Appearance. Roundness scales every `--radius-*` token through `--round`, so always use those tokens. Text on the main button is `--on-primary`.
 - People can change `--accent` and the background in the settings. So never write gold or a grey directly, and never use `--accent` for "on", "amount" or a main button.
 - Gold is rare. If more than a few things in a panel are gold, use `--raised` or `--text` for some.
 - Colors that belong to a video (text colors, brand colors, green screen) are content. They live in `src/data/catalog.ts`.
@@ -67,12 +69,13 @@ Inter for words, JetBrains Mono for numbers that change or are compared: time, s
 | `--type-title` 13 | Panel titles |
 | `--type-head` 16 | Dialog titles |
 | `--type-large` 20 | One short message over the whole window, the title of the home page |
+| `--type-display`, `--type-hero` | Headlines of the website only. They grow with the window. Never in the app |
 
 The phone layout and the home page on a phone make the small sizes larger by themselves. Weights: 400 text, 500 controls, 600 titles and the main button.
 
 ## Space, corners, depth
 
-- Space: `--space-2, 4, 6, 8, 10, 12, 16, 20, 24, 32, 48`. Panels have 12 inside, controls in a group have 6 or 8 between them.
+- Space: `--space-2, 4, 6, 8, 10, 12, 16, 20, 24, 32, 48`, and `64` around a part of the website. Panels have 12 inside, controls in a group have 6 or 8 between them.
 - Heights: `--control-s` 24, `--control` 28, `--control-l` 32 for fields and main buttons, `--control-xl` 40, `--touch` 44.
 - Corners: `--radius-s` tags, `--radius` controls and rows, `--radius-l` panels and menus, `--radius-xl` dialogs. Circles only for color dots, the play button and round phone buttons.
 - Depth comes from surfaces and thin lines. Only things that float have a shadow: `--shadow-pop`. No glow and no gradient on buttons or panels.
@@ -85,19 +88,26 @@ The phone layout and the home page on a phone make the small sizes larger by the
 | Button with an icon | `<IconButton icon label>`. The label is required: it is the tooltip and what a screen reader says |
 | On or off | `<Switch>`, with its label `<SwitchRow>` |
 | One of 2 to 4 | `<Segmented>` |
-| One of many | `<Select>`. It opens its own list, not the one of the computer: check mark on the chosen one, a search field from 10 choices |
+| One of many | `<Select>`, with `fonts` to show every font in its own letters. It opens its own list, not the one of the computer: check mark on the chosen one, a search field from 10 choices |
 | An amount | `<SliderRow>` with a number box, `<Range>` alone |
 | A lowest and a highest value | `<SpanRow>` |
 | A curve with points, as for colors | `<PointCurve>` |
 | An exact number | `<NumField>` |
+| Two numbers of one thing, as X and Y | `<PairRow label>` with two `<NumField>` |
+| Reset of one value | `normal` on `<SliderRow>`, `onReset` on `<PairRow>` and `<Row>`. Every row of a group ends with the diamond column, then the reset column, in line with the reset in the head of the group. `<Row tools>` keeps both columns empty |
 | A number to drag, outside these controls | `<ScrubText>` around its label, `<ScrubTime>` for the time of the playhead, or `useScrub` for your own |
 | How a movement speeds up and slows down | `<CurveBox>` |
-| A color | `<ColorField>` |
+| A color | `<ColorField>`. Its dot opens our own picker, not the one of the computer. The colors it offers come from `ColorChoices` |
+| Actions with only an icon that belong together, over the whole width | `<IconRow label>` with `<IconButton variant="soft">` |
 | Keyframes for a value of a clip | `keyed={keyedOf(ed, item, 'path')}` on the control. For anything without this option: `<Keyable>` around it, or `<KeyButton>` |
+| A gradient | `<GradientField>`. The dots on the strip are its colors, a click on the strip adds one |
+| What a whole is made of, as the space on the device | `<ShareBar>`. Always with its list, so no color has to be guessed |
 | Finding | `<Search>` |
 | A menu | `<Pop>` with `<MenuItem>`, `<hr />` between groups, `pop__title` above a group. `<Pop>` draws the arrow itself: `arrow={false}` for a button with only an icon. Never add a second arrow by hand |
 | Pages in a panel | `<Tabs>` |
 | A group in a panel | `<Section title onReset>`, with `closed` for things that are not needed often; label and control: `<Row>` |
+| Groups that people can pin to the top of a panel | `<PinGroup name>` around the `<Section>`s, each with its own `key`. The pin shows on hover |
+| A group that can be switched off | `<Section on onToggle>`: switch before the title, reset as an icon, closed while off |
 | A choice with the button that uses it | `<PickRow>` with a `<Select>` or `<NumField>` and a `<Button>` |
 | Something visual to choose | `card-btn` in `cards` |
 | A message | `ed.say(text)` yellow notice, `ed.say(text, true)` with a green dot |

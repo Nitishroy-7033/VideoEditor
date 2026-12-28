@@ -3,6 +3,8 @@ const { app, BrowserWindow, ipcMain, dialog, Menu, net, protocol, shell } = requ
 const { pathToFileURL } = require('url');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
+const { createLink, addresses, linkText } = require('./link.cjs');
 
 const DIST = path.join(__dirname, '..', 'dist');
 
@@ -20,6 +22,7 @@ function createWindow() {
     minWidth: 360, // can shrink to phone width, to check the responsive layout
     minHeight: 560,
     backgroundColor: '#131414',
+    icon: path.join(__dirname, '..', 'build', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     frame: false, // no title and menu bar: the side menu of the page has the window buttons
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -34,7 +37,7 @@ function createWindow() {
     const own = new URL(url);
     const here = new URL(win.webContents.getURL());
     if (own.protocol !== here.protocol || own.host !== here.host || !own.pathname.endsWith('/popout.html')) return { action: 'deny' };
-    return { action: 'allow', overrideBrowserWindowOptions: { frame: true, title: 'Video Editor', autoHideMenuBar: true, backgroundColor: '#131414', minWidth: 260, minHeight: 200 } };
+    return { action: 'allow', overrideBrowserWindowOptions: { frame: true, title: 'OneClick', autoHideMenuBar: true, backgroundColor: '#131414', minWidth: 260, minHeight: 200 } };
   });
   win.on('maximize', tell);
   win.on('unmaximize', tell);
@@ -150,12 +153,76 @@ app.on('will-quit', () => {
   }
 });
 
+// Projects that CreatorCam sends over Wi-Fi. The key is kept, so the phone needs the QR code only once.
+let link = null;
+let linkWork = Promise.resolve();
+/** The phone asks for something that only the page knows, as its LUTs. */
+const asked = new Map();
+let asks = 0;
+function askPage(what) {
+  return new Promise((resolve) => {
+    if (!win || win.isDestroyed()) return resolve(null);
+    const n = ++asks;
+    const done = (value) => { clearTimeout(late); asked.delete(n); resolve(value); };
+    const late = setTimeout(() => done(null), 10000);
+    asked.set(n, done);
+    win.webContents.send('link-ask', n, what);
+  });
+}
+ipcMain.on('link-answer', (_e, n, value) => asked.get(n)?.(value));
+const linkFile = () => path.join(app.getPath('userData'), 'phone-link.json');
+async function openLink(fresh) {
+  let kept = {};
+  try { kept = JSON.parse(await fs.promises.readFile(linkFile(), 'utf8')); } catch { /* the first time */ }
+  let key = Buffer.from(String(kept.key ?? ''), 'base64url');
+  if (fresh || key.length !== 32) key = crypto.randomBytes(32);
+  if (fresh) { await link?.close(); link = null; }
+  link ??= createLink({ folder: path.join(app.getPath('userData'), 'from-phone'), key, ask: askPage, tell: (e) => { if (win && !win.isDestroyed()) win.webContents.send('link', e); } });
+  const port = await link.open(kept.port || 47820);
+  await fs.promises.writeFile(linkFile(), JSON.stringify({ key: key.toString('base64url'), port }), { mode: 0o600 });
+  const name = require('os').hostname();
+  return { url: linkText({ key, port, hosts: addresses(), name }), name, waiting: await link.waiting() };
+}
+/** One after the other, so two quick clicks cannot make two of them. */
+ipcMain.handle('link-open', (_e, fresh) => (linkWork = linkWork.catch(() => {}).then(() => openLink(fresh))));
+ipcMain.handle('link-close', () => (linkWork = linkWork.catch(() => {}).then(async () => { await link?.close(); link = null; })));
+ipcMain.handle('link-sizes', (_e, id) => link.sizes(id));
+ipcMain.handle('link-read', (_e, id, n, at, length) => link.read(id, n, at, length));
+ipcMain.handle('link-forget', (_e, id) => link?.forget(id));
+
+// A phone that is a live camera gets the real address of this computer. The hidden name that is usual on websites is not found in every Wi-Fi.
+app.commandLine.appendSwitch('disable-features', 'WebRtcHideLocalIpsWithMdns');
+
 // Two copies of the app would lock each other out of the storage, and the second could not save.
 if (!app.requestSingleInstanceLock()) app.exit();
 app.on('second-instance', () => {
   if (!win || win.isDestroyed()) return;
   if (win.isMinimized()) win.restore();
   win.focus();
+});
+
+// Updates come from the releases of the GitHub project. Only the installed app looks for them.
+let updater = null;
+let updateState = { state: 'none' };
+const sendUpdate = (state) => { updateState = state; if (win && !win.isDestroyed()) win.webContents.send('update', state); };
+function startUpdates() {
+  if (!app.isPackaged) return;
+  updater = require('electron-updater').autoUpdater;
+  updater.autoDownload = false; // the user decides when
+  updater.autoInstallOnAppQuit = true;
+  updater.on('update-available', (info) => sendUpdate({ state: 'available', version: info.version }));
+  updater.on('download-progress', (p) => sendUpdate({ state: 'downloading', version: updateState.version, percent: Math.floor(p.percent) }));
+  updater.on('update-downloaded', (info) => sendUpdate({ state: 'ready', version: info.version }));
+  updater.on('error', () => { if (updateState.state === 'downloading') sendUpdate({ state: 'failed', version: updateState.version }); });
+  const check = () => updater.checkForUpdates().catch(() => {}); // no internet: try again later
+  check();
+  setInterval(check, 4 * 60 * 60 * 1000);
+}
+ipcMain.on('update-do', (_e, what) => {
+  if (what === 'tell') sendUpdate(updateState);
+  else if (!updater) return;
+  else if (what === 'download') { sendUpdate({ state: 'downloading', version: updateState.version, percent: 0 }); updater.downloadUpdate().catch(() => {}); }
+  else if (what === 'install') updater.quitAndInstall();
 });
 
 app.whenReady().then(() => {

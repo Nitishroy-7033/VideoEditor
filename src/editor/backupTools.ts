@@ -4,12 +4,14 @@ import { BACKUP_TYPE, packBackup, unpackBackup } from '../model/backup';
 import * as db from '../model/db';
 import { kindOf, type Media } from '../model/media';
 import type { History } from '../model/project';
+import { openZip } from '../model/zip';
 
 interface Parts {
   history: MutableRefObject<History>;
   media: MutableRefObject<Media[]>;
   save(): Promise<void>;
   openProject(id: string): Promise<boolean>;
+  openCamera(part: (name: string) => Promise<Blob | undefined>): Promise<void>;
   listProjects(): Promise<void>;
   saveAs(name: string, blob: Blob): Promise<void>;
   touched(): void;
@@ -19,7 +21,7 @@ interface Parts {
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const safeName = (name: string) => name.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Project';
 
-export function useBackupTools({ history, media, save, openProject, listProjects, saveAs, touched, say }: Parts) {
+export function useBackupTools({ history, media, save, openProject, openCamera, listProjects, saveAs, touched, say }: Parts) {
   /** Writes the project with all its files into one .vproj file. */
   const saveBackup = useCallback(async (id: string) => {
     try {
@@ -42,6 +44,11 @@ export function useBackupTools({ history, media, save, openProject, listProjects
   /** Adds the project of a backup file as a new project, and opens it. */
   const openBackup = useCallback(async (file: File) => {
     try {
+      const entries = await openZip(file);
+      if (entries.has('creatorcam.json')) {
+        await openCamera(async (name) => entries.get(name));
+        return true;
+      }
       const { saved, files } = unpackBackup(new Uint8Array(await file.arrayBuffer()));
       const type = (id: string) => saved.media.find((m) => m.id === id)?.name ?? '';
       for (const [id, data] of files) await db.saveFile(id, new File([data as BlobPart], type(id)));
@@ -54,7 +61,7 @@ export function useBackupTools({ history, media, save, openProject, listProjects
       say(`Could not open the backup: ${message(e)}`);
       return false;
     }
-  }, [listProjects, openProject, say]);
+  }, [listProjects, openCamera, openProject, say]);
 
   const listVersions = useCallback((id: string) => db.listVersions(id).catch(() => [] as db.Version[]), []);
 

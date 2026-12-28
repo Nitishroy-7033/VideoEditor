@@ -1,11 +1,12 @@
 // The panels for sound: one clip, several clips, and the whole project when nothing is selected.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { EQ_PRESETS } from '../data/catalog';
 import type { SoundKind, SoundQuality } from '../engine/listen';
 import { ECHO_GAP, ownSound, pauseSeconds, pausesOf, type PressKind, type Scan, type SoundFx } from '../model/audio';
 import { itemById, lengthOf, noAuto, placeItem, type Eq, type Item } from '../model/project';
 import { cutPauses, makeCrossfade, minus, pairOf, repeatSound, saveSound, setLoudness, SYNC_WAYS, syncClips, type SyncWay } from './audioTools';
-import { Button, NumField, PickRow, Row, Section, Segmented, Select, SliderRow } from './ui';
+import { Icon } from '../components/Icon';
+import { PinGroup, Button, IconButton, NumField, PickRow, Row, Section, Segmented, Select, SliderRow, SwitchRow } from './ui';
 import { keyedOf, type Editor } from './useEditor';
 
 /** `children`: what the clip has besides its sound, like its time. */
@@ -23,6 +24,7 @@ export function SoundPanel({ ed, item, children }: { ed: Editor; item: Item; chi
   return (
     <div className="panel-body">
       <header className="panel-head"><h2 className="ellipsis" title={item.name}>{item.type === 'audio' ? item.name : 'Sound'}</h2></header>
+      <PinGroup name="sound">
       <Section title="Volume" onReset={() => ed.edit({ ...noAuto(item, 'volume'), volume: 1, fadeIn: 0, fadeOut: 0 })}>
         <SliderRow label="Volume %" min={0} max={200} value={Math.round(item.volume * 100)} onChange={(v) => ed.edit({ volume: v / 100 }, 'volume')} keyed={keyedOf(ed, item, 'volume')} />
         <SliderRow label="Fade in s" min={0} max={most} step={0.1} value={Math.min(most, item.fadeIn)} onChange={(fadeIn) => ed.edit({ fadeIn }, 'fadeIn')} />
@@ -69,6 +71,7 @@ export function SoundPanel({ ed, item, children }: { ed: Editor; item: Item; chi
           <Button icon="music" onClick={ed.detach}>Put sound on its own layer</Button>
         </Section>
       )}
+      </PinGroup>
     </div>
   );
 }
@@ -112,6 +115,46 @@ export function SyncSection({ ed }: { ed: Editor }) {
       </PickRow>
       <p className="hint">{SYNC_HINT[way]}</p>
     </Section>
+  );
+}
+
+const SYNC_ICON: Record<SyncWay, string> = { sound: 'volume', start: 'rangeIn', end: 'rangeOut', playhead: 'target', marker: 'bookmark' };
+let lastWay: SyncWay = 'sound';
+
+/** The window that opens from "Sync clips" on the timeline: pick how, then sync the selected clips. */
+export function SyncDialog({ ed, onClose: close }: { ed: Editor; onClose(): void }) {
+  const [way, setWay] = useState<SyncWay>(lastWay);
+  const box = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const el = box.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  const sync = () => { lastWay = way; close(); void syncClips(ed, way); };
+  return (
+    <dialog ref={box} className="dialog" aria-label="Sync clips" onCancel={(e) => { e.preventDefault(); close(); }}
+      onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div className="dialog__box">
+        <header className="dialog__head">
+          <h2>Sync {ed.selection.length} clips</h2>
+          <IconButton icon="x" label="Close" size={16} onClick={close} />
+        </header>
+        <span className="caption">Line up by</span>
+        <div className="cards cards--3" role="radiogroup" aria-label="Line up by">
+          {SYNC_WAYS.map(([id, name]) => (
+            <button key={id} type="button" role="radio" aria-checked={way === id} className={`card-btn${way === id ? ' is-active' : ''}`}
+              onClick={() => setWay(id)} onDoubleClick={() => { setWay(id); lastWay = id; close(); void syncClips(ed, id); }}>
+              <Icon name={SYNC_ICON[id]} size={18} />{name}
+            </button>
+          ))}
+        </div>
+        <p className="dialog__facts">{SYNC_HINT[way]}</p>
+        <div className="dialog__foot">
+          <Button onClick={close}>Cancel</Button>
+          <Button variant="primary" icon="magnet" disabled={!!ed.working} onClick={sync}>Sync</Button>
+        </div>
+      </div>
+    </dialog>
   );
 }
 
@@ -221,5 +264,106 @@ function SaveSound({ ed, ids }: { ed: Editor; ids: string[] | null }) {
       {kind !== 'wav' && <Segmented label="Quality of the sound file" options={QUALITIES} value={quality} onChange={setQuality} render={(q) => ({ small: 'Small file', good: 'Good', best: 'Best' })[q]} />}
       <Button icon="music" disabled={!!ed.working || !ed.total} onClick={() => void saveSound(ed, ids, kind, quality)}>{many ? `Save ${ids.length} sounds` : 'Save sound'}</Button>
     </>
+  );
+}
+
+/** The microphone chosen the last time. */
+const lastVoice = { device: '', hear: true };
+
+/** The window that opens from the mic button: pick the microphone and the layer, see that the microphone hears you, then start. */
+export function VoiceDialog({ ed, onClose: close }: { ed: Editor; onClose(): void }) {
+  const box = useRef<HTMLDialogElement>(null);
+  const [mics, setMics] = useState<readonly (readonly [string, string])[]>([['', 'Default microphone']]);
+  const [device, setDevice] = useState(lastVoice.device);
+  const [hear, setHear] = useState(lastVoice.hear);
+  const [level, setLevel] = useState(0);
+  const [error, setError] = useState('');
+
+  // Not modal: it floats over the editor, so the video stays in sight. Drag it by its head.
+  const [place, setPlace] = useState<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const el = box.current!;
+    el.show();
+    return () => el.close();
+  }, []);
+  const drag = (e: ReactPointerEvent) => {
+    if (e.button || (e.target as HTMLElement).closest('button')) return;
+    const r = box.current!.getBoundingClientRect();
+    const dx = e.clientX - r.left, dy = e.clientY - r.top;
+    const move = (m: PointerEvent) => setPlace({
+      x: Math.max(0, Math.min(innerWidth - r.width, m.clientX - dx)),
+      y: Math.max(0, Math.min(innerHeight - r.height, m.clientY - dy)),
+    });
+    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); };
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', up);
+  };
+
+  // Listens to the chosen microphone, so the level shows that it works. The names of the microphones come after the first permission.
+  useEffect(() => {
+    let stream: MediaStream | undefined;
+    let sound: AudioContext | undefined;
+    let frame = 0;
+    let gone = false;
+    void (async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: device ? { deviceId: { exact: device } } : true });
+        if (gone) return stream.getTracks().forEach((t) => t.stop());
+        setError('');
+        const found = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.deviceId && d.deviceId !== 'default');
+        setMics([['', 'Default microphone'], ...found.map((d, i) => [d.deviceId, d.label || `Microphone ${i + 1}`] as const)]);
+        sound = new AudioContext();
+        const meter = sound.createAnalyser();
+        meter.fftSize = 1024;
+        sound.createMediaStreamSource(stream).connect(meter);
+        const samples = new Float32Array(meter.fftSize);
+        const read = () => {
+          meter.getFloatTimeDomainData(samples);
+          let top = 0;
+          for (const v of samples) top = Math.max(top, Math.abs(v));
+          setLevel(Math.min(1, top * 1.5));
+          frame = requestAnimationFrame(read);
+        };
+        read();
+      } catch {
+        if (!gone) setError('The microphone cannot be used. Check that one is connected and allowed.');
+      }
+    })();
+    return () => {
+      gone = true;
+      cancelAnimationFrame(frame);
+      stream?.getTracks().forEach((t) => t.stop());
+      void sound?.close();
+    };
+  }, [device]);
+
+  const hearIt = (on: boolean) => { setHear(on); lastVoice.hear = on; ed.hearVoice(on); };
+  useEffect(() => ed.hearVoice(lastVoice.hear), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggle = () => {
+    if (ed.recording) return ed.stopVoice();
+    lastVoice.device = device;
+    void ed.startVoice(device);
+  };
+  // Closing the panel ends the recording and puts it on the timeline.
+  const shut = () => { if (ed.recording) ed.stopVoice(); close(); };
+  return (
+    <dialog ref={box} className="dialog dialog--float" aria-label="Record a voice over" style={place ? { left: place.x, top: place.y } : undefined}
+      onKeyDown={(e) => { if (e.key === 'Escape') shut(); }}>
+      <div className="dialog__box">
+        <header className="dialog__head dialog__grip" onPointerDown={drag}>
+          <h2>Voice over</h2>
+          <IconButton icon="x" label={ed.recording ? 'Stop and close' : 'Close'} size={16} onClick={shut} />
+        </header>
+        <Row label="Mic"><Select label="Microphone" value={device} options={mics} onChange={(v) => { if (!ed.recording) setDevice(v); }} /></Row>
+        <div className="voice__level" role="meter" aria-label="Microphone level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(level * 100)}>
+          <Icon name="mic" size={14} />
+          <progress className="dialog__bar" max={1} value={level} />
+        </div>
+        <SwitchRow label="Hear the video" on={hear} onChange={hearIt} />
+        {error && <p className="note note--bad">{error}</p>}
+        {ed.recording && <p className="dialog__facts" role="status">{ed.engine.playing ? 'Recording. Pause the video to pause.' : 'Paused. Play the video to go on.'}</p>}
+        <Button variant={ed.recording ? 'danger' : 'primary'} icon="mic" disabled={!!error && !ed.recording} onClick={toggle}>{ed.recording ? 'Stop recording' : 'Start recording'}</Button>
+      </div>
+    </dialog>
   );
 }

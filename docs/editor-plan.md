@@ -71,6 +71,16 @@ Different: the camera studio joins its main clips without gaps. Here all layers 
 3. The canvas is drawn from the lowest layer to the highest. An effect clip changes what is already drawn.
 4. Sound goes through Web Audio, one volume control per clip.
 5. If a video is not ready, the clock waits for it.
+6. A clip whose file has something before its start already runs half a second before its cut, unseen and unheard.
+
+**What keeps it smooth**
+
+- Colors of the graphics card are made at the shown size, and motion blur takes 8 pictures while playing. An export gives neither to `drawScene`, so it stays exact (`Fast` in `draw.ts`).
+- `src/engine/pace.ts` measures the time between pictures. When it is too long, the picture gets 75% and then 50% of the chosen quality. If that does not help, it goes back. A pause always shows the full quality. Settings: "Automatic quality", "Frame meter".
+- Videos above Full HD play from a small copy. Those above 720p get one when they lie over another video (`stackedVideos` in `src/model/smooth.ts`).
+- The button under the picture ("720p") has the quality, "Automatic quality" and "Render the preview" for the whole project (`QualityMenu` in `Preview.tsx`). A rendered part belongs to the quality it was made in: with another quality it waits, and is used again when that quality comes back.
+- "More tools" > "Render for smooth playback" makes one file of the selected clips, the marked part or everything (`src/editor/useSmooth.ts`). A green line on the ruler shows it. It is used until something in that part changes (`sameLook`), again after undo, and is gone when the app is closed. The meters of single layers stay still there, because the sound is mixed already.
+- The timeline only makes the clips near its visible part, and a clip is only drawn again when it changed. `spansOf` keeps the ends of the clips, so a list of clips must never be changed in place.
 
 ## How export works
 
@@ -123,6 +133,7 @@ Every area is a panel of [dockview](https://dockview.dev) (`dockview-react`, MIT
 - **Own windows:** they load `public/popout.html` and are drawn by the main window. So menus use the document of their button, and shortcuts are attached to every window through `src/editor/windows.ts`. `electron/main.cjs` allows only this page to open.
 - **Home page** (`src/editor/HomePage.tsx`): the app starts here (setting "When the app starts"). Tiles start a new project in the ratio of the settings or in 16:9, 9:16, 1:1 or 4:5. Every saved project is a tile with its first picture, ratio, length, clips and last change, and can be opened, renamed, duplicated or deleted; search and sort are above them. The last project is loaded behind the page, so "Last open" opens at once. The home button of the bar and the back button of the phone come back here.
 - The phone has the same screens as a bar at the bottom. `TOOLS` in `MobileEditor.tsx` says what each one offers, and a tool opens the same panel in a sheet.
+- Phone and tablet layout, from the top: a bar with back, the name, undo, redo and Export; the scene, as high as its picture (at most 42% of the height, 46% on a tablet); time, play, ratio and full screen; the timeline with a row of tools; the five screens. A sheet opens over the timeline and the tools only, so the picture, play and the screens stay in reach. Its grip or a pull up makes it larger (it then covers the picture), a pull down makes it smaller or closes it. Turned sideways, the picture is at the left and the timeline, tools and sheets at the right. On a tablet the tools sit in the middle and forms in a sheet are at most 720 wide.
 - **Top bar:** the window has no frame. One slim bar holds the menu, saved time, project name, Layout, Shortcut, Settings, Share, Export and the window buttons. Its empty parts move the window.
 - **Ratio change:** the preview goes from the old to the new shape in 450 ms. Every step draws the scene in its own size, so nothing is stretched.
 - **One copy at a time:** a second copy could not save, because the storage is locked by the first. Starting the app again brings the open window to the front.
@@ -165,8 +176,19 @@ The switch in the middle of the top bar (or `Alt + 1` to `Alt + 5`) changes the 
 ## Timeline controls
 
 - **Edge scrolling:** while the playhead, a clip, a clip edge or a selection box is held at the side of the timeline, it keeps scrolling. The further out, the faster. A dragged clip makes the timeline longer.
+- **Overview:** `Overview.tsx` draws the whole project as a strip under the layers. Drag the frame to scroll, a side of it to zoom, double-click for the playhead. Setting "Overview".
 - **Layer height:** `Track.height` in pixels, 24 to 200. Without it the normal height is used. Drag the lower edge of the layer buttons, or use the menus.
 - **Linked clips:** clips with the same `Item.link` are moved, trimmed, cut, copied, deleted and get another speed together. Trimming stops where the first of them has to stop. "Put sound on its own layer" links both parts.
+
+## Finder, history, keyframes, guide lines, gradients
+
+- **Find an action** (`Ctrl+K`, `finder.tsx`): searches `ACTIONS` and a few tools without a key. `runsOf` is the one list of what each action does, for the keys and for the finder. Extra words to find an action by are in `OTHER_WORDS` in `settings.ts`.
+- **History** (`stepsPanel.tsx`, `src/model/steps.ts`): the undo steps as a list. Names are made by comparing two steps, so an edit does not have to give a name. It lasts until the project is closed.
+- **Keyframes** (`keysPanel.tsx`, `src/model/keys.ts`): one row for each value with keyframes. Moving always starts from the clip as it was when the drag began, so keyframes that pass others are not lost.
+- **Rulers and guide lines** (`rulers.tsx`, `src/model/guides.ts`): `Project.guides` are parts of the picture from 0 to 1, so they fit after another ratio. Clips snap with their middle and sides. They are parts of the page, not of the canvas, so they are never in an export. Not on the phone.
+- **Gradients** (`src/model/gradient.ts`): `background.gradient` and `text.gradient`. `paint` is used by the preview and the export. A project without them looks as before.
+- **Right-click in the preview:** `PictureMenu` on a clip, `SceneMenu` beside it, both in `Preview.tsx`.
+- **Storage:** `fileSizes` in `db.ts` counts the files by kind for the bar in Settings > Storage.
 
 ## Settings
 

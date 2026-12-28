@@ -1,9 +1,10 @@
 // The home page: every project of this device as a tile, and tiles that start a new one in a chosen shape.
 import { useRef, useState } from 'react';
-import { Icon } from '../components/Icon';
+import { AppLogo, Icon } from '../components/Icon';
 import type { Saved } from '../model/db';
 import { totalLength } from '../model/project';
 import { WindowButtons } from './DesktopEditor';
+import { PhoneButton } from './PhoneDialog';
 import { SettingsPage } from './SettingsPage';
 import { Button, IconButton, MenuItem, Pop, Search, Select } from './ui';
 import { tc, type Editor } from './useEditor';
@@ -67,9 +68,10 @@ export function HomePage({ ed, phone }: { ed: Editor; phone?: boolean }) {
   return (
     <div className={`home ${phone ? 'home--phone' : ''}`}>
       <header className="topbar home__bar">
-        <span className="topbar__logo"><Icon name="logo" size={18} /></span>
-        <h1 className="home__brand">Video Editor</h1>
+        <span className="topbar__logo"><AppLogo size={22} /></span>
+        <h1 className="home__brand">OneClick</h1>
         <span className="grow" />
+        <PhoneButton ed={ed} />
         <IconButton icon="settings" label="Settings" size={15} onClick={() => ed.setAdjusting(true)} />
         <WindowButtons />
       </header>
@@ -103,7 +105,7 @@ export function HomePage({ ed, phone }: { ed: Editor; phone?: boolean }) {
               <span className="grow" />
               {count > 0 && (
                 <div className="home__tools">
-                  <Button icon="openFile" title="Opens a .vproj file that was saved with Save backup" onClick={() => file.current?.click()}>Open backup</Button>
+                  <Button icon="openFile" title="Opens a .vproj file from Save backup, or from CreatorCam" onClick={() => file.current?.click()}>Open backup</Button>
                   <Search value={find} label="Search projects" onChange={setFind} />
                   <Select label="Sort projects" value={sort} options={SORTS} onChange={setSort} />
                 </div>

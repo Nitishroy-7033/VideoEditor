@@ -1,11 +1,13 @@
 // Plays a project: one clock, one media element for each clip that is near the playhead, sound mixed with Web Audio.
 import { tailOf } from '../model/audio';
 import type { Media } from '../model/media';
-import { endOf, type Item, type Project, sceneSize, sourceAt, speedAt, totalLength } from '../model/project';
+import { type Item, type Project, sceneSize, sourceAt, spansOf, speedAt, totalLength } from '../model/project';
+import { sameLook } from '../model/smooth';
 import { onlyChosen, ungraded } from '../model/grade';
 import { inFalseColors } from './chroma';
-import { drawScene, itemsAt } from './draw';
+import { drawScene, itemsAt, type Fast } from './draw';
 import { MixMeter } from './meter';
+import { Pace } from './pace';
 import { loadPeople, needsPeople } from './vision';
 import { Chain, loudness, panner } from './sound';
 
@@ -22,6 +24,9 @@ interface Node {
 /** All clips of one layer come together here. */
 interface Bus { side: StereoPannerNode; meter: AnalyserNode }
 
+/** A part of the project that was made into one file, so it plays like one plain video. `project`: as it was then. */
+interface Ready { from: number; to: number; project: Project; short: number; url: string; el: HTMLVideoElement; heard: boolean; fits: boolean; on: boolean }
+
 /** Ways to look at the colors. They are only in the preview, never in an export or a saved picture. */
 export interface Looking {
   /** How bright each part is, in strong colors. */
@@ -33,6 +38,9 @@ export interface Looking {
 }
 
 const AHEAD = 2; // seconds before its start that a clip is made ready
+const ROLL = 0.5; // seconds before its start that a clip already runs unseen, so nothing has to start at the cut
+const BLURS = 8; // pictures for each motion blur while it plays. An export takes more
+const MOST_READY = 8; // ready-made parts that are kept
 const WAIT_MOST = 2500; // ms the clock waits for a video that is not ready
 
 export class Engine {
@@ -61,6 +69,12 @@ export class Engine {
   drawn = 0;
   /** This clip is shown with its real colors, to pick one of them. */
   private bare: string | null = null;
+  /** How smooth it plays. It makes the picture smaller when the computer cannot keep up. */
+  readonly pace = new Pace();
+  /** Off: the picture always has the chosen quality. */
+  autoQuality = true;
+  private ready: Ready[] = [];
+  private short = 720;
   private bareChroma = false;
   private looking: Looking = {};
   /** The picture without the ways to look at it, for the scopes and the color picker. */
@@ -90,7 +104,10 @@ export class Engine {
   }
 
   setProject(project: Project, media: Media[]) {
+    if (project.id !== this.project?.id) this.clearReady();
     this.project = project;
+    this.checkReady();
+    if (!this.playing) this.pace.reset();
     this.media = new Map(media.map((m) => [m.id, m]));
     if (needsPeople(project)) loadPeople().then(() => this.request(), () => {}); // until then the picture shows without it
     for (const [id, bus] of this.buses) if (!project.tracks.some((t) => t.id === id)) { bus.side.disconnect(); bus.meter.disconnect(); this.buses.delete(id); }
@@ -151,6 +168,7 @@ export class Engine {
     this.playing = true;
     this.last = performance.now();
     this.waited = 0;
+    this.pace.start();
     this.request();
     this.onChange?.();
   }
@@ -200,6 +218,7 @@ export class Engine {
       this.mix.connect(this.master);
       this.meter.listen(this.audio, this.mix);
       for (const node of this.nodes.values()) this.connect(node);
+      for (const r of this.ready) this.hear(r);
     }
     void this.audio.resume();
   }
@@ -239,6 +258,81 @@ export class Engine {
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     this.small.drawImage(from, 0, 0, w, h);
     return this.small.getImageData(0, 0, w, h).data;
+  }
+
+  /* ---------- Ready-made parts ---------- */
+
+  /** From now on this file is played for this part, for as long as the project looks and sounds the same there. */
+  addReady(from: number, to: number, project: Project, short: number, file: Blob) {
+    const url = URL.createObjectURL(file);
+    const el = document.createElement('video');
+    el.playsInline = true;
+    el.preload = 'auto';
+    el.src = url;
+    const ready: Ready = { from, to, project, short, url, el, heard: false, on: false, fits: false };
+    for (const old of this.ready.filter((r) => r.short === short && r.from < to && r.to > from)) this.dropReady(old);
+    this.ready.push(ready);
+    if (this.ready.length > MOST_READY) this.dropReady(this.ready[0]);
+    this.checkReady();
+    if (this.audio) this.hear(ready);
+    this.request();
+  }
+
+  /** The quality of the preview. Only parts that were made in it are played, so a new choice is always seen. */
+  setQuality(short: number) { this.short = short; this.checkReady(); this.request(); }
+  private checkReady() {
+    for (const r of this.ready) r.fits = r.short === this.short && !!this.project && sameLook(r.project, this.project, r.from, r.to);
+  }
+
+  /** The ready-made parts that can be played now. */
+  readyParts() { return this.ready.filter((r) => r.fits).map(({ from, to }) => ({ from, to })); }
+  clearReady() { for (const r of [...this.ready]) this.dropReady(r); }
+
+  private dropReady(r: Ready) {
+    this.ready = this.ready.filter((x) => x !== r);
+    r.el.pause();
+    r.el.removeAttribute('src');
+    r.el.load();
+    URL.revokeObjectURL(r.url);
+  }
+
+  private hear(r: Ready) {
+    if (r.heard || !this.audio) return;
+    r.heard = true;
+    this.audio.createMediaElementSource(r.el).connect(this.mix!);
+  }
+
+  /** The ready-made part that plays now. It takes over when its picture is there; until then the clips play as always. */
+  private readyNow(): Ready | null {
+    let found: Ready | null = null;
+    // To judge colors the real picture has to be drawn.
+    const plain = this.playing && this.rate > 0 && !this.bare && !this.looking.falseColors && !this.looking.split && !this.looking.chosen;
+    for (const r of this.ready) {
+      const { el } = r;
+      const want = this.time - r.from;
+      if (!plain || !r.fits || want < 0 || this.time >= r.to || el.error) {
+        r.on = false;
+        if (!el.paused) el.pause();
+        if (want < 0 && r.fits && el.currentTime > 0.05 && !el.seeking) el.currentTime = 0;
+        continue;
+      }
+      const off = el.currentTime - want;
+      if (!r.on) {
+        if (el.readyState < 3 || el.seeking) continue;
+        // It waits a little ahead of the clock, until the clock is there.
+        if (off < -0.1 || off > 1) { el.currentTime = Math.min(want + 0.3, r.to - r.from); continue; }
+        if (off > 0.05) continue;
+        r.on = true;
+      }
+      const far = Math.abs(off) > 0.3 * Math.max(1, this.rate);
+      if (far && !el.seeking) el.currentTime = want;
+      const rate = this.rate * (far || Math.abs(off) < 0.04 ? 1 : off > 0 ? 0.95 : 1.05);
+      if (Math.abs(el.playbackRate - rate) > 0.001) el.playbackRate = rate;
+      el.muted = !r.heard;
+      if (el.paused && !el.ended) el.play().catch(() => {});
+      found = r;
+    }
+    return found;
   }
 
   private node(item: Item): Node | null {
@@ -299,6 +393,7 @@ export class Engine {
     if (!p) return;
     if (this.playing) {
       const passed = (now - this.last) / 1000;
+      this.pace.frame(now - this.last, this.autoQuality);
       this.last = now;
       // Backwards every picture is a jump. Waiting for each one would make it much slower than asked.
       if (this.rate < 0 || this.isReady(p) || this.waited > WAIT_MOST) {
@@ -329,7 +424,18 @@ export class Engine {
 
   private draw(p: Project) {
     const ctx = this.ctx!;
-    const size = this.shape ?? sceneSize(p.ratio);
+    const full = this.shape ?? sceneSize(p.ratio);
+    const less = this.playing && this.autoQuality ? this.pace.scale : 1;
+    const size: [number, number] = less === 1 ? full : [Math.round((full[0] * less) / 2) * 2, Math.round((full[1] * less) / 2) * 2];
+    const made = this.ready.find((r) => r.on);
+    if (made && made.el.readyState >= 2) {
+      if (ctx.canvas.width !== full[0] || ctx.canvas.height !== full[1]) [ctx.canvas.width, ctx.canvas.height] = full;
+      ctx.reset();
+      ctx.drawImage(made.el, 0, 0, ...full);
+      this.looked = false;
+      this.drawn++;
+      return;
+    }
     const { falseColors, split, chosen } = this.looking;
     const only = chosen && p.items.find((i) => i.id === chosen)?.grade?.only;
     this.paint(ctx, p, size);
@@ -367,11 +473,11 @@ export class Engine {
   async still(short: number): Promise<Blob | null> {
     const ctx = document.createElement('canvas').getContext('2d');
     if (!this.project || !ctx) return null;
-    this.paint(ctx, this.project, sceneSize(this.project.ratio, short));
+    this.paint(ctx, this.project, sceneSize(this.project.ratio, short), undefined, {});
     return new Promise((done) => ctx.canvas.toBlob(done, 'image/png'));
   }
 
-  private paint(ctx: CanvasRenderingContext2D, p: Project, [w, h]: [number, number], show?: string) {
+  private paint(ctx: CanvasRenderingContext2D, p: Project, [w, h]: [number, number], show?: string, fast: Fast = { small: true, blurs: this.playing ? BLURS : undefined }) {
     if (this.bare) {
       const id = this.bare;
       p = { ...p, items: p.items.map((i) => (i.id === id ? { ...ungraded(i), chroma: this.bareChroma ? undefined : i.chroma } : i)) };
@@ -381,12 +487,14 @@ export class Engine {
       if (item.type === 'image') return this.image(item);
       const node = this.nodes.get(item.id);
       return node && !node.failed && node.el.readyState >= 2 ? node.el : null;
-    }, show);
+    }, show, fast);
   }
 
   private mediaOf = (id?: string) => (id ? this.media.get(id) : undefined);
 
   private isReady(p: Project) {
+    const made = this.ready.find((r) => r.on);
+    if (made) return made.el.readyState >= 2;
     return itemsAt(p, this.time).every(({ item }) => {
       const node = item.type === 'video' ? this.nodes.get(item.id) : null;
       return !node || node.failed || node.el.readyState >= 2;
@@ -396,14 +504,19 @@ export class Engine {
   /** Puts every element at the right place in its file. Gives true when all shown videos have their picture. */
   private sync(p: Project): boolean {
     for (const t of p.tracks) { const side = this.buses.get(t.id)?.side; if (side && side.pan.value !== (t.pan ?? 0)) side.pan.value = t.pan ?? 0; }
-    const time = this.shownTime(p);
+    const made = this.readyNow();
+    // While a ready-made part plays, the clips wait at its end.
+    const time = made ? Math.min(made.to, totalLength(p) - 0.001) : this.shownTime(p);
+    const forward = this.playing && !made && this.rate > 0;
+    const { ends, total } = spansOf(p.items);
     const held = new Set(itemsAt(p, time).map((d) => d.item.id));
     let ready = true;
-    for (const item of p.items) {
+    for (const [n, item] of p.items.entries()) {
       if (item.type !== 'video' && item.type !== 'audio') continue;
-      const end = endOf(item);
+      const end = ends[n];
       const active = time >= item.at && time < end;
-      const near = time >= item.at - AHEAD && time < end + 0.5 + tailOf(item);
+      const again = this.loop && forward && !active && time > total - AHEAD && item.at < 0.05; // soon it starts again
+      const near = again || (time >= item.at - AHEAD && time < end + 0.5 + tailOf(item));
       if (!active && !near && !held.has(item.id)) {
         this.drop(item.id);
         continue;
@@ -413,17 +526,21 @@ export class Engine {
       const { el } = node;
       const last = Math.min(item.end, Number.isFinite(el.duration) ? el.duration : item.source) - 0.02;
       const want = Math.max(0, Math.min(last, sourceAt(item, time - item.at)));
-      const target = time < item.at ? item.start : want;
+      // A clip that starts soon runs already, unseen and unheard, when its file has something before its start.
+      const early = sourceAt(item, -ROLL);
+      const before = forward && time < item.at && early >= 0;
+      const rolling = before && time >= item.at - ROLL;
+      const target = before ? early : time < item.at || again ? item.start : want;
 
       if (node.chain) {
         if (node.track !== item.track) { node.track = item.track; node.chain.to(this.bus(item.track).side); }
         node.chain.set(item, time);
-        node.chain.turn(loudness(p, item, time, this.mediaOf), !!(item.auto?.volume || item.auto?.duck));
+        node.chain.turn(time < item.at ? 0 : loudness(p, item, time, this.mediaOf), !!(item.auto?.volume || item.auto?.duck));
       }
       el.muted = !node.chain;
 
       // A media element cannot run backwards, so there it jumps from picture to picture without sound.
-      if (this.playing && active && this.rate > 0) {
+      if (forward && (active || rolling)) {
         node.wanted = -1;
         const off = el.currentTime - want;
         const speed = speedAt(item, time - item.at);

@@ -10,6 +10,7 @@ describe('edit', { concurrency: true }, () => {
   test('a speed curve is chosen in the panel, and playback follows it', async () => {
     const app = await openApp(browser, { files: ['scenes.mp4'] });
     await app.ed((e) => e.setSelected(e.project.items[0].id));
+    await app.page.getByRole('tab', { name: 'File', exact: true }).click();
     await app.pick('Speed curve', 'up');
     assert.equal((await app.ed((e) => e.project.items[0].ramp)).length, 2);
     // The cut of the file at 3 s is now somewhere else. Before it are bars, behind it is the other scene.

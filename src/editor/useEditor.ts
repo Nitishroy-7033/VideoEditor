@@ -7,8 +7,9 @@ import { filesOf } from '../model/arrange';
 import { addCaptions, captionsOf, cuesOf, cutText, parseSrt, spread, toSrt, type Cue } from '../model/captions';
 import * as db from '../model/db';
 import { drawnMask, followKeys, followMask, pathKeys, steady } from '../model/follow';
-import { readMedia, type Media, type MediaMeta } from '../model/media';
+import { PEAKS_PER_SECOND, readMedia, type Media, type MediaMeta } from '../model/media';
 import * as P from '../model/project';
+import { goToStep } from '../model/steps';
 import type { Item, Project } from '../model/project';
 import { clearRange, rangeOf, setRange, type What } from '../model/output';
 import { cleanSettings, DEFAULTS, type Settings } from '../model/settings';
@@ -16,11 +17,17 @@ import { steadyPoint } from '../model/steady';
 import { getPlatform } from '../platform';
 import { onlyLike } from '../model/grade';
 import { useBackupTools } from './backupTools';
+import { useCameraTools } from './cameraTools';
+import { useLive } from './liveTools';
 import { useEditTools } from './editTools';
+import { useSmooth } from './useSmooth';
+import { stackedVideos } from '../model/smooth';
+import { useScriptTools } from './scriptTools';
 import { useSourceTools } from './sourceTools';
 import type { TrimTool } from '../model/trims';
 import type { Keyed } from './ui';
 import { useColor } from './useColor';
+import { usePresets } from './usePresets';
 
 const LAST = 'video-editor:last';
 const SETTINGS = 'video-editor:settings';
@@ -47,7 +54,7 @@ export const VIEWS = [['edit', 'Edit', 'scissors'], ['audio', 'Audio', 'sound'],
 export type View = (typeof VIEWS)[number][0];
 const VIEW = 'video-editor:view';
 
-export type Tab = 'clip' | 'move' | 'cutout' | 'adjust' | 'text' | 'effect' | 'audio';
+export type Tab = 'clip' | 'file' | 'move' | 'cutout' | 'adjust' | 'text' | 'effect' | 'audio';
 /** A place on the timeline where something was dropped. `track` is the layer under the pointer. */
 export interface Place { at: number; track?: string }
 
@@ -69,6 +76,9 @@ export function mediaItem(p: Project, m: Media, o: { at?: number; track?: string
   });
 }
 
+/** A file of the library in the preview. `at`: the time under the mouse while skimming. `play`: clicked, so it plays with its sound. */
+export interface Peek { id: string; at: number; play: boolean }
+
 export function useEditor() {
   const engine = useMemo(() => new Engine(), []);
   const [, refresh] = useState(0);
@@ -86,6 +96,7 @@ export function useEditor() {
   const [view, setViewState] = useState<View>(() => VIEWS.find(([v]) => v === localStorage.getItem(VIEW))?.[0] ?? 'edit');
   const setView = useCallback((v: View) => { localStorage.setItem(VIEW, v); setViewState(v); }, []);
   const [adjusting, setAdjusting] = useState(false); // the settings page is open
+  const [finding, setFinding] = useState(false); // the action finder is open
   const [working, setWorking] = useState<{ text: string; done: number; stop?(): void } | null>(null); // a slow job, 0 to 1
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
   const [saved, setSaved] = useState<{ at: number; failed?: boolean } | null>(null);
@@ -100,7 +111,7 @@ export function useEditor() {
   // The home page with all projects is open. The last project is loaded behind it, so going on with it is at once.
   const [home, setHome] = useState(() => settings.start === 'home');
   const clipboard = useRef<Item[]>([]);
-  const recorder = useRef<{ stop(): void } | null>(null);
+  const recorder = useRef<{ stop(): Promise<void> | void } | null>(null);
 
   const project = history.current.now;
   const item = P.itemById(project, selected);
@@ -173,6 +184,8 @@ export function useEditor() {
     if (time !== undefined) engine.seek(time);
   }, [engine, touched]);
   const redo = useCallback(() => { history.current = P.redo(history.current); touched(); }, [touched]);
+  /** Goes to any step of the list "History". The steps after it stay, until something is changed. */
+  const goTo = useCallback((index: number) => { history.current = goToStep(history.current, index); touched(); }, [touched]);
 
   const edit = useCallback((patch: Partial<Item>, group?: string) => {
     if (!selected) return;
@@ -382,8 +395,16 @@ export function useEditor() {
   const addShape = useCallback(async (index: number, color: string, place?: Place) => {
     const { name, draw } = SHAPES[index];
     const file = new File([draw(color)], `${name}.svg`, { type: 'image/svg+xml' });
-    await importFiles([file], place ? { ...place, insert: true } : { at: engine.time, track: topTrack(history.current.now) });
-  }, [engine, importFiles]);
+    if (name !== 'Background') {
+      await importFiles([file], place ? { ...place, insert: true } : { at: engine.time, track: topTrack(history.current.now) });
+      return;
+    }
+    // A background covers the whole scene, whatever its ratio.
+    const [id] = await importFiles([file]);
+    if (!id) return;
+    if (place) addMedia(id, place.at, place.track, { fit: 'fill' }, true);
+    else addMedia(id, engine.time, topTrack(history.current.now), { fit: 'fill' });
+  }, [addMedia, engine, importFiles]);
 
   const addSticker = useCallback(async (index: number, place?: Place) => {
     const { name, file, loop } = STICKERS[index];
@@ -418,6 +439,9 @@ export function useEditor() {
     P.newItem({ type: 'effect', name, at: engine.time, end: settings.effectLength, effect: { kind, amount: 60 } }), [engine, settings]);
 
   const addText = useCallback((style: Partial<P.TextStyle> = {}, y = 0.5, more: Partial<Item> = {}) => put(textItem(style, y, more)), [put, textItem]);
+  const presets = usePresets({ engine, history, media, selected, selection, change, say, importFiles, addMedia, put });
+  /** A file of the library shown in the preview instead of the video: while the mouse is on it (at a time), or played after a click. */
+  const [peek, setPeek] = useState<Peek | null>(null);
 
   const addEffect = useCallback((kind: string, name: string) => {
     if (item?.effect) return edit({ effect: { ...P.posed(item, engine.time).effect!, kind }, name });
@@ -642,9 +666,15 @@ export function useEditor() {
   const sources = useSourceTools({ engine, history, media, settings, mediaItem, change, setSelected, touched, say });
   const { runProxies } = sources;
   const files = media.current.length;
-  useEffect(() => { void runProxies(); }, [files, project.id, runProxies]);
+  const stacked = useMemo(() => [...stackedVideos(project)].sort().join(), [project]);
+  useEffect(() => { void runProxies(); }, [files, stacked, project.id, runProxies]);
 
-  const backup = useBackupTools({ history, media, save, openProject, listProjects, saveAs, touched, say });
+  const makeSmooth = useSmooth({ engine, history, media, selection, settings, working, setWorking, say });
+
+  const { answerLive, live } = useLive({ history, media, change, importFiles, say });
+  const clipOf = useCallback((m: Media) => mediaItem(history.current.now, m, { now: 0, stillLength: settings.stillLength }), [settings.stillLength]);
+  const { openCamera, phoneLink } = useCameraTools({ history, media, change, importFiles, clipOf, answerLive, openProject, listProjects, onDetails, luts: color.luts, addLuts: color.addLuts, setHome, say });
+  const backup = useBackupTools({ history, media, save, openProject, openCamera, listProjects, saveAs, touched, say });
 
   const snapshot = useCallback(async () => {
     const png = await engine.still(1080);
@@ -684,6 +714,8 @@ export function useEditor() {
       setWorking(null);
     }
   }, [engine, putCaptions, say, working]);
+
+  const { cutToScript } = useScriptTools({ engine, history, media, captionLook, working, setWorking, save, openProject, listProjects, say });
 
   const saveCaptions = useCallback(() => {
     const cues = captionsOf(history.current.now).map((i) => ({ at: i.at, end: P.endOf(i), text: i.text!.content }));
@@ -755,32 +787,97 @@ export function useEditor() {
 
   /* ---------- Voice ---------- */
 
-  const record = useCallback(async () => {
-    if (recorder.current) return recorder.current.stop();
+  /** The voice over panel is open. It stays open while recording, so it can stop it. */
+  const [voiceAsk, setVoiceAsk] = useState(false);
+  /** The layer the voice over goes to while it records. Its takes are in `voiceTakes`. */
+  const [voiceLive, setVoiceLive] = useState<{ track: string } | null>(null);
+  /** One take for each stretch of playing: where it starts, its loudness (PEAKS_PER_SECOND a second) and, once done, its sound. */
+  const voiceTakes = useRef<{ at: number; peaks: number[]; sound?: Promise<Blob> }[]>([]);
+  const voiceHear = useRef(true);
+
+  /** The mic button: opens the voice over panel. */
+  const record = useCallback(() => setVoiceAsk(true), []);
+
+  /**
+   * Records a voice over that follows the timeline: it records only while the video plays.
+   * Pause the video and the recording pauses; play and it goes on. A jump of the playhead starts a new take there.
+   */
+  const startVoice = useCallback(async (device: string) => {
+    if (recorder.current) return;
     let stream: MediaStream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: device ? { deviceId: { exact: device } } : true });
     } catch {
       return say('The microphone cannot be used. Check that one is connected and allowed.');
     }
-    const parts: Blob[] = [];
-    const rec = new MediaRecorder(stream);
-    const at = engine.time >= P.totalLength(history.current.now) ? 0 : engine.time;
-    rec.ondataavailable = (e) => parts.push(e.data);
-    rec.onstop = () => {
-      stream.getTracks().forEach((t) => t.stop());
-      recorder.current = null;
-      setRecording(false);
-      engine.pause();
-      const n = media.current.filter((m) => m.name.startsWith('Voice ')).length + 1;
-      void importFiles([new File(parts, `Voice ${n}.webm`, { type: 'audio/webm' })], { at });
+    if (!history.current.now.tracks.some((t) => t.kind === 'audio' && !t.locked)) change((p) => P.addTrack(p, 'audio'));
+    const track = history.current.now.tracks.find((t) => t.kind === 'audio' && !t.locked)!.id;
+    const sound = new AudioContext();
+    const meter = sound.createAnalyser();
+    meter.fftSize = 1024;
+    sound.createMediaStreamSource(stream).connect(meter);
+    const samples = new Float32Array(meter.fftSize);
+    const volume = settings.volume;
+    voiceTakes.current = [];
+    let rec: MediaRecorder | null = null;
+    const endTake = () => { rec?.stop(); rec = null; };
+    const newTake = () => {
+      const parts: Blob[] = [];
+      const take: (typeof voiceTakes.current)[number] = { at: engine.time, peaks: [] };
+      const r = new MediaRecorder(stream);
+      take.sound = new Promise((done) => { r.onstop = () => done(new Blob(parts, { type: r.mimeType || 'audio/webm' })); });
+      r.ondataavailable = (e) => parts.push(e.data);
+      r.start();
+      voiceTakes.current.push(take);
+      rec = r;
     };
-    rec.start();
-    recorder.current = { stop: () => rec.stop() };
+    const tick = window.setInterval(() => {
+      const take = voiceTakes.current.at(-1);
+      // A jump of the playhead while playing: the take so far ends, a new one starts where the playhead is now.
+      if (rec && take && Math.abs(engine.time - (take.at + take.peaks.length / PEAKS_PER_SECOND)) > 0.5) endTake();
+      if (engine.playing && !rec) newTake();
+      if (!engine.playing && rec) endTake();
+      if (!rec) return;
+      meter.getFloatTimeDomainData(samples);
+      let top = 0;
+      for (const v of samples) top = Math.max(top, Math.abs(v));
+      voiceTakes.current.at(-1)!.peaks.push(top);
+    }, 1000 / PEAKS_PER_SECOND);
+
+    recorder.current = {
+      stop: async () => {
+        window.clearInterval(tick);
+        recorder.current = null;
+        engine.pause();
+        endTake();
+        const takes = voiceTakes.current.filter((t) => t.peaks.length >= PEAKS_PER_SECOND / 5);
+        const sounds = await Promise.all(takes.map((t) => t.sound!));
+        void sound.close();
+        stream.getTracks().forEach((t) => t.stop());
+        engine.setVolume(volume);
+        setRecording(false);
+        for (const [i, t] of takes.entries()) {
+          const n = media.current.filter((m) => m.name.startsWith('Voice ')).length + 1;
+          const [id] = await importFiles([new File([sounds[i]], `Voice ${n}.webm`, { type: 'audio/webm' })]);
+          if (id) addMedia(id, t.at, track);
+        }
+        setVoiceLive(null);
+        voiceTakes.current = [];
+      },
+    };
     setRecording(true);
-    engine.seek(at);
+    setVoiceLive({ track });
+    engine.setVolume(voiceHear.current ? volume : 0);
+    if (engine.time >= P.totalLength(history.current.now)) engine.seek(0);
     engine.play();
-  }, [engine, importFiles, say]);
+  }, [addMedia, change, engine, importFiles, say, settings.volume]);
+
+  const stopVoice = useCallback(() => { void recorder.current?.stop(); }, []);
+  /** Hear the video or not. While recording it changes at once. */
+  const hearVoice = useCallback((on: boolean) => {
+    voiceHear.current = on;
+    if (recorder.current) engine.setVolume(on ? settings.volume : 0);
+  }, [engine, settings.volume]);
 
   /* ---------- Playback settings ---------- */
 
@@ -791,17 +888,25 @@ export function useEditor() {
       return next;
     });
   }, []);
+  /** The chapter that was just added: the chapters list opens and puts the cursor in its name. */
+  const [chapterNew, setChapterNew] = useState<string | null>(null);
   /** Adds a chapter at the playhead and shows the lane, so it can be named. */
   const chapter = useCallback(() => {
     const at = Math.round(engine.time);
-    if ((history.current.now.chapters ?? []).some((c) => Math.round(c.at) === at)) return say('There is a chapter at this second already');
-    change((p) => P.addChapter(p, at));
+    const same = (history.current.now.chapters ?? []).find((c) => Math.round(c.at) === at);
+    if (same) { setChapterNew(same.id); return say('There is a chapter at this second already. Its name is ready to change'); }
+    const id = P.newId();
+    change((p) => P.addChapter(p, at, `Chapter ${(p.chapters ?? []).filter((c) => c.at < at).length + 1}`, id));
+    setChapterNew(id);
     setSettings({ chapterLane: true });
   }, [change, engine, say, setSettings]);
   useEffect(() => engine.setVolume(settings.volume), [engine, settings.volume]);
   const { loop } = settings;
   const setLoop = useCallback((on: boolean) => setSettings({ loop: on }), [setSettings]);
   useEffect(() => { engine.loop = loop; }, [engine, loop]);
+  useEffect(() => { engine.autoQuality = settings.autoQuality; }, [engine, settings.autoQuality]);
+  // Before the screen is drawn, so the line of the rendered parts is right at once.
+  useMemo(() => engine.setQuality(settings.previewShort), [engine, settings.previewShort]);
 
   /** Frees the space of files that no project uses any more. */
   const cleanStorage = useCallback(async () => {
@@ -934,17 +1039,18 @@ export function useEditor() {
 
   const library = media.current.filter((m) => !m.removed);
   return {
+    peek, setPeek,
     engine, project, media: media.current, library, loaded, total: P.totalLength(project),
     selected, setSelected, selection, select, toggleSelected, item, change, edit, editAll,
-    view, setView, exporting, setExporting, exportWhat, setExportWhat, markRange, dropRange, adjusting, setAdjusting, saveAs, cleanStorage, working, freeze, reverse, replace, snapshot, captionText, hearCaptions, captionLook, lookCaptions, saveCaptions, toggleKey,
-    settle, undo, redo, setWorking,
+    view, setView, exporting, setExporting, exportWhat, setExportWhat, markRange, dropRange, adjusting, setAdjusting, saveAs, cleanStorage, working, freeze, reverse, replace, snapshot, captionText, hearCaptions, cutToScript, captionLook, lookCaptions, saveCaptions, toggleKey,
+    settle, undo, redo, goTo, history: history.current, finding, setFinding, setWorking,
     canUndo: history.current.past.length > 0, canRedo: history.current.future.length > 0,
     toast, setToast, say, saved, save, busy,
     settings, setSettings, zoom, setZoom, tool, setTool, loop, setLoop, picking, setPicking, pickColor, drawing, setDrawing, drawn, follow,
-    projects, openProject, newProject, ...backup, ...sources, duplicateProject, deleteProject, renameProject, home, setHome, goHome,
-    importFiles, addMedia, removeMedia, addShape, addSticker, addSound, addText, addEffect, addTransition, applyTemplate,
+    projects, openProject, newProject, ...backup, phoneLink, live, ...sources, makeSmooth, duplicateProject, deleteProject, renameProject, home, setHome, goHome,
+    presets, importFiles, addMedia, removeMedia, addShape, addSticker, addSound, addText, addEffect, addTransition, applyTemplate,
     textItem, effectItem, dropItem, dropTransition,
-    color, split, splitOne, link, linked, remove, duplicate, copy, paste, detach, setSpeed, setRamp, toggleRamp, changeSpeed, toggleStop, marker, chapter, record, recording, ...editTools,
+    color, split, splitOne, link, linked, remove, duplicate, copy, paste, detach, setSpeed, setRamp, toggleRamp, changeSpeed, toggleStop, marker, chapter, chapterNew, setChapterNew, record, recording, voiceAsk, setVoiceAsk, startVoice, stopVoice, hearVoice, voiceLive, voiceTakes, ...editTools,
   };
 }
 

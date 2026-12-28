@@ -1,8 +1,10 @@
 // Small building blocks used by every panel, on desktop and in the phone's bottom sheet.
 // This is the React side of the design system: look here before making a new control. See DESIGN.md.
-import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { Children, createContext, isValidElement, useContext, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../components/Icon';
+import { addStop, changeStop, MOST_COLORS, removeColor, toStrip, type Gradient } from '../model/gradient';
+import { fromHsv, fromRgb, hslToHsv, hsvToHsl, isHex, toHsv, toRgb, type Three } from '../model/colors';
 
 export function IconButton({ icon, label, onClick, active, disabled, size = 18, variant = 'ghost', className = '' }: {
   icon: string; label: string; onClick?: () => void; active?: boolean; disabled?: boolean; size?: number;
@@ -65,10 +67,10 @@ function menuKeys(e: KeyboardEvent<HTMLDivElement>, close: () => void) {
  * A small menu at a place on the screen. It closes after a click on one of its buttons, or outside.
  * It is at least as wide as `at`. The keyboard starts in the search field, else on the chosen one, else on the first button,
  * and goes back to where it was when the menu closes.
- * `list`: it holds its own list (see <Select>), so it is not a menu itself.
+ * `list`: it holds its own list (see <Select>), so it is not a menu itself. `panel`: it holds controls, not entries.
  */
-export function Menu({ label, at, page, keepOpen, list, onClose: close, children }: {
-  label: string; at: { left: number; top: number; bottom: number; width?: number }; page: Document; keepOpen?: boolean; list?: boolean; onClose(): void; children: ReactNode;
+export function Menu({ label, at, page, keepOpen, list, panel, onClose: close, children }: {
+  label: string; at: { left: number; top: number; bottom: number; width?: number }; page: Document; keepOpen?: boolean; list?: boolean; panel?: boolean; onClose(): void; children: ReactNode;
 }) {
   const menu = useRef<HTMLDivElement>(null);
   const latest = useRef(close);
@@ -118,12 +120,14 @@ export function Menu({ label, at, page, keepOpen, list, onClose: close, children
         (e.currentTarget.ownerDocument.activeElement as HTMLElement | null)?.blur();
         close();
       }} />
-      <div ref={menu} className={`pop ${list ? 'pop--list' : ''}`} role={list ? undefined : 'menu'} aria-label={list ? undefined : label}
+      <div ref={menu} className={`pop ${list ? 'pop--list' : ''}`} role={list ? undefined : panel ? 'dialog' : 'menu'} aria-label={list ? undefined : label}
         onKeyDown={(e) => menuKeys(e, close)}
         onClick={(e) => { const hit = (e.target as HTMLElement).closest('button'); if (!keepOpen && hit && !hit.closest('.search')) close(); }}>
         {children}
       </div>
-    </>, page.body);
+    </>,
+    // A dialog that covers the page, like the settings, blocks everything outside of it.
+    [...page.querySelectorAll('dialog:modal')].at(-1) ?? page.body);
 }
 
 /**
@@ -159,20 +163,53 @@ export function MenuItem({ icon, children, onClick, active, disabled }: {
 }
 
 /** `closed`: starts closed. For things that are not needed often, so a panel stays easy to read. */
-export function Section({ title, onReset, closed, children }: { title: string; onReset?: () => void; closed?: boolean; children: ReactNode }) {
+/**
+ * A group in a panel. With `on` and `onToggle` it has a switch before its title:
+ * switched off, only the head is shown, so a long panel stays short.
+ */
+/** The pin of one group in a <PinGroup>: null outside one, and inside a group, so only the outer group has a pin. */
+const PinSlot = createContext<{ pinned: boolean; toggle(): void } | null>(null);
+
+/**
+ * Groups that can be pinned to the top of a panel. Each child is a group (a <Section>) with its own key.
+ * Pinned groups come first, in the order they were pinned; the others keep their order. Kept on this device under `name`.
+ */
+export function PinGroup({ name, children }: { name: string; children: ReactNode }) {
+  const store = `pins:${name}`;
+  const [pins, setPins] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(store) ?? '[]'); } catch { return []; } });
+  const toggle = (key: string) => {
+    const next = pins.includes(key) ? pins.filter((k) => k !== key) : [...pins, key];
+    setPins(next);
+    localStorage.setItem(store, JSON.stringify(next));
+  };
+  const all = Children.toArray(children).filter(isValidElement);
+  // A key may carry a state after a space, as `steady on`: the pin belongs to the part before it.
+  const keyOf = (c: (typeof all)[number]) => String(c.key).replace(/^\.\$/, '').split(' ')[0];
+  const first = pins.map((k) => all.find((c) => keyOf(c) === k)).filter((c) => c !== undefined);
+  const rest = all.filter((c) => !pins.includes(keyOf(c)));
+  return <>{[...first, ...rest].map((c) => <PinSlot.Provider key={keyOf(c)} value={{ pinned: pins.includes(keyOf(c)), toggle: () => toggle(keyOf(c)) }}>{c}</PinSlot.Provider>)}</>;
+}
+
+export function Section({ title, onReset, closed, on, onToggle, children }: {
+  title: string; onReset?: () => void; closed?: boolean; on?: boolean; onToggle?(on: boolean): void; children: ReactNode;
+}) {
   const [open, setOpen] = useState(!closed);
+  const pin = useContext(PinSlot);
+  const switched = onToggle !== undefined;
+  const shown = open && (!switched || !!on);
   return (
-    <section className="sect">
+    <section className={`sect ${switched && !on ? 'is-off' : ''} ${shown ? 'is-open' : ''}`}>
       <header className="sect__head">
+        {switched && <Switch label={`${title} on`} on={!!on} onChange={onToggle} />}
         <h3>{title}</h3>
+        {/* The whole head opens and closes the group. The button lies over it, so the heading keeps its own name. */}
+        {(!switched || on) && <button type="button" className="sect__fold" aria-label={`${open ? 'Close' : 'Open'} ${title}`} aria-expanded={open} onClick={() => setOpen(!open)} />}
         <span className="sect__tools">
-          {onReset && <button type="button" className="link" onClick={onReset}>Reset</button>}
-          <button type="button" className="link" aria-label={`${open ? 'Close' : 'Open'} ${title}`} aria-expanded={open} onClick={() => setOpen(!open)}>
-            <Icon name={open ? 'up' : 'down'} size={14} />
-          </button>
+          {pin && <IconButton icon="pin" className="sect__pin" label={pin.pinned ? `Unpin ${title}` : `Pin ${title} to the top`} size={13} active={pin.pinned} onClick={pin.toggle} />}
+          <IconButton icon="reset" label={`Reset ${title}`} size={13} onClick={onReset} disabled={!onReset} />
         </span>
       </header>
-      {open && <div className="sect__body">{children}</div>}
+      {shown && <div className="sect__body"><PinSlot.Provider value={null}>{children}</PinSlot.Provider></div>}
     </section>
   );
 }
@@ -298,17 +335,41 @@ export function Keyable({ label, keyed, children }: { label: string; keyed?: Key
   return keyed ? <div className="keyable">{children}<KeyButton label={label} keyed={keyed} /></div> : children;
 }
 
-export function SliderRow({ label, value, min = -100, max = 100, step = 1, onChange, tone, keyed }: {
+/** The last column of a row: puts its value back. Empty when the row has no normal value, so all rows stay in line. */
+export function RowReset({ label, onReset }: { label: string; onReset?: () => void }) {
+  return onReset === undefined ? <span className="row__noreset" /> : <IconButton icon="reset" label={`Reset ${label}`} size={13} className="row__reset" onClick={onReset} />;
+}
+
+export function SliderRow({ label, value, min = -100, max = 100, step = 1, onChange, tone, keyed, normal }: {
   label: string; value: number; min?: number; max?: number; step?: number; onChange(v: number): void; tone?: 'temp' | 'tint' | 'hue'; keyed?: Keyed;
+  /** The value that the reset at the end of the row puts back. Without it the row has no reset. */
+  normal?: number;
 }) {
   return (
     <div className="srow">
       <span className="srow__label">
         <ScrubText value={value} min={min} max={max} step={step} onChange={onChange}>{label}</ScrubText>
-        {keyed && <KeyButton label={label} keyed={keyed} />}
       </span>
       <Range label={label} value={value} min={min} max={max} step={step} tone={tone} onChange={onChange} />
       <NumInput className="srow__num" label={`${label} value`} value={value} min={min} max={max} step={step} onChange={onChange} />
+      {keyed ? <KeyButton label={label} keyed={keyed} /> : <span className="srow__nokey" />}
+      <RowReset label={label} onReset={normal === undefined ? undefined : () => onChange(normal)} />
+    </div>
+  );
+}
+
+/** Two numbers of one thing on one line, as X and Y of a place: label at the left, the two boxes after it, each with its letter. */
+export function PairRow({ label, names = ['X', 'Y'], keyed, onReset, children }: {
+  label: string; names?: [string, string]; keyed?: Keyed; onReset?: () => void; children: ReactNode;
+}) {
+  return (
+    <div className="pairrow">
+      <span className="pairrow__label">{label}</span>
+      <div className="pairrow__pair">
+        {Children.toArray(children).map((child, i) => <span key={i} className="pairrow__cell"><em>{names[i]}</em>{child}</span>)}
+      </div>
+      {keyed ? <KeyButton label={label} keyed={keyed} /> : <span className="srow__nokey" />}
+      <RowReset label={label} onReset={onReset} />
     </div>
   );
 }
@@ -420,8 +481,10 @@ const LONG_LIST = 9;
  * Arrow keys open it and move in it, a letter jumps to the next choice that starts with it, Enter picks, Esc closes.
  * Long lists start in a search field.
  */
-export function Select({ value, options, onChange, label, keyed }: {
+export function Select({ value, options, onChange, label, keyed, fonts }: {
   value: string; options: readonly Choice[]; onChange(v: string): void; label: string; keyed?: Keyed;
+  /** The choices are fonts: each name is written in its own. */
+  fonts?: boolean;
 }) {
   const [at, setAt] = useState<DOMRect | null>(null);
   const field = useRef<HTMLButtonElement>(null);
@@ -432,19 +495,19 @@ export function Select({ value, options, onChange, label, keyed }: {
       <button ref={field} type="button" className="select" role="combobox" aria-label={label} aria-haspopup="listbox" aria-expanded={!!at}
         aria-controls={at ? list : undefined} onClick={open}
         onKeyDown={(e) => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); open(); } }}>
-        <span className="select__value">{options.find(([id]) => id === value)?.[1] ?? ''}</span>
+        <span className="select__value" style={fonts ? { fontFamily: `"${value}"` } : undefined}>{options.find(([id]) => id === value)?.[1] ?? ''}</span>
         <Icon name="down" size={14} className="chev" />
       </button>
       {at && (
         <Menu label={label} at={at} page={field.current!.ownerDocument} list onClose={() => setAt(null)}>
-          <Choices id={list} label={label} value={value} options={options} onPick={onChange} />
+          <Choices id={list} label={label} value={value} options={options} fonts={fonts} onPick={onChange} />
         </Menu>
       )}
     </Keyable>
   );
 }
 
-function Choices({ id, label, value, options, onPick }: { id: string; label: string; value: string; options: readonly Choice[]; onPick(v: string): void }) {
+function Choices({ id, label, value, options, fonts, onPick }: { id: string; label: string; value: string; options: readonly Choice[]; fonts?: boolean; onPick(v: string): void }) {
   const [find, setFind] = useState('');
   const words = find.trim().toLowerCase();
   const shown = words ? options.filter(([, name]) => name.toLowerCase().includes(words)) : options;
@@ -454,7 +517,7 @@ function Choices({ id, label, value, options, onPick }: { id: string; label: str
       <div id={id} className="pop__list" role="listbox" aria-label={label}>
         {shown.map(([v, name]) => (
           <button key={v} type="button" role="option" aria-selected={v === value} data-value={v} className={v === value ? 'is-active' : ''} onClick={() => onPick(v)}>
-            <span>{name}</span>
+            <span style={fonts ? { fontFamily: `"${v}"` } : undefined}>{name}</span>
             {v === value && <Icon name="check" size={14} />}
           </button>
         ))}
@@ -493,21 +556,150 @@ export function NumField({ value, unit, caption, label, min, max, step, onChange
   );
 }
 
+/** The colors the picker offers below its numbers: a title and colors for each group. Asked for when the picker opens. */
+export const ColorChoices = createContext<() => (readonly [title: string, colors: readonly string[]])[]>(() => []);
+
+/** A color: its dot opens the picker, and the code can be typed. */
 export function ColorField({ value, label, onChange, keyed }: { value: string; label: string; onChange(v: string): void; keyed?: Keyed }) {
   const [draft, setDraft] = useState<string | null>(null);
+  const [at, setAt] = useState<DOMRect | null>(null);
+  const field = useRef<HTMLDivElement>(null);
   return (
-    <div className="swatchbox">
-      <span className="swatch" style={{ background: value }}>
-        <input type="color" aria-label={label} value={value} onChange={(e) => onChange(e.target.value.toUpperCase())} />
-      </span>
+    <div ref={field} className="swatchbox">
+      <button type="button" className="swatch" aria-label={label} title="Choose a color" aria-haspopup="dialog" aria-expanded={!!at} style={{ background: value }}
+        onClick={() => setAt(field.current!.getBoundingClientRect())} />
       <input
         className="mono swatchbox__hex" aria-label={`${label} hex`} value={draft ?? value} spellCheck={false}
-        onChange={(e) => { setDraft(e.target.value); if (/^#[0-9a-f]{6}$/i.test(e.target.value)) onChange(e.target.value.toUpperCase()); }}
+        onChange={(e) => { setDraft(e.target.value); if (isHex(e.target.value)) onChange(e.target.value.toUpperCase()); }}
         onBlur={() => setDraft(null)}
       />
       {keyed ? <KeyButton label={label} keyed={keyed} /> : <em>hex</em>}
+      {at && (
+        <Menu label="Choose a color" at={at} page={field.current!.ownerDocument} keepOpen panel onClose={() => setAt(null)}>
+          <Picker value={isHex(value) ? value.toUpperCase() : fromHsv([0, 0, 0])} onChange={onChange} />
+        </Menu>
+      )}
     </div>
   );
+}
+
+/** Colors that go over into each other. A click on the strip adds a color, its dots can be dragged, and the chosen one is changed below. */
+export function GradientField({ value: g, label, onChange, keyed }: { value: Gradient; label: string; onChange(g: Gradient): void; keyed?: Keyed }) {
+  const [chosen, setChosen] = useState(0);
+  const strip = useRef<HTMLDivElement>(null);
+  const at = Math.min(chosen, g.stops.length - 1);
+  const stop = g.stops[at];
+  const place = (x: number) => { const r = strip.current!.getBoundingClientRect(); return Math.round(Math.max(0, Math.min(100, ((x - r.left) / r.width) * 100))); };
+  const move = (i: number, to: number) => onChange(changeStop(g, i, { at: Math.max(0, Math.min(100, to)) }));
+  const remove = (i: number) => { onChange(removeColor(g, i)); setChosen(0); };
+  return (
+    <div className="gradient" role="group" aria-label={label}>
+      <Keyable label={label} keyed={keyed}>
+        <div ref={strip} className="gradient__strip" style={{ background: toStrip(g) }} title={g.stops.length < MOST_COLORS ? 'Click to add a color' : undefined}
+          onClick={(e) => { if (e.target !== e.currentTarget) return; const next = addStop(g, place(e.clientX)); if (next) { onChange(next); setChosen(next.stops.length - 1); } }}>
+          {g.stops.map((s, i) => (
+            <button key={i} type="button" className={`gradient__dot ${i === at ? 'is-active' : ''}`} style={{ left: `${s.at}%`, background: s.color }} aria-pressed={i === at}
+              aria-label={`Color ${i + 1} at ${s.at} percent. Arrow keys move it, Delete takes it away`}
+              onPointerDown={(e) => { setChosen(i); if (!e.button) e.currentTarget.setPointerCapture(e.pointerId); }}
+              onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId) && place(e.clientX) !== s.at) move(i, place(e.clientX)); }}
+              onKeyDown={(e) => {
+                const by = ({ ArrowLeft: -1, ArrowRight: 1 } as Record<string, number>)[e.key];
+                if (!by && e.key !== 'Delete' && e.key !== 'Backspace') return;
+                e.preventDefault();
+                e.stopPropagation(); // else the playhead moves or the clip is deleted
+                if (by) move(i, s.at + by * (e.shiftKey ? 10 : 1)); else remove(i);
+              }} />
+          ))}
+        </div>
+      </Keyable>
+      <div className="colorline">
+        <ColorField label={`${label}, color ${at + 1}`} value={stop.color} onChange={(color) => onChange(changeStop(g, at, { color }))} />
+        <NumField label="Place of the color" unit="%" min={0} max={100} value={stop.at} onChange={(to) => move(at, to)} />
+        <IconButton icon="trash" label="Remove this color" size={14} disabled={g.stops.length < 3} onClick={() => remove(at)} />
+      </div>
+      <Segmented label={`${label}, shape`} options={['line', 'circle'] as const} value={g.shape} onChange={(shape) => onChange({ ...g, shape })} render={(s) => (s === 'line' ? 'Line' : 'Circle')} />
+      {g.shape === 'line' && <SliderRow label="Angle" min={0} max={360} value={g.angle} normal={90} onChange={(angle) => onChange({ ...g, angle })} />}
+    </div>
+  );
+}
+
+/** How a whole is shared out: one bar with a part for each, and their names and amounts below. The color never stands alone, the name is next to it. */
+export function ShareBar({ label, parts }: { label: string; parts: readonly { name: string; value: number; text: string; tone: 'video' | 'audio' | 'image' | 'copy' | 'other' }[] }) {
+  const all = parts.reduce((n, p) => n + p.value, 0) || 1;
+  const shown = parts.filter((p) => p.value > 0);
+  return (
+    <div className="share" role="group" aria-label={label}>
+      <div className="share__bar" aria-hidden>{shown.map((p) => <i key={p.name} className={`share__part share__part--${p.tone}`} style={{ flexGrow: p.value / all }} />)}</div>
+      <ul className="share__list">
+        {shown.map((p) => <li key={p.name}><i className={`share__part share__part--${p.tone}`} /><span>{p.name}</span><b>{p.text}</b><em>{p.value / all < 0.01 ? '<1' : Math.round((p.value / all) * 100)}%</em></li>)}
+      </ul>
+    </div>
+  );
+}
+
+const NUMBERS = { RGB: [['Red', 255], ['Green', 255], ['Blue', 255]], HSL: [['Hue', 360], ['Saturation', 100], ['Lightness', 100]] } as const;
+type Numbers = keyof typeof NUMBERS;
+let lastNumbers: Numbers = 'RGB'; // the picker opens with the numbers used last
+/** The pipette of Chrome and Electron. Other browsers do not have it. */
+type Dropper = new () => { open(): Promise<{ sRGBHex: string }> };
+
+function Picker({ value, onChange }: { value: string; onChange(v: string): void }) {
+  const [kept, setKept] = useState(() => toHsv(value));
+  const [numbers, setNumbers] = useState(lastNumbers);
+  const [groups] = useState(useContext(ColorChoices)); // fixed while it is open, else it fills up during a drag
+  const area = useRef<HTMLDivElement>(null);
+  // Black and grey have no hue. The one from before is kept as long as the color is the same.
+  const hsv = fromHsv(kept) === value ? kept : toHsv(value);
+  const [h, s, v] = hsv;
+  const set = (next: Three) => { setKept(next); onChange(fromHsv(next)); };
+  const go = (x: number, y: number) => set([h, Math.max(0, Math.min(100, x)), Math.max(0, Math.min(100, y))]);
+  const spot = (e: PointerEvent) => { const r = area.current!.getBoundingClientRect(); go(((e.clientX - r.left) / r.width) * 100, (1 - (e.clientY - r.top) / r.height) * 100); };
+  const shown: Three = numbers === 'RGB' ? toRgb(value) : hsvToHsl(hsv);
+  const type = (i: number, n: number) => {
+    const next = [...shown] as Three;
+    next[i] = n;
+    set(numbers === 'RGB' ? toHsv(fromRgb(next)) : hslToHsv(next));
+  };
+  const Dropper = (window as { EyeDropper?: Dropper }).EyeDropper;
+  return (
+    <div className="picker">
+      <div ref={area} className="picker__area" style={{ backgroundColor: fromHsv([h, 100, 100]) }}
+        onMouseDown={(e) => e.preventDefault() /* the dot keeps the focus: losing it would end the step for undo */}
+        onPointerDown={(e) => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); spot(e); }}
+        onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) spot(e); }}>
+        <button type="button" className="picker__dot" style={{ left: `${s}%`, top: `${100 - v}%` }}
+          role="slider" aria-label="Saturation and brightness" aria-valuenow={Math.round(s)} aria-valuetext={`Saturation ${Math.round(s)}, brightness ${Math.round(v)}`}
+          onKeyDown={(e) => {
+            const by = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] } as Record<string, number[]>)[e.key];
+            if (!by) return;
+            e.preventDefault();
+            e.stopPropagation(); // else the menu moves the focus
+            go(s + by[0] * (e.shiftKey ? 10 : 1), v + by[1] * (e.shiftKey ? 10 : 1));
+          }} />
+      </div>
+      <div className="picker__line">
+        <Range label="Hue of the color" tone="hue" min={0} max={360} value={Math.round(h)} onChange={(n) => set([n, s, v])} />
+        {Dropper && <IconButton icon="dropper" label="Take a color from the screen" size={15} onClick={() => void new Dropper().open().then((c) => onChange(c.sRGBHex.toUpperCase()), () => { /* stopped with Esc */ })} />}
+      </div>
+      <Segmented label="Numbers" options={['RGB', 'HSL'] as const} value={numbers} onChange={(n) => { lastNumbers = n; setNumbers(n); }} />
+      <div className="grid3">
+        {NUMBERS[numbers].map(([name, max], i) => <NumField key={name} label={name} caption={name} min={0} max={max} value={Math.round(shown[i])} onChange={(n) => type(i, n)} />)}
+      </div>
+      {groups.map(([title, colors]) => colors.length > 0 && (
+        <div key={title} role="group" aria-label={title}>
+          <span className="caption">{title}</span>
+          <div className="picker__colors">
+            {colors.map((c) => <button key={c} type="button" title={c} aria-label={c} aria-pressed={c === value} style={{ background: c }} onClick={() => onChange(c)} />)}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Buttons with an icon that belong together and share the whole width, as the places in the picture. */
+export function IconRow({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="iconrow" role="group" aria-label={label}>{children}</div>;
 }
 
 type Handles = [x1: number, y1: number, x2: number, y2: number];
@@ -548,11 +740,15 @@ export function CurveBox({ label, value, onChange }: { label: string; value: Han
   );
 }
 
-export function Row({ label, children }: { label: string; children: ReactNode }) {
+/** Label and control. With `tools` the row also has the columns of the diamond and the reset, in line with the sliders. */
+export function Row({ label, children, tools, keyed, onReset }: { label: string; children: ReactNode; tools?: boolean; keyed?: Keyed; onReset?: () => void }) {
+  const cols = tools || keyed || onReset;
   return (
-    <div className="frow">
+    <div className={`frow ${cols ? 'frow--tools' : ''}`}>
       <span className="frow__label">{label}</span>
       <div className="frow__ctl">{children}</div>
+      {cols && (keyed ? <KeyButton label={label} keyed={keyed} /> : <span className="srow__nokey" />)}
+      {cols && <RowReset label={label} onReset={onReset} />}
     </div>
   );
 }

@@ -13,6 +13,7 @@ export const applyLook = (s: Settings) => onEachWindow((w) => {
   root.style.setProperty('--accent', s.accent);
   root.style.setProperty('--on-accent', inkOn(s.accent));
   root.dataset.tone = s.tone;
+  root.style.setProperty('--round', String(s.round / 100));
   root.classList.toggle('calm', !s.motion);
   return () => {};
 });

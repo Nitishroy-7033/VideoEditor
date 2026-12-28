@@ -83,7 +83,7 @@ function channelsOf(piece: AudioBuffer, mono: boolean): Float32Array[] {
   return mono ? [left.map((v, i) => (v + right[i]) / 2)] : [left, right];
 }
 
-export async function exportVideo(part: Part, media: Media[], wish: Output, file: SaveFile, run: Run) {
+export async function exportVideo(part: Part, media: Media[], wish: Output, file: Pick<SaveFile, 'write'>, run: Run) {
   const o = fitted(wish);
   const { from, to } = part;
   const p: Project = o.clear ? { ...part.project, background: { kind: 'color', color: 'transparent' } } : part.project;

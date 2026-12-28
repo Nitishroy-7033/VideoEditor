@@ -396,7 +396,7 @@ test('volume line and fade grips on the timeline', async () => {
 test('phone: the sound panel fits', async () => {
   const app = await openApp(browser, { size: PHONE, files: ['audio-tone.wav'] });
   await choose(app);
-  await app.page.locator('.mb__tool', { hasText: 'Sound' }).click();
+  await app.page.locator('.mb__tool', { hasText: 'Audio' }).click();
   await app.shot('audio-phone');
   await section(app, 'Even volume');
   await app.page.getByRole('slider', { name: 'Limiter' }).scrollIntoViewIfNeeded();

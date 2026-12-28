@@ -7,7 +7,7 @@ import * as db from '../model/db';
 import {
   autoColor, gradeClips, gradeOf, linePoints, nearer, statsOf, takesGrade, withCurve, type FullGrade, type Grade, type Lines, type Stats,
 } from '../model/grade';
-import { parseCube, type Lut } from '../model/lut';
+import { cubePicture, cubeText, lutFromPicture, OWN_SIZE, parseCube, readyLook, type Lut } from '../model/lut';
 import type { Media } from '../model/media';
 import { clamp, endOf, isLocked, isVisual, itemById, lengthOf, newId, noAuto, posed, sourceAt, updateItem, type History, type Item, type Project } from '../model/project';
 
@@ -74,6 +74,9 @@ export function useColor({ engine, history, media, selected, selection, view, ch
 
   /* ---------- LUTs ---------- */
 
+  /** Those that are stored already, for example with a project of another app. */
+  const addLuts = useCallback((more: Lut[]) => { keepLuts(more); setLuts((all) => [...all, ...more]); }, []);
+
   const importLut = useCallback(async (file: File) => {
     try {
       if (file.size > 30e6) throw new Error('It is too large');
@@ -97,7 +100,20 @@ export function useColor({ engine, history, media, selected, selection, view, ch
     db.saveLut({ ...lut, removed: true }).catch((e) => say(`Not removed: ${message(e)}`));
   }, [allLuts, say]);
 
-  /* ---------- Copy, presets, stills ---------- */
+  const renameLut = useCallback((id: string, name: string) => {
+    const lut = allLuts.find((l) => l.id === id);
+    if (!lut || !name.trim()) return;
+    const next = { ...lut, name: name.trim() };
+    setLuts((all) => all.map((l) => (l.id === id ? next : l)));
+    keepLuts([next]);
+    db.saveLut(next).catch((e) => say(`Not renamed: ${message(e)}`));
+  }, [allLuts, say]);
+
+  /** The text of a .cube file of a LUT, ready-made or own. */
+  const lutFile = useCallback((id: string) => {
+    const lut = allLuts.find((l) => l.id === id) ?? readyLook(id);
+    return lut && { name: `${lut.name}.cube`, text: cubeText(lut) };
+  }, [allLuts]);
 
   const fileOf = useCallback((item: Item) => {
     const file = media.current.find((m) => m.id === item.media);
@@ -160,6 +176,37 @@ export function useColor({ engine, history, media, selected, selection, view, ch
     } catch (e) { say(`Not saved: ${message(e)}`); }
   }, [engine, fileOf, say, source]);
   const savePreset = useCallback((name: string) => keep('preset', name), [keep]);
+
+  /** All colors of the clip at the playhead become one LUT of the library: wheels, curves, light, the filter and its LUT. */
+  const saveAsLut = useCallback(async (name: string) => {
+    const own = source();
+    if (!own) { say('Select a video or picture first'); return undefined; }
+    const size = OWN_SIZE;
+    const from = document.createElement('canvas');
+    [from.width, from.height] = [size * size, size];
+    from.getContext('2d')!.putImageData(new ImageData(cubePicture(size), size * size, size), 0, 0);
+    const to = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+    [to.canvas.width, to.canvas.height] = [size * size, size];
+    const at = posed(own, lookAt(own, engine.time));
+    // Only what changes each color by itself fits in a LUT: no blur, no sharpening, no movement.
+    const plain: Item = { ...at, adjust: { ...at.adjust, blur: 0, sharpness: 0 }, effect: undefined, smear: undefined, person: undefined, loop: undefined, tIn: null, tOut: null, fadeIn: 0, fadeOut: 0, auto: undefined };
+    drawAlone(to, plain, from);
+    const lut = lutFromPicture(to.getImageData(0, 0, size * size, size).data, name);
+    try {
+      await db.saveLut(lut);
+      keepLuts([lut]);
+      setLuts((all) => [...all, lut]);
+      say(`"${name}" is in your LUTs`, true);
+      return lut;
+    } catch (e) { say(`Not saved: ${message(e)}`); return undefined; }
+  }, [engine, say, source]);
+  const renameSaved = useCallback((id: string, name: string) => {
+    const g = saved.find((s) => s.id === id);
+    if (!g || !name.trim()) return;
+    const next = { ...g, name: name.trim() };
+    setSaved((all) => all.map((s) => (s.id === id ? next : s)));
+    db.saveGrade(next).catch((e) => say(`Not renamed: ${message(e)}`));
+  }, [saved, say]);
   const stills = saved.filter((s) => s.kind === 'still');
   const saveStill = useCallback(() => keep('still', `Still ${stills.reduce((n, s) => Math.max(n, Number(/^Still (\d+)$/.exec(s.name)?.[1] ?? 0)), 0) + 1}`), [keep, stills]);
   const removeSaved = useCallback(async (id: string) => {
@@ -241,7 +288,7 @@ export function useColor({ engine, history, media, selected, selection, view, ch
 
   const luts = useMemo(() => allLuts.filter((l) => !l.removed), [allLuts]);
   return {
-    luts, importLut, removeLut, busy, auto, matchTo,
+    luts, addLuts, importLut, removeLut, renameLut, lutFile, saveAsLut, renameSaved, busy, auto, matchTo,
     copyGrade, pasteGrade, hasCopy, applyGrade, useOnAll, useOnSelected,
     presets: saved.filter((s) => s.kind === 'preset'), savePreset, stills, saveStill, removeSaved,
     falseColors, setFalseColors, split, setSplit: (on: boolean) => { setStill(null); setSplit(on); }, at, setAt, still, compare, chosen, setChosen,

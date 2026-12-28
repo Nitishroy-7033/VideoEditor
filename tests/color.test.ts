@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isGraded, wheelColor } from '../src/engine/chroma.ts';
 import * as G from '../src/model/grade.ts';
-import { isReady, parseCube, READY_LOOKS, readyLook } from '../src/model/lut.ts';
+import { cubePicture, cubeText, isReady, LUT_GROUPS, lutFromPicture, parseCube, READY_LOOKS, readyLook } from '../src/model/lut.ts';
 import * as P from '../src/model/project.ts';
 
 const video = (extra: Partial<P.Item> = {}): P.Item => P.newItem({ type: 'video', name: 'a', media: 'm', at: 1, end: 4, source: 4, ...extra });
@@ -235,7 +235,8 @@ test('.cube: a bad file says what is wrong', () => {
 });
 
 test('ready looks: all can be made, stay in order from dark to light, and are different', () => {
-  assert.equal(READY_LOOKS.length, 8);
+  assert.equal(READY_LOOKS.length, 39);
+  for (const g of LUT_GROUPS) assert.ok(READY_LOOKS.some((l) => l.group === g), `${g} has looks`);
   const seen = new Set<string>();
   for (const { id } of READY_LOOKS) {
     const l = readyLook(id, 17)!;
@@ -244,8 +245,23 @@ test('ready looks: all can be made, stay in order from dark to light, and are di
     for (let i = 1; i < 17; i++) assert.ok(greys[i] >= greys[i - 1] - 0.5, `${id} is darker for a lighter grey`);
     seen.add([...l.data.slice(4000, 4100)].join());
   }
-  assert.equal(seen.size, 8);
+  assert.equal(seen.size, READY_LOOKS.length);
   assert.equal(readyLook('look:none'), undefined);
+});
+
+test('own looks: the picture of a cube comes back as a table that changes nothing, and a .cube file of it reads the same', () => {
+  const l = lutFromPicture(cubePicture(5), 'Mine', 5);
+  assert.equal(l.size, 5);
+  assert.ok(l.cube);
+  for (let b = 0; b < 5; b++) for (let g = 0; g < 5; g++) for (let r = 0; r < 5; r++) {
+    const at = ((b * 5 + g) * 5 + r) * 4;
+    assert.deepEqual([...l.data.slice(at, at + 3)], [r, g, b].map((v) => Math.round((v / 4) * 255)));
+  }
+  const back = parseCube(cubeText(l), 'x.cube');
+  assert.equal(back.name, 'Mine');
+  assert.deepEqual([...back.data], [...l.data]);
+  const ready = parseCube(cubeText(readyLook('look:blue', 9)!), 'b.cube');
+  assert.equal(ready.size, 9);
 });
 
 /* ---------- Automatic ---------- */

@@ -1,0 +1,141 @@
+// Tests the built desktop app together with a phone: connects, sends a project over the network, and looks at what opens.
+// Run: npm run test:phone. It uses files that npm run test:ui makes, and its own empty storage. The phone is played by tests/phone.mjs.
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import electronPath from 'electron';
+import { _electron, chromium } from 'playwright-core';
+import { connect, send, trip } from '../tests/phone.mjs';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const FILES = join(tmpdir(), 'video-editor-tests');
+if (!existsSync(join(FILES, 'scenes.mp4'))) { console.error('Run npm run test:ui first, it makes the test files'); process.exit(1); }
+const own = mkdtempSync(join(tmpdir(), 'video-editor-phone-'));
+const data = join(own, 'data');
+const app = await _electron.launch({ executablePath: electronPath, args: ['.', `--user-data-dir=${data}`], cwd: ROOT, env: { ...process.env, VITE_DEV_SERVER_URL: '', ELECTRON_RUN_AS_NODE: undefined } });
+let chrome;
+const shot = (page, name) => page.screenshot({ path: join(ROOT, 'test-results', `${name}.png`) });
+try {
+  const page = await app.firstWindow();
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => { if (m.type() === 'error' && !/^INFO: /.test(m.text())) errors.push(m.text()); });
+  await page.getByRole('button', { name: 'Connect phone' }).click();
+  await page.getByRole('img', { name: 'Code for the phone' }).waitFor();
+  await page.waitForTimeout(400);
+  await shot(page, 'phone-connect');
+  const { url } = await page.evaluate(() => window.desktop.linkOpen(false));
+  console.log('ok   shows a code');
+
+  const parts = trip((n) => readFileSync(join(FILES, n)));
+  assert.deepEqual((await send(url, 'trip', 'Trip from the phone', parts, 1 << 18)).done, { ok: true });
+  await page.locator('.clip', { hasText: 'scenes' }).first().waitFor({ timeout: 30000 });
+  assert.equal(await page.locator('.clip').count(), 5);
+  await page.waitForTimeout(1500);
+  await shot(page, 'phone-project');
+  assert.deepEqual(readdirSync(join(data, 'from-phone')), [], 'nothing is left behind');
+  console.log('ok   a sent project opens');
+
+  const phone = await connect(url);
+  const list = (await phone.ask({ do: 'ask', what: 'luts' })).answer;
+  assert.deepEqual(list.map((l) => l.name), ['Only red']);
+  const { answer } = await phone.ask({ do: 'ask', what: `lut:${list[0].id}` });
+  assert.deepEqual([...Buffer.from(answer.rgb, 'base64').subarray(0, 6)], [200, 0, 0, 200, 0, 0]);
+  phone.socket.end();
+  console.log('ok   the phone gets the LUTs');
+
+  // The shoot list: the phone sees the missing shot, and its clip lands there.
+  await page.locator('.clip', { hasText: 'photo' }).first().click();
+  await page.keyboard.press('Home');
+  await page.getByRole('button', { name: 'More of the library' }).click();
+  await page.getByRole('menuitem', { name: 'Phone' }).click();
+  await page.getByRole('button', { name: 'Ask for a shot at the playhead' }).click();
+  await page.getByRole('textbox', { name: 'What to record in shot 1' }).fill('The sea');
+  await page.keyboard.press('Enter');
+  const asker = await connect(url);
+  const wanted = (await asker.ask({ do: 'ask', what: 'shots' })).answer;
+  asker.socket.end();
+  assert.equal(wanted.project.name, 'Trip from the phone');
+  assert.deepEqual(wanted.shots.map((s) => s.text), ['The sea']);
+  const made = { format: 1, app: 'creatorcam', shot: { id: wanted.shots[0].id, project: wanted.project.id }, files: [{ name: 'The sea.mp4' }] };
+  await send(url, 'shot1', 'The sea', [['creatorcam.json', Buffer.from(JSON.stringify(made))], ['media/0', readFileSync(join(FILES, 'scenes.mp4'))]]);
+  await page.locator('.clip', { hasText: 'The sea' }).first().waitFor({ timeout: 30000 });
+  assert.equal(await page.getByRole('textbox', { name: 'What to record in shot 1' }).count(), 0, 'the shot is off the list');
+  await shot(page, 'phone-shots');
+  console.log('ok   a clip for the shoot list lands at its place');
+
+  // Two phones as live cameras. Chrome plays them: a real connection, with the same sound in both.
+  chrome = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', '--autoplay-policy=no-user-gesture-required'] });
+  const camera = await (await chrome.newContext()).newPage();
+  await camera.goto(`file://${join(FILES, 'photo.png').replaceAll('\\', '/')}`);
+  const names = ['Phone A', 'Phone B'];
+  const offers = await camera.evaluate(async (all) => {
+    const mic = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360 }, audio: true }); // also lets the real addresses into the offer
+    // Clicks at uneven times, so there is only one place where they fit.
+    const ac = new AudioContext();
+    const out = ac.createMediaStreamDestination();
+    [0.4, 1.1, 1.5, 2.6, 3.0, 3.9, 4.3, 5.7, 6.2, 7.4, 8.1, 9.3, 10, 11.6, 12.1, 13.7, 14.2, 15.8, 17, 18.3, 19.9, 21, 22.6, 24].forEach((t, i) => {
+      const [o, g] = [ac.createOscillator(), ac.createGain()];
+      o.frequency.value = 300 + ((i * 370) % 1700); g.gain.value = 0.5;
+      o.connect(g).connect(out); o.start(ac.currentTime + t); o.stop(ac.currentTime + t + 0.15);
+    });
+    window.heard = [];
+    window.pcs = [];
+    return Promise.all(all.map(async (_, n) => {
+      const pc = new RTCPeerConnection();
+      window.pcs.push(pc);
+      pc.addTransceiver(mic.getVideoTracks()[0], { direction: 'sendonly' });
+      pc.addTransceiver(out.stream.getAudioTracks()[0], { direction: 'sendonly' });
+      const ctl = pc.createDataChannel('ctl');
+      ctl.onopen = () => ctl.send(JSON.stringify({ state: { camera: { facing: 'back' } } }));
+      ctl.onmessage = (e) => window.heard.push([n, JSON.parse(e.data)]);
+      await pc.setLocalDescription(await pc.createOffer());
+      while (pc.iceGatheringState !== 'complete') await new Promise((r) => setTimeout(r, 50));
+      return pc.localDescription.sdp;
+    }));
+  }, names);
+  for (const [n, offer] of offers.entries()) {
+    const line = await connect(url);
+    const { answer: got } = await line.ask({ do: 'ask', what: `live:${JSON.stringify({ id: `cam${n}`, name: names[n], offer })}` });
+    line.socket.end();
+    assert.ok(got?.answer, 'OneClick answers the camera');
+    await camera.evaluate(([i, sdp]) => window.pcs[i].setRemoteDescription({ type: 'answer', sdp }), [n, got.answer]);
+  }
+  const record = page.getByRole('button', { name: 'Record 2 cameras' });
+  await record.waitFor({ timeout: 15000 });
+  await page.waitForFunction(() => [...document.querySelectorAll('.livecam video')].filter((v) => v.videoWidth > 0 && v.currentTime > 0).length === 2, null, { timeout: 15000 });
+  assert.deepEqual(await camera.evaluate(() => window.heard.map(([n, c]) => [n, c.onAir]).sort()), [[0, true], [1, true]]);
+  await record.click();
+  await page.waitForTimeout(1000);
+  await page.locator('.livecam').first().scrollIntoViewIfNeeded();
+  await shot(page, 'phone-live');
+  await page.waitForTimeout(6000);
+  await page.getByRole('button', { name: /^Stop/ }).click();
+  await page.getByText('Recorded 2 cameras, in step').waitFor({ timeout: 40000 });
+  const boxes = await page.locator('.clip', { hasText: /^Phone [AB]/ }).evaluateAll((all) => all.map((c) => { const r = c.getBoundingClientRect(); return [r.left, r.top, r.width]; }));
+  assert.equal(boxes.length, 2);
+  assert.ok(Math.abs(boxes[0][0] - boxes[1][0]) < 60 && boxes[0][1] !== boxes[1][1] && boxes[0][2] > 20, `one over the other: ${JSON.stringify(boxes)}`);
+  await shot(page, 'phone-recorded');
+  await page.getByRole('button', { name: 'Disconnect Phone A' }).click();
+  await camera.waitForFunction(() => window.heard.some(([n, c]) => n === 0 && c.bye), null, { timeout: 5000 });
+  console.log('ok   two phones are live and recorded in step');
+
+  const fresh = await page.evaluate(() => window.desktop.linkOpen(true));
+  assert.notEqual(fresh.url, url);
+  const old = new URL(url).searchParams.get('k');
+  const stranger = await connect(fresh.url, Buffer.from(old, 'base64url'));
+  await assert.rejects(stranger.ask({ do: 'hello' }), /closed/);
+  console.log('ok   an old code does not work any more');
+  assert.deepEqual(errors, []);
+} catch (e) {
+  console.error('FAIL', e);
+  await shot(app.windows()[0], 'phone-failed').catch(() => {});
+  process.exitCode = 1;
+} finally {
+  await chrome?.close();
+  await app.close();
+  rmSync(own, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}

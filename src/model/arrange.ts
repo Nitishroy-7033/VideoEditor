@@ -243,3 +243,15 @@ export function cutAt(p: Project, id: string, places: number[]): [Project, numbe
   }
   return [p, count];
 }
+
+export type Side = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
+/** Puts a clip at an edge or in the middle of the scene. `box`: how it is drawn now, in pixels of a scene of W by H. A turned clip touches the edge with its corner. */
+export function placed(item: { x: number; y: number }, box: { x: number; y: number; w: number; h: number; turn: number }, W: number, H: number, side: Side): { x?: number; y?: number } {
+  const a = (box.turn * Math.PI) / 180;
+  const [c, s] = [Math.abs(Math.cos(a)), Math.abs(Math.sin(a))];
+  const across = side === 'left' || side === 'center' || side === 'right';
+  const [size, half, now] = across ? [W, (box.w * c + box.h * s) / 2, box.x] : [H, (box.w * s + box.h * c) / 2, box.y];
+  const to = side === 'left' || side === 'top' ? half : side === 'right' || side === 'bottom' ? size - half : size / 2;
+  // The anchor point moves as far as the picture does.
+  return across ? { x: item.x + (to - now) / W } : { y: item.y + (to - now) / H };
+}

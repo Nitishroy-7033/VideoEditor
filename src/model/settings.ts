@@ -1,12 +1,19 @@
 // What the user can adjust. Stored on this device, not in the project.
 import { cleanOutput, type Output } from './output.ts';
 
+/** The sizes of the preview: pixels of the short side, and their names. */
+export const PREVIEW_SIZES: Record<number, string> = { 360: 'Draft', 480: 'Fast', 720: 'Normal', 1080: 'Sharp' };
+
 export interface Settings {
   /** 2: gold became the normal main color. */
   version: number;
   /* Look */
   accent: string;
-  tone: 'dark' | 'black' | 'grey' | 'blue';
+  tone: 'dark' | 'black' | 'grey' | 'blue' | 'light';
+  /** Pixels between the windows. */
+  gap: number;
+  /** Corners, in percent of the normal roundness. */
+  round: number;
   size: number; // percent, desktop only
   motion: boolean;
   /* Timeline */
@@ -23,12 +30,20 @@ export interface Settings {
   closeGap: boolean;
   /** The lane with the chapters, under the layers. */
   chapterLane: boolean;
+  /** The whole project as a thin strip under the timeline. Desktop only. */
+  overview: boolean;
   /* Preview and playback */
   volume: number;
   loop: boolean;
   previewShort: number;
+  /** The picture gets smaller while it plays, when the computer cannot keep up. */
+  autoQuality: boolean;
+  /** Shows how many pictures a second the preview plays. */
+  frameMeter: boolean;
   guides: 'none' | 'thirds' | 'center' | 'safe';
   previewSnap: boolean;
+  /** Rulers at the preview, and the own guide lines of the project. */
+  rulers: boolean;
   time: 'frames' | 'tenths' | 'seconds';
   frameStep: number;
   secondStep: number;
@@ -60,9 +75,9 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
-  version: 2, accent: '#E0B65A', tone: 'dark', size: 100, motion: true,
-  snap: true, snapPixels: 8, edgeSpeed: 1, rowHeight: 0, follow: 'page', wheel: 'scroll', film: true, waves: true, proxies: true, closeGap: false, chapterLane: false,
-  volume: 1, loop: false, previewShort: 720, guides: 'none', previewSnap: true, time: 'frames', frameStep: 1, secondStep: 1,
+  version: 2, accent: '#E0B65A', tone: 'dark', gap: 8, round: 100, size: 100, motion: true,
+  snap: true, snapPixels: 8, edgeSpeed: 1, rowHeight: 0, follow: 'page', wheel: 'scroll', film: true, waves: true, proxies: true, closeGap: false, chapterLane: false, overview: true,
+  volume: 1, loop: false, previewShort: 720, autoQuality: true, frameMeter: false, guides: 'none', previewSnap: true, rulers: false, time: 'frames', frameStep: 1, secondStep: 1,
   stillLength: 4, textLength: 4, effectLength: 4, transition: 0.6, font: 'Segoe UI', textColor: '#FFFFFF', ratio: '16:9', fitRatio: true, start: 'home',
   exportShort: 1080, exportFps: 30, exportQuality: 'good', exportName: 'project', exportShow: false, chapterFile: true, output: {},
   noteSeconds: 5, keys: {},
@@ -70,13 +85,13 @@ export const DEFAULTS: Settings = {
 
 /** The values that can be chosen, or the lowest and the highest number. */
 export const CHOICES = {
-  tone: ['dark', 'black', 'grey', 'blue'], size: [80, 90, 100, 110, 125, 150], rowHeight: [26, 0, 52], follow: ['page', 'center', 'off'],
-  wheel: ['scroll', 'sideways', 'zoom'], previewShort: [480, 720, 1080], guides: ['none', 'thirds', 'center', 'safe'], time: ['frames', 'tenths', 'seconds'],
+  tone: ['dark', 'grey', 'black', 'blue', 'light'], size: [80, 90, 100, 110, 125, 150], rowHeight: [26, 0, 52], follow: ['page', 'center', 'off'],
+  wheel: ['scroll', 'sideways', 'zoom'], previewShort: [360, 480, 720, 1080], guides: ['none', 'thirds', 'center', 'safe'], time: ['frames', 'tenths', 'seconds'],
   start: ['home', 'last', 'new'], ratio: ['16:9', '9:16', '1:1', '4:5', '4:3', '3:2', '21:9'],
   exportQuality: ['small', 'good', 'best'], exportName: ['project', 'date'],
 } as const;
 export const RANGES = {
-  snapPixels: [2, 30], edgeSpeed: [0.25, 3], volume: [0, 1], frameStep: [1, 30], secondStep: [0.5, 30],
+  gap: [0, 16], round: [0, 200], snapPixels: [2, 30], edgeSpeed: [0.25, 3], volume: [0, 1], frameStep: [1, 30], secondStep: [0.5, 30],
   stillLength: [1, 20], textLength: [1, 20], effectLength: [1, 20], transition: [0.1, 3], noteSeconds: [2, 20],
   exportShort: [144, 4320], exportFps: [1, 120],
 } as const;
@@ -120,8 +135,8 @@ export const ACTIONS = [
   { id: 'end', group: 'Play', name: 'Go to the end', key: 'End' },
   { id: 'loop', group: 'Play', name: 'Loop on or off', key: 'Shift+L' },
   { id: 'split', group: 'Edit', name: 'Split at the playhead', key: 'S' },
-  { id: 'delete', group: 'Edit', name: 'Delete clip', key: 'Delete' },
-  { id: 'deleteGap', group: 'Edit', name: 'Delete and close the gap', key: 'Shift+Delete' },
+  { id: 'delete', group: 'Edit', name: 'Delete clip, keep the space', key: 'Delete' },
+  { id: 'deleteGap', group: 'Edit', name: 'Delete and move later clips up', key: 'Backspace' },
   { id: 'copy', group: 'Edit', name: 'Copy', key: 'Ctrl+C' },
   { id: 'paste', group: 'Edit', name: 'Paste at the playhead', key: 'Ctrl+V' },
   { id: 'copyGrade', group: 'Edit', name: 'Copy the colors of the clip', key: 'Ctrl+Alt+C' },
@@ -153,9 +168,11 @@ export const ACTIONS = [
   { id: 'snap', group: 'View', name: 'Snapping on or off', key: 'N' },
   { id: 'zoomIn', group: 'View', name: 'Zoom in the timeline', key: '+' },
   { id: 'zoomOut', group: 'View', name: 'Zoom out the timeline', key: '-' },
+  { id: 'rulers', group: 'View', name: 'Rulers and guide lines on or off', key: 'Shift+R' },
   { id: 'save', group: 'Project', name: 'Save now', key: 'Ctrl+S' },
   { id: 'export', group: 'Project', name: 'Export', key: 'Ctrl+E' },
   { id: 'settings', group: 'Project', name: 'Settings', key: 'Ctrl+,' },
+  { id: 'find', group: 'Project', name: 'Find an action', key: 'Ctrl+K' },
 ] as const;
 export type ActionId = (typeof ACTIONS)[number]['id'];
 
@@ -163,6 +180,25 @@ export const keyOf = (keys: Record<string, string>, id: string) => keys[id] ?? A
 
 const NAMES: Record<string, string> = { ' ': 'Space', ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down' };
 interface Press { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean }
+
+/** Other words people use for an action. */
+const OTHER_WORDS: Partial<Record<ActionId, string>> = {
+  split: 'cut divide razor', delete: 'remove', deleteGap: 'ripple delete remove', duplicate: 'copy again', freeze: 'still picture hold', keyframe: 'animate', rangeIn: 'in point range', rangeOut: 'out point range',
+  snap: 'magnet', export: 'render save video', link: 'unlink group', cut: 'razor blade split', all: 'everything', loop: 'repeat', chapter: 'youtube', find: 'search command', rulers: 'grid lines', play: 'start', settings: 'options preferences',
+};
+export interface Findable { id: string; group: string; name: string; words?: string }
+/** The actions that have all of these words. Those whose name begins with them come first. `more`: things without a key. */
+export function findActions(text: string, more: readonly Findable[] = []): Findable[] {
+  const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const all: Findable[] = [...ACTIONS.filter((a) => a.id !== 'find').map((a) => ({ ...a, words: OTHER_WORDS[a.id] })), ...more];
+  const score = (a: Findable) => {
+    const name = a.name.toLowerCase();
+    if (!words.every((w) => `${name} ${a.group.toLowerCase()} ${a.words ?? ''}`.includes(w))) return -1;
+    if (!words.length || name.startsWith(words.join(' '))) return 0;
+    return words.every((w) => name.split(/\W+/).some((n) => n.startsWith(w))) ? 1 : words.every((w) => name.includes(w)) ? 2 : 3;
+  };
+  return all.map((a) => [a, score(a)] as const).filter(([, s]) => s >= 0).sort((a, b) => a[1] - b[1]).map(([a]) => a);
+}
 
 /** The pressed keys as a text, like "Ctrl+Shift+Z". Null while only Ctrl, Shift or Alt is down. */
 export function comboOf(e: Press): string | null {
@@ -174,7 +210,7 @@ export function comboOf(e: Press): string | null {
 }
 
 /** Second keys that work as long as nothing else uses them. */
-const ALSO: Record<string, ActionId> = { Backspace: 'delete', 'Shift+Backspace': 'deleteGap', 'Ctrl+Shift+Z': 'redo', '=': 'zoomIn' };
+const ALSO: Record<string, ActionId> = { 'Shift+Delete': 'deleteGap', 'Shift+Backspace': 'deleteGap', 'Ctrl+Shift+Z': 'redo', '=': 'zoomIn' };
 
 export const actionFor = (keys: Record<string, string>, combo: string): ActionId | undefined =>
   ACTIONS.find((a) => keyOf(keys, a.id) === combo)?.id ?? ALSO[combo];

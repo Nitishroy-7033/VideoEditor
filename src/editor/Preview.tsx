@@ -1,25 +1,34 @@
 // The scene. Its shape follows the ratio of the project. Pictures and texts can be moved, sized and turned right here.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { Icon } from '../components/Icon';
 import { boxOf, inPicture, itemsAt } from '../engine/draw';
 import { setSide, type Crop, type Side } from '../model/crop';
 import { pictureOf } from './framePanels';
-import { clamp, editItem, isLocked, isVisual, keyTimes, lengthOf, posed, ratioValue, sceneSize, valueAt, type Item } from '../model/project';
+import { clearGuides, guidesOf, halfOf, snapBy } from '../model/guides';
+import { clamp, editItem, isLocked, isVisual, keyTimes, lengthOf, noAuto, posed, ratioValue, sceneSize, valueAt, type Item } from '../model/project';
 import { LookOver } from './colorPanels';
-import { useTime, type Editor } from './useEditor';
+import { PlaceRow, resetPlace } from './editPanels';
+import { GuideLines, RULER, Rulers, useGuidePull } from './rulers';
+import { tc, usePlaying, useTime, type Editor } from './useEditor';
+import { rangeOf } from '../model/output';
+import { PREVIEW_SIZES, type Settings } from '../model/settings';
+import { IconButton, Menu, MenuItem, Pop } from './ui';
 
 const MORPH = 450; // ms that a change of the ratio takes
 
 type Mode = 'move' | 'scale' | 'turn';
 interface Drag { mode: Mode; item: Item; px: number; py: number; moved: boolean }
 
-export function Preview({ ed, onOpen, onEditText }: { ed: Editor; onOpen(): void; onEditText(): void }) {
+export function Preview({ ed, onOpen, onEditText, phone }: { ed: Editor; onOpen(): void; onEditText(): void; phone?: boolean }) {
   const room = useRef<HTMLDivElement>(null);
   const scene = useRef<HTMLDivElement>(null);
-  const { previewShort: short, guides: lines, previewSnap, motion } = ed.settings;
+  const { previewShort: short, guides: lines, previewSnap, motion, rulers } = ed.settings;
+  const edge = rulers && !phone ? RULER : 0;
   const [size, setSize] = useState(() => { const [W, H] = sceneSize(ed.project.ratio, short); return { w: 0, h: 0, W, H }; });
   const drag = useRef<Drag | null>(null);
-  const [guides, setGuides] = useState({ x: false, y: false });
+  const [guides, setGuides] = useState<{ x: number | null; y: number | null }>({ x: null, y: null }); // the lines a clip snaps to now
+  const [menu, setMenu] = useState<{ x: number; y: number; id?: string; page: Document } | null>(null);
   const { project, engine } = ed;
 
   const shape = useRef({ w: 0, h: 0, project: '' }); // what is on the screen now
@@ -29,7 +38,7 @@ export function Preview({ ed, onOpen, onEditText }: { ed: Editor; onOpen(): void
     let frame = 0;
     const target = () => {
       const r = ratioValue(project.ratio);
-      const w = Math.min(el.clientWidth, el.clientHeight * r);
+      const w = Math.max(1, Math.min(el.clientWidth - edge, (el.clientHeight - edge) * r));
       return { w, h: w / r };
     };
     const put = (w: number, h: number, scene: [number, number]) => {
@@ -64,11 +73,13 @@ export function Preview({ ed, onOpen, onEditText }: { ed: Editor; onOpen(): void
     const watch = new ResizeObserver(() => { if (!frame) jump(); });
     watch.observe(el);
     return () => { view.cancelAnimationFrame(frame); watch.disconnect(); };
-  }, [project.ratio, project.id, engine, short, motion]);
+  }, [project.ratio, project.id, engine, short, motion, edge]);
   useEffect(() => () => engine.setShape(null), [engine]);
 
   const { W, H } = size;
   const k = size.w / W; // screen pixels for one scene pixel
+  const scale = sceneSize(project.ratio);
+  const pulling = useGuidePull(ed, scene, scale);
   const mediaOf = (id?: string) => ed.media.find((m) => m.id === id);
 
   /** The place of the pointer in the scene, in scene pixels. */
@@ -123,12 +134,13 @@ export function Preview({ ed, onOpen, onEditText }: { ed: Editor; onOpen(): void
     if (d.mode === 'move') {
       let nx = d.item.x + (x - d.px) / W;
       let ny = d.item.y + (y - d.py) / H;
-      // The middle of the picture snaps, also when the anchor point is somewhere else.
-      const [mx, my] = [0.5 - box.x / W + d.item.x, 0.5 - box.y / H + d.item.y];
-      const near = { x: previewSnap && Math.abs(nx - mx) * size.w < 7, y: previewSnap && Math.abs(ny - my) * size.h < 7 };
-      if (near.x) nx = mx;
-      if (near.y) ny = my;
-      setGuides(near);
+      // The middle and the sides of the picture snap, also when the anchor point is somewhere else.
+      const [hw, hh] = halfOf(box.w, box.h, box.turn);
+      const own = rulers ? guidesOf(project) : { x: [], y: [] };
+      const near = previewSnap ? { x: snapBy(box.x / W + nx - d.item.x, hw / W, own.x, 7 / size.w), y: snapBy(box.y / H + ny - d.item.y, hh / H, own.y, 7 / size.h) } : { x: null, y: null };
+      nx += near.x?.by ?? 0;
+      ny += near.y?.by ?? 0;
+      setGuides({ x: near.x?.line ?? null, y: near.y?.line ?? null });
       patch = { x: clamp(nx, -0.5, 1.5), y: clamp(ny, -0.5, 1.5) };
     } else if (d.mode === 'scale') {
       // A corner that is the anchor point itself has no distance to it. There the opposite corner tells the size.
@@ -147,31 +159,196 @@ export function Preview({ ed, onOpen, onEditText }: { ed: Editor; onOpen(): void
 
   const up = () => {
     drag.current = null;
-    setGuides({ x: false, y: false });
+    setGuides({ x: null, y: null });
   };
 
+  function openMenu(e: React.MouseEvent) {
+    e.preventDefault();
+    if (ed.drawing || ed.picking || (e.target as HTMLElement).closest('.guide')) return;
+    up(); // a long press on a touch screen has also begun a drag
+    const { x, y } = spot(e);
+    const id = hit(x, y)?.id;
+    if (!id || !ed.selection.includes(id)) ed.setSelected(id ?? null);
+    setMenu({ x: e.clientX, y: e.clientY, id, page: e.currentTarget.ownerDocument });
+  }
+
   return (
-    <div className="room" ref={room}>
+    <div className={`room ${edge ? 'has-rulers' : ''}`} ref={room}>
+      {!!edge && <Rulers w={size.w} h={size.h} scale={scale} grip={pulling.grip} />}
       <div
         ref={scene} className={`scene ${ed.picking ? 'is-picking' : ''}`} style={{ width: size.w, height: size.h }}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+        onContextMenu={openMenu}
         onDoubleClick={(e) => { const { x, y } = spot(e); if (hit(x, y)?.type === 'text') onEditText(); }}
       >
         <canvas ref={(el) => { if (el) engine.setCanvas(el); }} aria-label="Preview" />
         {lines !== 'none' && <span className={`scene__lines scene__lines--${lines}`} aria-hidden><i /><i /></span>}
-        {guides.x && <span className="scene__guide scene__guide--x" />}
-        {guides.y && <span className="scene__guide scene__guide--y" />}
+        {rulers && !ed.drawing && !ed.picking && <GuideLines ed={ed} scale={scale} {...pulling} />}
+        {guides.x !== null && <span className="scene__guide scene__guide--x" style={{ left: `${guides.x * 100}%` }} />}
+        {guides.y !== null && <span className="scene__guide scene__guide--y" style={{ top: `${guides.y * 100}%` }} />}
         {ed.item && !ed.drawing && <Way ed={ed} item={ed.item} />}
         {ed.item && !ed.drawing && <Handles ed={ed} item={ed.item} k={k} W={W} H={H} begin={begin} />}
         {ed.drawing?.kind === 'crop' ? ed.item && <CropBox ed={ed} item={ed.item} k={k} W={W} H={H} />
           : ed.drawing && <Pen key={ed.drawing.kind} ed={ed} kind={ed.drawing.kind} />}
         <LookOver ed={ed} />
+        {ed.settings.frameMeter && <FrameMeter ed={ed} />}
         {!project.items.length && (
           <button type="button" className="scene__empty" onPointerDown={(e) => e.stopPropagation()} onClick={onOpen}>
-            <b>Import a video to start</b>
-            <span>or drop files anywhere in this window</span>
+            {phone ? (
+              <>
+                <span className="scene__plus"><Icon name="plus" size={20} /></span>
+                <b>Add a video</b>
+                <span>Tap to pick videos, photos or sound</span>
+              </>
+            ) : (
+              <>
+                <b>Import a video to start</b>
+                <span>or drop files anywhere in this window</span>
+              </>
+            )}
           </button>
         )}
+      </div>
+      {ed.peek && <MediaPeek key={ed.peek.id} ed={ed} />}
+      {menu && (
+        <Menu label={menu.id ? 'Clip in the picture' : 'Preview'} at={{ left: menu.x, top: menu.y, bottom: menu.y }} page={menu.page} onClose={() => setMenu(null)}>
+          {menu.id ? <PictureMenu ed={ed} onEditText={onEditText} /> : <SceneMenu ed={ed} phone={phone} />}
+        </Menu>
+      )}
+    </div>
+  );
+}
+
+/** A right-click on a clip in the picture. */
+function PictureMenu({ ed, onEditText }: { ed: Editor; onEditText(): void }) {
+  const { item } = ed;
+  if (!item) return null;
+  const locked = isLocked(ed.project, item);
+  const one = ed.selection.length < 2;
+  const picture = item.type === 'video' || item.type === 'image';
+  const fit = (to: Item['fit']) => ed.edit({ ...noAuto(item, 'x', 'y', 'scale', 'fit'), fit: to, x: 0.5, y: 0.5, ax: undefined, ay: undefined, scale: 1 });
+  return (
+    <>
+      {one && item.type === 'text' && <><MenuItem icon="pencil" disabled={locked} onClick={onEditText}>Edit text</MenuItem><hr /></>}
+      <MenuItem icon="copy" onClick={ed.copy}>Copy</MenuItem>
+      <MenuItem icon="paste" onClick={ed.paste}>Paste</MenuItem>
+      <MenuItem icon="copy" onClick={ed.duplicate}>Duplicate</MenuItem>
+      {one && !locked && item.type !== 'effect' && (
+        <>
+          <hr />
+          <span className="pop__title">Place</span>
+          <PlaceRow ed={ed} item={posed(item, ed.engine.time)} />
+          {picture && <MenuItem icon="ratio" onClick={() => fit('fit')}>Fit: show all of it</MenuItem>}
+          {picture && <MenuItem icon="expand" onClick={() => fit('fill')}>Fill the picture</MenuItem>}
+          <MenuItem icon="reset" onClick={() => resetPlace(ed, item)}>Reset place and size</MenuItem>
+        </>
+      )}
+      <hr />
+      <MenuItem icon="trash" disabled={locked} onClick={() => ed.remove()}>Delete</MenuItem>
+    </>
+  );
+}
+
+const HELP_LINES: Record<Settings['guides'], string> = { none: 'None', thirds: 'Thirds', center: 'Middle', safe: 'Safe area' };
+/** A right-click beside every clip. */
+function SceneMenu({ ed, phone }: { ed: Editor; phone?: boolean }) {
+  const { rulers, guides } = ed.settings;
+  const own = guidesOf(ed.project);
+  return (
+    <>
+      <MenuItem icon="paste" onClick={ed.paste}>Paste</MenuItem>
+      <hr />
+      <span className="pop__title">Help lines</span>
+      {(Object.keys(HELP_LINES) as Settings['guides'][]).map((g) => <MenuItem key={g} active={guides === g} onClick={() => ed.setSettings({ guides: g })}>{HELP_LINES[g]}</MenuItem>)}
+      {!phone && (
+        <>
+          <hr />
+          <MenuItem icon="ruler" onClick={() => ed.setSettings({ rulers: !rulers })}>{rulers ? 'Hide rulers and guide lines' : 'Show rulers and guide lines'}</MenuItem>
+          <MenuItem icon="trash" disabled={!own.x.length && !own.y.length} onClick={() => ed.change(clearGuides)}>Remove all guide lines</MenuItem>
+        </>
+      )}
+    </>
+  );
+}
+
+/** The quality of the preview, and rendering it, so a heavy project plays smoothly. On a phone it is only an icon. */
+export function QualityMenu({ ed, phone }: { ed: Editor; phone?: boolean }) {
+  const { previewShort: short, autoQuality } = ed.settings;
+  const off = !!ed.working || !ed.total;
+  const parts = ed.engine.readyParts();
+  const part = ed.selection.length ? 'Render the selected clips' : rangeOf(ed.project) ? 'Render the marked part' : null;
+  const whole = parts.some((r) => r.from <= 0 && r.to >= ed.total - 0.01);
+  return (
+    <Pop label="Preview quality" className={phone ? 'ibtn' : undefined} arrow={!phone} button={phone ? <Icon name="speed" size={16} /> : `${short}p`}>
+      <div className="pop__title">Preview quality</div>
+      {Object.entries(PREVIEW_SIZES).map(([size, name]) => (
+        <MenuItem key={size} active={Number(size) === short} onClick={() => ed.setSettings({ previewShort: Number(size) })}>{name}, {size}p</MenuItem>
+      ))}
+      <MenuItem icon="speed" onClick={() => ed.setSettings({ autoQuality: !autoQuality })}>{autoQuality ? 'Automatic quality is on' : 'Automatic quality is off'}</MenuItem>
+      <hr />
+      <div className="pop__title">Smooth playback</div>
+      <MenuItem icon="play" disabled={off} onClick={() => void ed.makeSmooth(true)}>{whole ? 'Render the preview again' : 'Render the preview'}</MenuItem>
+      {part && <MenuItem icon="play" disabled={off} onClick={() => void ed.makeSmooth()}>{part}</MenuItem>}
+    </Pop>
+  );
+}
+
+/** How smooth it plays. It reads the numbers now and then, so it costs nothing itself. */
+function FrameMeter({ ed }: { ed: Editor }) {
+  const { engine } = ed;
+  const playing = usePlaying(engine);
+  const [, look] = useState(0);
+  useEffect(() => {
+    if (!playing) return;
+    const timer = setInterval(() => look((n) => n + 1), 500);
+    return () => clearInterval(timer);
+  }, [playing]);
+  const { fps, late, scale } = engine.pace;
+  return (
+    <span className="scene__meter" title="Pictures a second, pictures that came too late, and the quality">
+      {fps ? `${Math.round(fps)} fps · ${late} late · ${Math.round((playing ? scale : 1) * 100)}%` : 'Play to measure'}
+    </span>
+  );
+}
+
+/**
+ * A file of the library over the preview: skimmed while the mouse is on its card, played after a click.
+ * The video of the project comes back with Esc, the close button, or when the project plays.
+ */
+function MediaPeek({ ed }: { ed: Editor }) {
+  const peek = ed.peek!;
+  const m = ed.library.find((x) => x.id === peek.id);
+  const player = useRef<HTMLVideoElement & HTMLAudioElement>(null);
+  const playing = usePlaying(ed.engine);
+  const { setPeek } = ed;
+  useEffect(() => { if (playing) setPeek(null); }, [playing, setPeek]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') setPeek(null); };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [setPeek]);
+  useEffect(() => { // skimming: the picture of the time under the mouse
+    const el = player.current;
+    if (el && !peek.play && Number.isFinite(peek.at)) { el.pause(); el.currentTime = peek.at; }
+  }, [peek.at, peek.play]);
+  useEffect(() => { if (peek.play) void player.current?.play().catch(() => {}); }, [peek.play]);
+  if (!m?.url) return null;
+  const src = m.proxyUrl ?? m.url;
+  return (
+    <div className="peek" aria-label={`${m.name} in the preview`}>
+      {m.kind === 'image' && <img className="peek__picture" src={m.url} alt={m.name} />}
+      {m.kind === 'video' && <video ref={player} className="peek__picture" src={src} muted={!peek.play} controls={peek.play} playsInline preload="auto" />}
+      {m.kind === 'audio' && (
+        <div className="peek__sound">
+          <Icon name="music" size={32} />
+          <audio ref={player} src={src} controls={peek.play} preload="auto" />
+        </div>
+      )}
+      <div className="peek__head">
+        <b className="ellipsis" title={m.name}>{m.name}</b>
+        {!peek.play && m.kind !== 'image' && <span className="peek__time">{tc(peek.at, false)}</span>}
+        {peek.play && <IconButton icon="plus" label="Add to the timeline at the playhead" size={14} onClick={() => { setPeek(null); ed.addMedia(m.id); }} />}
+        {peek.play && <IconButton icon="x" label="Back to the video (Esc)" size={14} onClick={() => setPeek(null)} />}
       </div>
     </div>
   );

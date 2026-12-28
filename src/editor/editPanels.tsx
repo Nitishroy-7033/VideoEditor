@@ -1,9 +1,9 @@
 // Parts of the panels for the structure of a video: own ratio, anchor point, corners, layouts, one clip of many, scenes, steady picture.
 import { useState } from 'react';
 import { boxOf } from '../engine/draw';
-import { cellsOf, layoutItems, layoutsFor, setAnchor, toCorner, type Layout } from '../model/arrange';
+import { cellsOf, layoutItems, layoutsFor, placed, setAnchor, toCorner, type Layout } from '../model/arrange';
 import { endOf, isLocked, noAuto, posed, RATIOS, ratioValue, sceneSize, type Item } from '../model/project';
-import { Button, IconButton, NumField, Row, Section, SliderRow, SwitchRow } from './ui';
+import { Button, IconButton, IconRow, NumField, Row, Section, SliderRow, SwitchRow } from './ui';
 import { between, keyedOf, type Editor } from './useEditor';
 
 /* ---------- Ratio with own numbers ---------- */
@@ -53,6 +53,20 @@ export function CornerRow({ ed, item }: { ed: Editor; item: Item }) {
         ))}
       </div>
     </Row>
+  );
+}
+
+const PLACES = [['placeLeft', 'left', 'To the left edge'], ['placeCenter', 'center', 'To the middle, sideways'], ['placeRight', 'right', 'To the right edge'],
+  ['placeTop', 'top', 'To the top edge'], ['placeMiddle', 'middle', 'To the middle, up and down'], ['placeBottom', 'bottom', 'To the bottom edge']] as const;
+
+/** Puts the clip or text at an edge or in the middle of the picture. `item` as it is at the playhead. */
+export function PlaceRow({ ed, item }: { ed: Editor; item: Item }) {
+  const [W, H] = sceneSize(ed.project.ratio);
+  const box = boxOf(item, ed.media.find((m) => m.id === item.media), W, H);
+  return (
+    <IconRow label="Place in the picture">
+      {PLACES.map(([icon, side, name]) => <IconButton key={side} icon={icon} label={name} variant="soft" size={16} disabled={!box} onClick={() => box && ed.edit(placed(item, box, W, H, side))} />)}
+    </IconRow>
   );
 }
 
@@ -143,9 +157,8 @@ export function SteadySection({ ed, item }: { ed: Editor; item: Item }) {
   // The clip was made longer than the part that was looked at.
   const longer = steady && (item.start < steady.from - 0.1 || item.end > steady.to + 0.1);
   return (
-    <Section title="Steady picture" closed={!steady}>
-      <SwitchRow label="Take out the shaking" on={!!steady && !steady.off}
-        onChange={(on) => (steady ? ed.edit({ steady: { ...steady, off: on ? undefined : true } }) : ed.working ? ed.say('Wait until the other clip is ready') : void ed.makeSteady())} />
+    <Section title="Steady picture" on={!!steady && !steady.off}
+      onToggle={(on) => (steady ? ed.edit({ steady: { ...steady, off: on ? undefined : true } }) : ed.working ? ed.say('Wait until the other clip is ready') : void ed.makeSteady())}>
       {steady && !steady.off && <SliderRow label="Strength" min={0} max={100} value={between(ed, item, 'steady.strength', steady.strength)} onChange={(strength) => ed.edit({ steady: { ...steady, strength } }, 'steady')} keyed={keyedOf(ed, item, 'steady.strength')} />}
       {longer && !steady.off && <Button icon="replace" disabled={!!ed.working} onClick={() => void ed.makeSteady()}>Look at the new part too</Button>}
       <p className="hint">{steady ? 'The picture is a little larger, so its moving edges are not seen.' : 'Looks at the whole clip first. This takes a moment.'}</p>

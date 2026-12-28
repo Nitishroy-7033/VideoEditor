@@ -96,3 +96,33 @@ export function readZip(bytes: Uint8Array): ZipEntry[] {
   }
   return out;
 }
+
+/** Like `readZip`, but for a file on the disk: only its list is read, and each entry stays a part of the file. So large files need no memory. */
+export async function openZip(file: Blob): Promise<Map<string, Blob>> {
+  const view = async (from: number, to: number) => new DataView(await file.slice(from, to).arrayBuffer());
+  const tailAt = Math.max(0, file.size - 22 - 0xffff);
+  const tail = await view(tailAt, file.size);
+  let end = -1;
+  for (let i = tail.byteLength - 22; i >= 0; i--) if (tail.getUint32(i, true) === 0x06054b50) { end = i; break; }
+  if (end < 0) throw new Error('This is not a backup file');
+  const count = tail.getUint16(end + 10, true);
+  const from = tail.getUint32(end + 16, true);
+  const v = await view(from, from + tail.getUint32(end + 12, true));
+  const dec = new TextDecoder();
+  const out = new Map<string, Blob>();
+  let at = 0;
+  for (let n = 0; n < count; n++) {
+    if (at + 46 > v.byteLength || v.getUint32(at, true) !== 0x02014b50) throw new Error('This backup file is broken');
+    if (v.getUint16(at + 10, true) !== 0) throw new Error('This backup file is compressed, which is not supported');
+    const size = v.getUint32(at + 20, true);
+    const nameLength = v.getUint16(at + 28, true);
+    const local = v.getUint32(at + 42, true);
+    const name = dec.decode(new Uint8Array(v.buffer, at + 46, nameLength));
+    const head = await view(local, local + 30);
+    const start = local + 30 + head.getUint16(26, true) + head.getUint16(28, true);
+    if (start + size > file.size) throw new Error('This backup file is not complete');
+    out.set(name, file.slice(start, start + size));
+    at += 46 + nameLength + v.getUint16(at + 30, true) + v.getUint16(at + 32, true);
+  }
+  return out;
+}

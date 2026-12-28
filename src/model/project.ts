@@ -1,7 +1,9 @@
 /** The project and every change that can be made to it. Plain functions only: no screen code, no storage. */
 import type { SoundFx } from './audio.ts';
 import { isHueCurve, mixCurves, startCurve, type CurveKey, type Point } from './curves.ts';
+import type { Gradient } from './gradient.ts';
 import type { Grade } from './grade.ts';
+import type { Guides } from './guides.ts';
 import { steadyStill, steadyTurned } from './steady.ts';
 
 export type TrackKind = 'video' | 'audio' | 'text' | 'effect';
@@ -54,6 +56,8 @@ export interface TextStyle {
   textCase: 'none' | 'uppercase' | 'lowercase' | 'capitalize';
   color: string;
   colorAlpha: number; // 0 to 100
+  /** Used in place of the color, over the whole text. */
+  gradient?: Gradient;
   back: string | null;
   border: string | null;
   borderWidth: number;
@@ -211,20 +215,30 @@ export interface Project {
   created: number;
   changed: number;
   ratio: string;
-  background: { kind: 'color' | 'blur'; color: string };
+  /** `color` stays while there is a gradient, for places that can show only one color. */
+  background: { kind: 'color' | 'blur' | 'gradient'; color: string; gradient?: Gradient };
   /** From the top layer to the lowest one. */
   tracks: Track[];
   items: Item[];
   markers: number[];
   /** Named parts of the video, for the chapters of YouTube. Not drawn in the video. Sorted by time. */
   chapters?: Chapter[];
+  /** What is spoken in the videos, for a rough cut. */
+  script?: string;
+  /** Videos that are still missing. The phone asks for them. See shots.ts. */
+  shots?: Shot[];
   volume?: number; // of everything, 0 to 2
+  /** Own lines over the preview, to place clips. Not drawn in the video. */
+  guides?: Guides;
   /** The part between the in and the out point, for an export. */
   range?: { from: number; to: number };
 }
 
 /** A part of the video that starts at `at` and lasts until the next chapter or the end. */
 export interface Chapter { id: string; at: number; title: string }
+
+/** A video that is still missing. It goes behind the clip `after`, or at `at` when there is none. `seconds`: the empty space it fills. `line`: it is spoken, a line of the script. */
+export interface Shot { id: string; text: string; at: number; after?: string; seconds?: number; line?: boolean }
 
 export const RATIOS = ['16:9', '9:16', '1:1', '4:5', '4:3', '3:2', '21:9'];
 export const SHORTEST = 0.1;
@@ -321,7 +335,19 @@ export const intoAt = (i: Item, source: number) => (i.ramp?.length ? travel(i.ra
 export const speedAt = (i: Item, into: number) => i.speed * (i.ramp?.length ? rampAt(i.ramp, sourceAt(i, into)) : 1);
 
 export const endOf = (i: Item) => i.at + lengthOf(i);
-export const totalLength = (p: Project) => p.items.reduce((m, i) => Math.max(m, endOf(i)), 0);
+/** The end of every clip, in the order of the clips, and the end of the last one. */
+const spans = new WeakMap<Item[], { ends: number[]; total: number }>();
+/** A list of clips never changes, so its ends are worked out once. Playback asks for them several times in every picture. */
+export function spansOf(items: Item[]) {
+  let known = spans.get(items);
+  if (known?.ends.length !== items.length) {
+    const ends = items.map(endOf);
+    known = { ends, total: ends.reduce((m, e) => Math.max(m, e), 0) };
+    spans.set(items, known);
+  }
+  return known!;
+}
+export const totalLength = (p: Project) => spansOf(p.items).total;
 export const itemById = (p: Project, id: string | null) => p.items.find((i) => i.id === id);
 export const isVisual = (i: Item) => i.type === 'video' || i.type === 'image' || i.type === 'text';
 
@@ -912,10 +938,10 @@ export function toggleMarker(p: Project, time: number): Project {
 const byTime = (list: Chapter[]) => [...list].sort((a, b) => a.at - b.at);
 
 /** Adds a chapter. At the time of another one it gives that one, so two never start together. */
-export function addChapter(p: Project, at: number, title = 'New chapter'): Project {
+export function addChapter(p: Project, at: number, title = 'New chapter', id = newId()): Project {
   const time = Math.max(0, Math.round(at));
   if ((p.chapters ?? []).some((c) => Math.round(c.at) === time)) return p;
-  return { ...p, chapters: byTime([...(p.chapters ?? []), { id: newId(), at: time, title }]) };
+  return { ...p, chapters: byTime([...(p.chapters ?? []), { id, at: time, title }]) };
 }
 
 export function updateChapter(p: Project, id: string, patch: Partial<Omit<Chapter, 'id'>>): Project {
@@ -975,4 +1001,12 @@ export function undo(h: History): History {
 export function redo(h: History): History {
   if (!h.future.length) return h;
   return { past: [...h.past, h.now], now: h.future[0], future: h.future.slice(1), group: null };
+}
+
+/** The colors chosen in a project: background, texts and borders. Each one once, the first 16. */
+export function colorsOf(p: Project): string[] {
+  const all = [p.background.kind === 'color' && p.background.color, ...(p.background.kind === 'gradient' ? p.background.gradient?.stops.map((s) => s.color) ?? [] : []), ...p.items.flatMap(({ text: t, frame: f }) => [
+    t?.color, ...(t?.gradient?.stops.map((s) => s.color) ?? []), t?.back, t?.border, t?.bar, t?.rest?.color, t?.spoken?.color, f?.border && f.borderColor,
+  ])];
+  return [...new Set(all.filter((c): c is string => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c)).map((c) => c.toUpperCase()))].slice(0, 16);
 }

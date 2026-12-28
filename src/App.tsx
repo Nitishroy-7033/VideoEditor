@@ -1,15 +1,19 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from './components/Icon';
 import { DesktopEditor } from './editor/DesktopEditor';
 import { ExportDialog } from './editor/ExportDialog';
 import { HomePage } from './editor/HomePage';
+import { Splash } from './editor/Splash';
 import { MobileEditor } from './editor/MobileEditor';
-import { MAX_ZOOM, MIN_ZOOM } from './editor/Timeline';
 import { useExportNotes } from './editor/exports';
+import { Finder, runsOf } from './editor/finder';
 import { useEditor } from './editor/useEditor';
 import { applyLook } from './editor/look';
+import { readBrand } from './editor/library';
+import { ColorChoices } from './editor/ui';
 import { onEachWindow } from './editor/windows';
-import { actionFor, comboOf, type ActionId } from './model/settings';
+import { colorsOf } from './model/project';
+import { actionFor, comboOf } from './model/settings';
 
 const DESKTOP_QUERY = '(min-width: 1024px)';
 
@@ -37,6 +41,8 @@ export default function App() {
   const isDesktop = useIsDesktop();
   const picker = useRef<HTMLInputElement>(null);
   const [dropping, setDropping] = useState(false);
+  const [starting, setStarting] = useState(!navigator.webdriver); // the start screen with the moving logo; not in automated tests
+  const started = useCallback(() => setStarting(false), []);
   const open = () => picker.current?.click();
 
   const latest = useRef(ed);
@@ -53,31 +59,13 @@ export default function App() {
     const onKey = (e: KeyboardEvent) => {
       if (isTyping(e.target)) return;
       const now = latest.current;
-      if (now.exporting || now.adjusting || now.home) return;
-      const { engine, settings } = now;
+      if (now.exporting || now.adjusting || now.finding || now.home) return;
+      const { settings } = now;
       const combo = comboOf(e);
       if (!combo) return;
       // A slider that has the focus uses these keys itself.
       if ((e.target as HTMLInputElement | null)?.type === 'range' && ['Left', 'Right', 'Up', 'Down', 'Home', 'End'].includes(combo.split('+').at(-1)!)) return;
-      const go = (by: number) => { engine.pause(); engine.seek(Math.max(0, Math.min(now.total, engine.time + by))); };
-      const runs: Record<ActionId, () => void> = {
-        play: () => engine.toggle(),
-        back: () => go(-settings.frameStep / 30), on: () => go(settings.frameStep / 30),
-        jumpBack: () => go(-settings.secondStep), jumpOn: () => go(settings.secondStep),
-        shuttleBack: () => engine.shuttle(-1), stop: () => engine.pause(), shuttleOn: () => engine.shuttle(1),
-        start: () => engine.seek(0), end: () => engine.seek(now.total), loop: () => now.setLoop(!now.loop),
-        split: now.split, delete: () => now.remove(), deleteGap: () => now.remove(true),
-        copyGrade: now.color.copyGrade, pasteGrade: now.color.pasteGrade,
-        copy: now.copy, paste: now.paste, duplicate: now.duplicate, undo: now.undo, redo: now.redo,
-        all: () => now.select(now.project.items.map((i) => i.id)), link: now.link, marker: now.marker, chapter: now.chapter, rangeIn: () => now.markRange('from'), rangeOut: () => now.markRange('to'), keyframe: now.toggleKey,
-        freeze: () => void now.freeze(), select: () => now.setTool('select'), cut: () => now.setTool('cut'),
-        ripple: () => now.setTool('ripple'), roll: () => now.setTool('roll'), slip: () => now.setTool('slip'), slide: () => now.setTool('slide'),
-        insert: () => now.placeSource('insert', now.item?.track), overwrite: () => now.placeSource('overwrite', now.item?.track),
-        viewEdit: () => now.setView('edit'), viewAudio: () => now.setView('audio'), viewColor: () => now.setView('color'), viewEffects: () => now.setView('effects'), viewExport: () => now.setView('export'),
-        snap: () => now.setSettings({ snap: !settings.snap }),
-        zoomIn: () => now.setZoom((z) => Math.min(MAX_ZOOM, z * 1.25)), zoomOut: () => now.setZoom((z) => Math.max(MIN_ZOOM, z / 1.25)),
-        save: () => void now.save(), export: () => { if (now.total) now.setExporting(true); }, settings: () => now.setAdjusting(true),
-      };
+      const runs = runsOf(now);
       const action = actionFor(settings.keys, combo);
       const run = combo === 'Escape' ? () => { now.setPicking(false); if (now.drawing) return now.setDrawing(null); now.setTool('select'); now.setSelected(null); } : action && runs[action];
       if (!run) return;
@@ -98,9 +86,12 @@ export default function App() {
     });
   }, []);
 
+  const colors = useCallback(() => [['In this project', colorsOf(latest.current.project)], ['Brand colors', [...new Set(readBrand().colors.map((c) => c.toUpperCase()))]]] as const satisfies ReturnType<React.ContextType<typeof ColorChoices>>, []);
+
   const isFiles = (e: React.DragEvent) => e.dataTransfer.types.includes('Files');
 
   return (
+    <ColorChoices.Provider value={colors}>
     <div className="app"
       onDragOver={(e) => { if (isFiles(e) && !ed.home) { e.preventDefault(); setDropping(true); } }}
       onDragLeave={(e) => { if (!e.relatedTarget) setDropping(false); }}
@@ -108,11 +99,13 @@ export default function App() {
       onDrop={(e) => { if (isFiles(e) && !ed.home) { e.preventDefault(); void ed.importFiles([...e.dataTransfer.files]); } }}
     >
       <SharpFilters />
+      {starting && <Splash onDone={started} />}
       <input ref={picker} type="file" accept="video/*,image/*,audio/*,.mkv,.srt,.vtt,.cube" multiple hidden
         onChange={(e) => { void ed.importFiles([...(e.target.files ?? [])]); e.target.value = ''; }} />
       {ed.loaded && (ed.home ? <HomePage ed={ed} phone={!isDesktop} /> : isDesktop ? <DesktopEditor ed={ed} onOpen={open} /> : <MobileEditor ed={ed} onOpen={open} />)}
       {dropping && <div className="dropnote">Drop to import</div>}
       {ed.exporting && <ExportDialog ed={ed} />}
+      {ed.finding && <Finder ed={ed} />}
       {ed.working && <div className="worknote" role="status"><span>{ed.working.text}</span><progress value={ed.working.done} max={1} />{ed.working.stop && <button type="button" className="link" onClick={ed.working.stop}>Stop</button>}</div>}
       {ed.toast && !ed.adjusting && (
         <div className={`toast ${ed.toast.ok ? 'toast--ok' : 'toast--err'}`} role="status">
@@ -121,6 +114,7 @@ export default function App() {
         </div>
       )}
     </div>
+    </ColorChoices.Provider>
   );
 }
 

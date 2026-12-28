@@ -65,9 +65,9 @@ export interface Match { lag: number; score: number }
 
 /**
  * How many values the second one starts after the first one. The score goes to 1 for the same sound.
- * Null when no place is clearly better than all others.
+ * Null when no place is clearly better than all others. With `near`, only lags close to this one are possible.
  */
-export function roughMatch(first: Float32Array, second: Float32Array, perSecond: number): Match | null {
+export function roughMatch(first: Float32Array, second: Float32Array, perSecond: number, near?: { lag: number; most: number }): Match | null {
   const [a, b] = [changes(first, perSecond), changes(second, perSecond)];
   const most = Math.min(a.length, b.length);
   const least = Math.max(perSecond, Math.min(most * 0.5, perSecond * 8)); // so much has to lie over each other
@@ -78,6 +78,7 @@ export function roughMatch(first: Float32Array, second: Float32Array, perSecond:
   const scores = new Float32Array(all.length);
   for (let i = 0; i < all.length; i++) {
     const lag = i - b.length;
+    if (near && Math.abs(lag - near.lag) > near.most) continue;
     const [from, to] = [Math.max(0, lag), Math.min(a.length, lag + b.length)];
     if (to - from < least) continue;
     const power = (sums[0][to] - sums[0][from]) * (sums[1][to - lag] - sums[1][from - lag]);

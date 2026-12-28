@@ -222,6 +222,14 @@ export const SHAPES: { name: string; draw: (c: string) => string }[] = [
   { name: 'Frame', draw: (c) => svg(1920, 1080, `<rect x="20" y="20" width="1880" height="1040" fill="none" stroke="${c}" stroke-width="40"/>`) },
 ];
 
+/** Plain color backgrounds for the timeline. Each one is the shape Background in that color. */
+export const BACKGROUNDS: { name: string; color: string }[] = [
+  { name: 'Black', color: '#000000' }, { name: 'White', color: '#FFFFFF' }, { name: 'Red', color: '#E11D2E' },
+  { name: 'Orange', color: '#F97316' }, { name: 'Yellow', color: '#FACC15' }, { name: 'Green', color: '#16A34A' },
+  { name: 'Teal', color: '#0D9488' }, { name: 'Blue', color: '#2563EB' }, { name: 'Navy', color: '#1E293B' },
+  { name: 'Purple', color: '#7C3AED' }, { name: 'Pink', color: '#EC4899' }, { name: 'Grey', color: '#6B7280' },
+];
+
 const label = (w: number, text: string, back: string, color: string, turn = 0) => svg(w, 220, `<g transform="rotate(${turn} ${w / 2} 110)"><rect x="14" y="40" width="${w - 28}" height="140" rx="28" fill="${back}"/><text x="${w / 2}" y="139" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="80" fill="${color}">${text}</text></g>`);
 const burst = (text: string, back: string, color: string, size: number) => {
   const points = Array.from({ length: 32 }, (_, i) => { const r = i % 2 ? 235 : 295; const a = (i * Math.PI) / 16; return `${(300 + r * Math.cos(a)).toFixed(1)},${(300 + r * Math.sin(a)).toFixed(1)}`; });
@@ -286,3 +294,26 @@ export function makeSound(index: number): File {
 /* ---------- Colors to start with. They are content that people choose, not the look of the app (that is design/tokens.css). ---------- */
 export const ACCENTS = [['#E0B65A', 'Gold'], ['#FF7A3D', 'Orange'], ['#FF4D6D', 'Red'], ['#F062C0', 'Pink'], ['#A78BFA', 'Purple'], ['#4D9FFF', 'Blue'], ['#22C7C7', 'Turquoise'], ['#3FDC8F', 'Green'], ['#F3F3F5', 'White']] as const;
 export const NEW_COLORS = { brand: ['#FF7A3D', '#FFC23D', '#FFFFFF', '#111111'], brandMore: '#3D8BFF', shape: '#FF7A3D', edge: '#000000', screen: '#00B140' };
+
+/** The tile of each ready-made export: an icon on a color of that place. Plain icons, not the logos of the brands. */
+export const PRESET_TILES: Record<string, { icon: string; color: string }> = {
+  youtube: { icon: 'play', color: '#e5383b' },
+  shorts: { icon: 'film', color: '#d62f5a' },
+  reel: { icon: 'camera', color: '#c13584' },
+  story: { icon: 'image', color: '#8a3ab9' },
+  tiktok: { icon: 'music', color: '#25c2c8' },
+  facebook: { icon: 'share', color: '#1877f2' },
+  linkedin: { icon: 'person', color: '#0a66c2' },
+  custom: { icon: 'sliders', color: '#5b5e66' },
+};
+
+/** A small picture with sky, skin, leaves and grey, to show what a LUT does while no clip gives a picture. */
+export const SAMPLE_PICTURE = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
+<defs><linearGradient id="s" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3B82C4"/><stop offset="1" stop-color="#F2C9A0"/></linearGradient>
+<linearGradient id="g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#111111"/><stop offset="1" stop-color="#F5F5F5"/></linearGradient></defs>
+<rect width="160" height="110" fill="url(#s)"/><circle cx="118" cy="40" r="16" fill="#FFE7A8"/>
+<path d="M0 110 L40 70 L75 100 L110 62 L160 108 V130 H0 Z" fill="#2F6B3A"/>
+<circle cx="52" cy="96" r="18" fill="#D9A07A"/><rect y="130" width="160" height="30" fill="url(#g)"/></svg>`)}`;
+
+/** The colors of the app logo (public/logo.svg): its tile, its four clips and its screen. */
+export const LOGO = { tile: '#16171A', clips: ['#EA4335', '#FBBC04', '#34A853', '#4285F4'], screen: '#FFFFFF' } as const;

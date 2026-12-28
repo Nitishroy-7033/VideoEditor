@@ -1,8 +1,8 @@
 // The timeline, shared by desktop and phone. Pointer events cover mouse and touch.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { PEAKS_PER_SECOND, type Media } from '../model/media';
-import { addTrack, chapterTime, clamp, closeGapAt, closeGaps, copyTrack, endOf, HIGHEST, insertItems, isLocked, removeChapter, updateChapter, isOnly, type Item, itemById, keyTimes, kindFor, lengthOf, LOWEST, moveTrack, onlyTrack, removeTrack, sourceAt, totalLength, type Track, type TrackKind, trimLinked, updateTrack, withLinks } from '../model/project';
+import { addTrack, chapterTime, clamp, closeGapAt, closeGaps, copyTrack, endOf, HIGHEST, insertItems, isLocked, removeChapter, updateChapter, isOnly, type Item, itemById, keyTimes, kindFor, lengthOf, LOWEST, moveTrack, onlyTrack, removeTrack, sourceAt, spansOf, totalLength, type Track, type TrackKind, trimLinked, updateTrack, withLinks } from '../model/project';
 import { rangeOf, setRange } from '../model/output';
 import { canSlip, rippleTrim, rollEdit, slideItem, slipItem } from '../model/trims';
 import { token } from './look';
@@ -10,13 +10,14 @@ import { mediaItem, onTime, type Editor } from './useEditor';
 import { VolumeLine } from './VolumeLine';
 import { IconButton, Menu, MenuItem, Pop } from './ui';
 import { copyChapters } from './chapters';
-import { syncClips } from './audioTools';
+import { SyncDialog, VoiceDialog } from './audioPanels';
 
-export const MIN_ZOOM = 2;
-export const MAX_ZOOM = 400;
+// Pixels for each second. Far in, one frame is wider than the window; far out, hours fit in it.
+export const MIN_ZOOM = 0.05;
+export const MAX_ZOOM = 20000;
 const KIND_ICON: Record<TrackKind, string> = { effect: 'sparkles', text: 'text', video: 'film', audio: 'music' };
 const KINDS: [TrackKind, string][] = [['video', 'Video layer'], ['text', 'Text layer'], ['effect', 'Effect layer'], ['audio', 'Audio layer']];
-const STEPS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800];
+const STEPS = [0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800, 3600, 7200];
 const EDGE = 36; // pixels from the side where a drag starts to scroll
 const HEIGHTS = [['Small', 26], ['Normal', undefined], ['Large', 72], ['Very large', 120]] as const;
 
@@ -49,6 +50,7 @@ export interface Carry {
 }
 /** What is being dragged from the library. The browser does not tell what is dragged before the drop. */
 export const carried: { media: string; carry: Carry | null } = { media: '', carry: null };
+const OUTSIDE = 600; // pixels beside the visible part where clips are made too, so a scroll finds them ready
 const COMING = 'coming'; // the id of the clip that shows where a file of the library will go
 
 export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mobile' }) {
@@ -68,6 +70,7 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
   const body = useRef<HTMLDivElement>(null);
   const [snapAt, setSnapAt] = useState<number | null>(null);
   const [chapterMenu, setChapterMenu] = useState<{ x: number; y: number; id: string; page: Document } | null>(null);
+  const [syncing, setSyncing] = useState(false); // the window to sync the selected clips
   const [naming, setNaming] = useState<string | null>(null); // the chapter whose name is typed in the lane
   const [view, setView] = useState({ left: 0, width: 1000 }); // the visible part, so long projects stay fast
 
@@ -404,9 +407,34 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
     else void ed.importFiles(files, { at: place.at, track: place.track, insert: true });
   }
 
-  const partners = withLinks(project, ed.selection);
+  const partners = new Set(withLinks(project, ed.selection));
+  const chosen = new Set(ed.selection);
+  const files = new Map(ed.media.map((m) => [m.id, m]));
+  // Only clips near the visible part are made. A chosen or dragged one always is, because something may hold on to it.
+  const [left, right] = [(view.left - OUTSIDE) / zoom, (view.left + view.width + OUTSIDE) / zoom];
+  const { ends } = spansOf(shown.items);
+  const rows = new Map<string, Item[]>();
+  shown.items.forEach((i, n) => {
+    if ((i.at > right || ends[n] < left) && !chosen.has(i.id) && !going.includes(i.id) && i.id !== COMING) return;
+    const row = rows.get(i.track);
+    if (row) row.push(i); else rows.set(i.track, [i]);
+  });
+
+  // What a clip can ask for. These stay the same functions, so a clip is only drawn again when it changed itself.
+  const newest = useRef<ClipActs>(null!);
+  newest.current = {
+    menu: (e, i) => openMenu(e, i.track, i.id),
+    down: (e, i, locked) => clipDown(e, i, locked),
+    tap: (i) => { if (ed.tool !== 'cut') ed.setSelected(i.id); },
+    key: (i, at) => { ed.setSelected(i.id); engine.pause(); engine.seek(i.at + at); },
+    edge: (e, i, side) => { if (!e.button) grab(e, { mode: side, id: i.id }); },
+  };
+  const acts = useMemo<ClipActs>(() => ({
+    menu: (...a) => newest.current.menu(...a), down: (...a) => newest.current.down(...a), tap: (...a) => newest.current.tap(...a),
+    key: (...a) => newest.current.key(...a), edge: (...a) => newest.current.edge(...a),
+  }), []);
   const range = ed.view === 'export' && ed.exportWhat === 'range' && variant === 'desktop' ? rangeOf(project) : null;
-  const step = STEPS.find((s) => s * zoom >= 70) ?? 3600;
+  const step = STEPS.find((s) => s * zoom >= 70) ?? 14400;
   const first = Math.floor(view.left / zoom / step);
   const marks = Array.from({ length: Math.ceil((view.width + 200) / zoom / step) + 1 }, (_, i) => (first + i) * step).filter((m) => m <= span);
 
@@ -438,6 +466,7 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
         <div className="tl__top">
           <div className="tl__ruler" style={{ width }} onPointerDown={(e) => { grab(e, { mode: 'seek' }); engine.seek(Math.min(timeAt(e.clientX), ed.total)); }}>
             {marks.map((m) => <span key={m} className="tl__mark" style={{ left: m * zoom }}>{label(m, step)}</span>)}
+            {engine.readyParts().map((r) => <span key={r.from} className="tl__ready" style={{ left: r.from * zoom, width: (r.to - r.from) * zoom }} />)}
             {range && (
               <span className="tl__range" style={{ left: range.from * zoom, width: (range.to - range.from) * zoom }}>
                 {(['from', 'to'] as const).map((side) => (
@@ -450,13 +479,17 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
               <button key={m} type="button" className="tl__marker" style={{ left: m * zoom }} title={`Marker at ${label(m, 0.1)}`}
                 aria-label={`Go to marker at ${label(m, 0.1)}`} onPointerDown={(e) => { e.stopPropagation(); engine.seek(m); }} onClick={() => engine.seek(m)} />
             ))}
+            {(project.chapters ?? []).map((c, i) => (
+              <button key={c.id} type="button" className="tl__chapterflag" style={{ left: c.at * zoom }} title={`Chapter ${i + 1}: ${c.title.trim() || 'Untitled'}`}
+                aria-label={`Go to chapter ${i + 1}`} onPointerDown={(e) => { e.stopPropagation(); engine.seek(c.at); }} onClick={() => engine.seek(c.at)}>{i + 1}</button>
+            ))}
           </div>
         </div>
 
         {project.tracks.map((track, index) => (
           <div key={track.id} className={`tl__row tl__row--${track.kind} ${track.hidden ? 'is-hidden' : ''} ${track.locked ? 'is-locked' : ''} ${(track.height ?? 0) >= 56 ? 'is-tall' : ''}`}
             style={track.height ? { height: track.height } : undefined}>
-            <Head ed={ed} track={track} index={index} variant={variant}
+            <Head ed={ed} track={track} index={index} variant={variant} onMenu={(e) => openMenu(e, track.id)}
               onResize={(e) => { if (!e.button) grab(e, { mode: 'height', id: track.id, from: lanes.current.get(track.id)!.offsetHeight, y: e.clientY + scroller.current!.scrollTop }); }} />
             <div
               ref={(el) => { if (el) lanes.current.set(track.id, el); else lanes.current.delete(track.id); }}
@@ -469,15 +502,13 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
               }}
               onClick={(e) => { if (e.target === e.currentTarget) { ed.setSelected(null); engine.seek(Math.min(timeAt(e.clientX), ed.total)); } }}
             >
-              {shown.items.filter((i) => i.track === track.id).map((i) => (
+              {(rows.get(track.id) ?? []).map((i) => (
                 <Clip key={i.id} item={i} at={i.at}
-                  zoom={zoom} view={view} moving={going.includes(i.id) || i.id === COMING} height={track.height ?? (settings.rowHeight || 40)} linked={!ed.selection.includes(i.id) && partners.includes(i.id)}
-                  onMenu={(e) => openMenu(e, track.id, i.id)}
-                  media={ed.media.find((m) => m.id === i.media)} selected={ed.selection.includes(i.id)} alone={ed.selection.length === 1} locked={track.locked} mobile={variant === 'mobile'} sound={ed.view === 'audio' && variant === 'desktop' ? ed : undefined}
-                  onDown={(e) => clipDown(e, i, track.locked)} onTap={() => { if (ed.tool !== 'cut') ed.setSelected(i.id); }}
-                  onKey={(at) => { ed.setSelected(i.id); engine.pause(); engine.seek(i.at + at); }}
-                  onEdge={(e, side) => { if (!e.button) grab(e, { mode: side, id: i.id }); }} />
+                  zoom={zoom} view={view} moving={going.includes(i.id) || i.id === COMING} height={track.height ?? (settings.rowHeight || 40)} linked={!chosen.has(i.id) && partners.has(i.id)}
+                  media={i.media ? files.get(i.media) : undefined} selected={chosen.has(i.id)} alone={ed.selection.length === 1 && chosen.has(i.id)} locked={track.locked} mobile={variant === 'mobile'} sound={ed.view === 'audio' && variant === 'desktop' ? ed : undefined}
+                  acts={acts} />
               ))}
+              {ed.voiceLive?.track === track.id && <LiveVoice takes={ed.voiceTakes} zoom={zoom} />}
               {coming && !comingItem && !coming.clip && coming.track === track.id && <span className="tl__drop" style={{ left: coming.at * zoom }} />}
               {comingClip && coming?.side && comingClip.track === track.id && (() => {
                 const seconds = comingClip[coming.side]?.seconds ?? Math.min(settings.transition, lengthOf(comingClip) / 2);
@@ -491,14 +522,14 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
         {settings.chapterLane && (
           <div className="tl__row tl__row--chapter">
             <div className="tl__head">
-              <IconButton icon="plus" label="Chapter at the playhead (Shift + M)" size={14} onClick={ed.chapter} />
+              <IconButton icon="chapter" label="Mark a chapter at the playhead (Shift + M)" size={14} onClick={ed.chapter} />
               {variant === 'desktop' && <span className="tl__lanename">Chapters</span>}
               {variant === 'desktop' && <IconButton icon="copy" label="Copy the chapters for YouTube" size={14} disabled={!project.chapters?.length} onClick={() => void copyChapters(ed)} />}
               <IconButton icon="x" label="Hide the chapter lane" size={14} onClick={() => ed.setSettings({ chapterLane: false })} />
             </div>
             <div className="tl__lane" style={{ width }} onDoubleClick={(e) => { if (e.target === e.currentTarget) { engine.seek(Math.min(timeAt(e.clientX), ed.total)); ed.chapter(); } }}
               onClick={(e) => { if (e.target === e.currentTarget) engine.seek(Math.min(timeAt(e.clientX), ed.total)); }}>
-              {!project.chapters?.length && <span className="tl__lanehint">Double-click to start a chapter here</span>}
+              {!project.chapters?.length && <span className="tl__lanehint">Move the playhead and press the flag or Shift + M to mark a chapter</span>}
               {(project.chapters ?? []).map((c, i, all) => {
                 const end = all[i + 1]?.at ?? Math.max(ed.total, c.at + 1);
                 const name = c.title.trim() || 'Untitled';
@@ -508,7 +539,7 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
                     onClick={(e) => { e.stopPropagation(); engine.seek(c.at); }} onDoubleClick={(e) => { e.stopPropagation(); setNaming(c.id); }}
                     onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setChapterMenu({ x: e.clientX, y: e.clientY, id: c.id, page: e.currentTarget.ownerDocument }); }}>
                     <span className="chapter__edge" title="Drag to move the start" onPointerDown={(e) => { if (!e.button) grab(e, { mode: 'chapter', id: c.id }); }} />
-                    <span className="chapter__time">{chapterTime(c.at)}</span>
+                    <span className="chapter__num">{i + 1}</span>
                     {naming === c.id ? (
                       <input className="chapter__input" aria-label="Name of the chapter" defaultValue={c.title} maxLength={100} autoFocus
                         onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
@@ -528,11 +559,14 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
       </div>
       {menu && (
         <Menu label={menu.clip ? 'Clip' : 'Layer'} at={{ left: menu.x, top: menu.y, bottom: menu.y }} page={menu.page} onClose={() => setMenu(null)}>
-          {menu.clip ? <ClipMenu ed={ed} time={menu.time} /> : (
+          {menu.clip ? <ClipMenu ed={ed} time={menu.time} onSync={() => setSyncing(true)} /> : (
             <>
               <MenuItem icon="plus" onClick={() => { engine.seek(Math.min(menu.time, ed.total)); ed.paste(); }}>Paste here</MenuItem>
               <MenuItem icon="shrink" disabled={closeGapAt(project, menu.track, menu.time) === project} onClick={() => ed.change((p) => closeGapAt(p, menu.track, menu.time))}>Close this gap</MenuItem>
               <MenuItem icon="cursor" disabled={!project.items.some((i) => i.track === menu.track)} onClick={() => ed.select(project.items.filter((i) => i.track === menu.track).map((i) => i.id))}>Select all clips of this layer</MenuItem>
+              <hr />
+              <MenuItem icon="trash" disabled={!!project.tracks.find((t) => t.id === menu.track)?.locked} onClick={() => ed.change((p) => removeTrack(p, menu.track))}>Delete layer</MenuItem>
+              <MenuItem icon="trash" disabled={!project.tracks.some((t) => !t.locked && !project.items.some((i) => i.track === t.id))} onClick={() => ed.change((p) => ({ ...p, tracks: p.tracks.filter((t) => t.locked || p.items.some((i) => i.track === t.id)) }))}>Delete all empty layers</MenuItem>
             </>
           )}
         </Menu>
@@ -542,6 +576,7 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
         return c && (
           <Menu label="Chapter" at={{ left: chapterMenu.x, top: chapterMenu.y, bottom: chapterMenu.y }} page={chapterMenu.page} onClose={() => setChapterMenu(null)}>
             <MenuItem icon="pencil" onClick={() => setNaming(c.id)}>Rename</MenuItem>
+            <MenuItem icon="pencil" onClick={() => ed.setChapterNew(c.id)}>Edit in the chapter list</MenuItem>
             <MenuItem icon="target" onClick={() => ed.change((p) => updateChapter(p, c.id, { at: engine.time }))}>Move start to the playhead</MenuItem>
             <MenuItem icon="copy" onClick={() => void copyChapters(ed)}>Copy all for YouTube</MenuItem>
             <hr />
@@ -549,12 +584,14 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
           </Menu>
         );
       })()}
+      {syncing && <SyncDialog ed={ed} onClose={() => setSyncing(false)} />}
+      {ed.voiceAsk && <VoiceDialog ed={ed} onClose={() => ed.setVoiceAsk(false)} />}
     </div>
   );
 }
 
 /** Right-click on a clip. It works on everything that is selected. */
-function ClipMenu({ ed, time }: { ed: Editor; time: number }) {
+function ClipMenu({ ed, time, onSync }: { ed: Editor; time: number; onSync(): void }) {
   const { item } = ed;
   if (!item) return null;
   const one = ed.selection.length < 2;
@@ -571,29 +608,35 @@ function ClipMenu({ ed, time }: { ed: Editor; time: number }) {
       {!one && (
         <>
           <hr />
-          <span className="pop__title">Sync clips</span>
-          <MenuItem icon="magnet" disabled={!!ed.working} onClick={() => void syncClips(ed, 'sound')}>By sound</MenuItem>
-          <MenuItem icon="magnet" onClick={() => void syncClips(ed, 'start')}>Same start</MenuItem>
-          <MenuItem icon="magnet" onClick={() => void syncClips(ed, 'end')}>Same end</MenuItem>
-          <MenuItem icon="magnet" onClick={() => void syncClips(ed, 'playhead')}>Start at the playhead</MenuItem>
-          <MenuItem icon="magnet" onClick={() => void syncClips(ed, 'marker')}>By markers</MenuItem>
+          <MenuItem icon="magnet" onClick={onSync}>Sync clips…</MenuItem>
           <hr />
         </>
       )}
       {!one && <MenuItem icon="merge" disabled={!!ed.working} onClick={() => void ed.merge()}>Merge into one clip</MenuItem>}
       {one && item.merged && <MenuItem icon="unmerge" onClick={ed.takeApart}>Take apart</MenuItem>}
       <hr />
+      {one && (
+        <>
+          <span className="pop__title">Save as preset</span>
+          {item.type !== 'audio' && <MenuItem icon="film" onClick={() => void ed.presets.keep('look')}>Clip look</MenuItem>}
+          {item.type === 'audio' && <MenuItem icon="sound" onClick={() => void ed.presets.keep('look')}>Sound settings</MenuItem>}
+          {item.type === 'text' && <MenuItem icon="text" onClick={() => void ed.presets.keep('text')}>Text style</MenuItem>}
+          {item.type !== 'audio' && <MenuItem icon="sparkles" onClick={() => void ed.presets.keep('effects')}>Effects</MenuItem>}
+          <MenuItem icon="bookmark" onClick={() => void ed.presets.keep('clip')}>Whole clip</MenuItem>
+          <hr />
+        </>
+      )}
       {one && item.type === 'video' && <MenuItem icon="freeze" onClick={() => void ed.freeze()}>Freeze at the playhead (F)</MenuItem>}
       {one && sound && <MenuItem icon="reverse" disabled={!!ed.working} onClick={() => void ed.reverse()}>{item.forward ? 'Play forward' : 'Reverse'}</MenuItem>}
       {one && item.type === 'video' && <MenuItem icon="detach" onClick={ed.detach}>Put sound on its own layer</MenuItem>}
       {sound && <MenuItem icon={item.volume ? 'mute' : 'volume'} onClick={() => ed.editAll({ volume: item.volume ? 0 : 1 }, (i) => i.type === 'video' || i.type === 'audio')}>{item.volume ? 'Mute' : 'Unmute'}</MenuItem>}
-      <MenuItem icon="trash" onClick={() => ed.remove(false)}>Delete</MenuItem>
-      <MenuItem icon="shrink" onClick={() => ed.remove(true)}>Delete and close the gap</MenuItem>
+      <MenuItem icon="trash" onClick={() => ed.remove(false)}>Delete, keep the space (Delete)</MenuItem>
+      <MenuItem icon="shrink" onClick={() => ed.remove(true)}>Delete and move later clips up (Backspace)</MenuItem>
     </>
   );
 }
 
-function Head({ ed, track, index, variant, onResize }: { ed: Editor; track: Track; index: number; variant: 'desktop' | 'mobile'; onResize(e: React.PointerEvent): void }) {
+function Head({ ed, track, index, variant, onResize, onMenu }: { ed: Editor; track: Track; index: number; variant: 'desktop' | 'mobile'; onResize(e: React.PointerEvent): void; onMenu(e: React.MouseEvent): void }) {
   const own = ed.project.items.filter((i) => i.track === track.id);
   const only = isOnly(ed.project, track.id);
   const set = (patch: Partial<Track>) => ed.change((p) => updateTrack(p, track.id, patch));
@@ -605,7 +648,7 @@ function Head({ ed, track, index, variant, onResize }: { ed: Editor; track: Trac
     </button>
   );
   return (
-    <div className="tl__head">
+    <div className="tl__head" onContextMenu={onMenu}>
       {variant === 'desktop' && (
         <>
           {toggle('locked', track.locked ? 'lock' : 'unlock', 'Lock', 'Unlock')}
@@ -643,9 +686,13 @@ function Head({ ed, track, index, variant, onResize }: { ed: Editor; track: Trac
   );
 }
 
-function Clip({ item, at, zoom, view, moving, media, selected, alone, locked, mobile, sound, height, linked, onDown, onTap, onKey, onEdge, onMenu }: {
-  item: Item; at: number; zoom: number; view: { left: number; width: number }; moving: boolean; media?: Media; selected: boolean; alone: boolean; locked: boolean; mobile: boolean; sound?: Editor; height: number; linked: boolean;
-  onMenu(e: React.MouseEvent): void; onDown(e: React.PointerEvent): void; onTap(): void; onKey(at: number): void; onEdge(e: React.PointerEvent, side: 'l' | 'r'): void;
+interface ClipActs {
+  menu(e: React.MouseEvent, item: Item): void; down(e: React.PointerEvent, item: Item, locked: boolean): void; tap(item: Item): void;
+  key(item: Item, at: number): void; edge(e: React.PointerEvent, item: Item, side: 'l' | 'r'): void;
+}
+
+const Clip = memo(function Clip({ item, at, zoom, view, moving, media, selected, alone, locked, mobile, sound, height, linked, acts }: {
+  item: Item; at: number; zoom: number; view: { left: number; width: number }; moving: boolean; media?: Media; selected: boolean; alone: boolean; locked: boolean; mobile: boolean; sound?: Editor; height: number; linked: boolean; acts: ClipActs;
 }) {
   const left = at * zoom;
   const width = Math.max(4, lengthOf(item) * zoom);
@@ -656,8 +703,8 @@ function Clip({ item, at, zoom, view, moving, media, selected, alone, locked, mo
   const name = item.text?.content.split('\n')[0] || item.name;
   return (
     <div
-      className={`clip clip--${item.type === 'image' ? 'video' : item.type} ${selected ? 'is-selected' : ''} ${moving ? 'is-moving' : ''} ${linked ? 'is-linked' : ''}`} onContextMenu={onMenu}
-      style={{ left, width }} data-item={item.id} title={name} onPointerDown={onDown} onClick={(e) => { e.stopPropagation(); if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') onTap(); }}
+      className={`clip clip--${item.type === 'image' ? 'video' : item.type} ${selected ? 'is-selected' : ''} ${moving ? 'is-moving' : ''} ${linked ? 'is-linked' : ''}`} onContextMenu={(e) => acts.menu(e, item)}
+      style={{ left, width }} data-item={item.id} title={name} onPointerDown={(e) => acts.down(e, item, locked)} onClick={(e) => { e.stopPropagation(); if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') acts.tap(item); }}
     >
       {picture && to > from && <Film item={item} media={media} zoom={zoom} from={from} to={to} height={height} />}
       {(item.type === 'audio' || item.type === 'video') && to > from && !!media?.peaks.length && <Wave item={item} peaks={media.peaks} zoom={zoom} from={from} to={to} />}
@@ -670,17 +717,17 @@ function Clip({ item, at, zoom, view, moving, media, selected, alone, locked, mo
       {sound && (item.type === 'audio' || item.type === 'video') && to > from && <VolumeLine ed={sound} item={item} zoom={zoom} from={from} to={to} locked={locked} />}
       {(item.auto || item.ramp) && keyTimes(item, sound && Object.keys(item.auto ?? {}).filter((path) => path !== 'volume')).map((at) => at > -0.001 && at * zoom <= width + 0.5 && (
         <button key={at} type="button" className="clip__key" style={{ left: at * zoom }} title="Keyframe" aria-label={`Keyframe at ${label(item.at + at, 0.1)}`}
-          onPointerDown={(e) => { if (!e.button) { e.stopPropagation(); onKey(Math.min(at, lengthOf(item) - 0.001)); } }} onClick={(e) => e.stopPropagation()} />
+          onPointerDown={(e) => { if (!e.button) { e.stopPropagation(); acts.key(item, Math.min(at, lengthOf(item) - 0.001)); } }} onClick={(e) => e.stopPropagation()} />
       ))}
       {selected && alone && !locked && (
         <>
-          <span className="clip__handle clip__handle--l" onPointerDown={(e) => onEdge(e, 'l')} />
-          <span className="clip__handle clip__handle--r" onPointerDown={(e) => onEdge(e, 'r')} />
+          <span className="clip__handle clip__handle--l" onPointerDown={(e) => acts.edge(e, item, 'l')} />
+          <span className="clip__handle clip__handle--r" onPointerDown={(e) => acts.edge(e, item, 'r')} />
         </>
       )}
     </div>
   );
-}
+});
 
 function Film({ item, media, zoom, from, to, height }: { item: Item; media?: Media; zoom: number; from: number; to: number; height: number }) {
   if (!media?.frames.length) return null;
@@ -693,6 +740,44 @@ function Film({ item, media, zoom, from, to, height }: { item: Item; media?: Med
     tiles.push(<img key={i} src={media.frames[n]} alt="" draggable={false} style={{ left: i * TILE, width: TILE }} />);
   }
   return <span className="clip__film">{tiles}</span>;
+}
+
+/** The voice over while it is recorded: each take grows from where it started, with its wave, as the sound comes in. */
+function LiveVoice({ takes, zoom }: { takes: { current: { at: number; peaks: number[] }[] }; zoom: number }) {
+  const [, setCount] = useState(0);
+  useEffect(() => {
+    let frame = 0;
+    const tick = () => { setCount(takes.current.reduce((n, t) => n + t.peaks.length + 1, 0)); frame = requestAnimationFrame(tick); };
+    tick();
+    return () => cancelAnimationFrame(frame);
+  }, [takes]);
+  return <>{takes.current.map((t, i) => <LiveTake key={i} at={t.at} peaks={t.peaks} count={t.peaks.length} zoom={zoom} last={i === takes.current.length - 1} />)}</>;
+}
+
+function LiveTake({ at, peaks, count, zoom, last }: { at: number; peaks: number[]; count: number; zoom: number; last: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const width = Math.max(2, Math.ceil((count / PEAKS_PER_SECOND) * zoom));
+  useEffect(() => {
+    const canvas = ref.current!;
+    canvas.width = width;
+    canvas.height = 32;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = token('--wave');
+    for (let x = 0; x < width; x += 3) {
+      const a = Math.floor((x / zoom) * PEAKS_PER_SECOND);
+      const b = Math.max(a + 1, Math.floor(((x + 3) / zoom) * PEAKS_PER_SECOND));
+      let top = 0;
+      for (let i = a; i < b; i++) top = Math.max(top, peaks[i] ?? 0);
+      const h = Math.max(1, Math.min(1, top) * 32);
+      ctx.fillRect(x, 16 - h / 2, 2, h);
+    }
+  }, [width, zoom, peaks, count]);
+  return (
+    <span className="clip clip--audio clip--live" style={{ left: at * zoom, width }} aria-label="Voice over, recording">
+      <canvas ref={ref} className="clip__wave" style={{ left: 0, width }} />
+      {last && <span className="clip__live"><i />Recording</span>}
+    </span>
+  );
 }
 
 function Wave({ item, peaks, zoom, from, to }: { item: Item; peaks: number[]; zoom: number; from: number; to: number }) {

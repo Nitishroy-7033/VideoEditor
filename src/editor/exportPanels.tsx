@@ -7,9 +7,10 @@ import {
   bitsText, canClear, CODEC_NAME, fileSize, fitted, KINDS, LUFS, ownClips, partsOf, PRESETS, presetOf, rangeOf, setRange, shortFor, sizeText, SHORTS, SOUND_BITS, SOUND_NAME, spanText, videoBits, wantedRatio,
   type Codec, type Encoder, type Kind, type Output, type SoundCodec, type What,
 } from '../model/output';
-import { endOf, ratioValue, sceneSize } from '../model/project';
+import { endOf, sceneSize } from '../model/project';
 import { addExport, useOutput, useQueue, useShown } from './exports';
-import { Button, IconButton, NumField, Row, Section, Segmented, Select, SwitchRow } from './ui';
+import { PRESET_TILES } from '../data/catalog';
+import { Button, IconButton, NumField, Pop, Row, Section, Segmented, Select, SwitchRow } from './ui';
 import { tc, type Editor } from './useEditor';
 
 export const SIZES = ['720', '1080', '1440', '2160'] as const;
@@ -19,6 +20,12 @@ export const QUALITIES = ['small', 'good', 'best'] as const;
 export const QUALITY_NAME = { small: 'Small file', good: 'Good', best: 'Best' };
 
 /* ---------- Choosing ---------- */
+
+/** The colored tile of a ready-made export. Its color is content, from the catalog. */
+function PresetTile({ id }: { id: string }) {
+  const tile = PRESET_TILES[id] ?? PRESET_TILES.custom;
+  return <span className="preset__tile" style={{ background: tile.color }}><Icon name={tile.icon} size={13} /></span>;
+}
 
 /** What this device can write. Null until it is known. */
 function useAble(ratio: string, o: Output): Able | null {
@@ -72,16 +79,15 @@ export function ExportForm({ ed, onNow }: { ed: Editor; onNow?(ids: string[]): v
 
   return (
     <div className="exportform">
-      <div className="ratios" role="radiogroup" aria-label="Made for">
-        {PRESETS.map((x) => {
-          const r = ratioValue(x.ratios[0] ?? project.ratio);
-          return (
-            <button key={x.id} type="button" role="radio" aria-checked={x === preset} title={x.full} className={`ratio ${x === preset ? 'is-active' : ''}`} onClick={() => { setOwn({ size: false, rate: false }); set({ ...x.set, preset: x.id }); }}>
-              {x.ratios.length ? <i style={{ width: r > 1 ? 24 : 24 * r, height: r > 1 ? 24 / r : 24 }} /> : <Icon name="sliders" size={18} />}{x.name}
+      <Row label="Preset">
+        <Pop label="Preset" className="chipbtn preset__btn" button={<><PresetTile id={preset.id} /><span className="grow ellipsis">{preset.full}</span></>}>
+          {PRESETS.map((x) => (
+            <button key={x.id} type="button" role="menuitemradio" aria-checked={x === preset} className={`preset__item ${x === preset ? 'is-active' : ''}`} onClick={() => { setOwn({ size: false, rate: false }); set({ ...x.set, preset: x.id }); }}>
+              <PresetTile id={x.id} /><span className="grow">{x.full}</span><span className="preset__ratio">{x.ratios[0] ?? 'Any'}</span>
             </button>
-          );
-        })}
-      </div>
+          ))}
+        </Pop>
+      </Row>
       {ratio && (
         <div className="note exportform__fit">
           <span>{preset.full} is {ratio}, your project is {project.ratio}.</span>

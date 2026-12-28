@@ -3,13 +3,13 @@ import {
   DockviewDefaultTab, DockviewReact, type BuiltInContextMenuItem, type ReactContextMenuItemConfig, type DockviewApi, type DockviewGroupPanel, type DockviewReadyEvent, type DockviewTheme, type GetTabContextMenuItemsParams,
   type IDockviewHeaderActionsProps, type IDockviewPanel, type IDockviewPanelHeaderProps, type SerializedDockview,
 } from 'dockview-react';
-import { createContext, useContext, useEffect, useRef, useState, type FunctionComponent } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type FunctionComponent } from 'react';
 import { Icon } from '../components/Icon';
 import { addWindow, removeWindow } from './windows';
 import { Button, IconButton, MenuItem, Pop } from './ui';
 import type { View } from './useEditor';
 
-export const MAIN_PANELS = [['library', 'Library'], ['preview', 'Preview'], ['inspector', 'Properties'], ['timeline', 'Timeline'], ['mixer', 'Mixer'], ['meters', 'Meters'], ['wheels', 'Color wheels'], ['curves', 'Curves'], ['scopes', 'Scopes'], ['export', 'Export'], ['queue', 'Queue'], ['chapters', 'Chapters']] as const;
+export const MAIN_PANELS = [['library', 'Library'], ['preview', 'Preview'], ['inspector', 'Properties'], ['timeline', 'Timeline'], ['mixer', 'Mixer'], ['meters', 'Meters'], ['wheels', 'Color wheels'], ['curves', 'Curves'], ['scopes', 'Scopes'], ['export', 'Export'], ['queue', 'Queue'], ['chapters', 'Chapters'], ['keys', 'Keyframes'], ['history', 'History']] as const;
 export type MainPanel = (typeof MAIN_PANELS)[number][0];
 /** A page of the library that is opened as its own panel gets this in front of its name. */
 export const PAGE = 'page:';
@@ -29,7 +29,7 @@ const read = <T,>(key: string, fallback: T): T => {
   try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback; } catch { return fallback; }
 };
 
-const THEME: DockviewTheme = { name: 'editor', className: 'dockview-theme-abyss', colorScheme: 'dark', gap: 8 };
+const themeFor = (gap: number): DockviewTheme => ({ name: 'editor', className: 'dockview-theme-abyss', colorScheme: 'dark', gap });
 
 /* ---------- Ready-made layouts ---------- */
 
@@ -37,7 +37,7 @@ function add(api: DockviewApi, id: string, position?: Place, size: { initialWidt
   const page = id.startsWith(PAGE);
   const title = page ? id.slice(PAGE.length) : MAIN_PANELS.find(([p]) => p === id)![1];
   return api.addPanel({
-    id, title, component: page ? 'page' : id, params: page ? { page: title } : undefined, minimumWidth: 180, minimumHeight: 120, position, ...size,
+    id, title, component: page ? 'page' : id, params: page ? { page: title } : undefined, minimumWidth: 180, minimumHeight: id === 'timeline' ? 72 : 120, position, ...size,
   });
 }
 
@@ -46,19 +46,25 @@ const PRESETS: { name: string; build(api: DockviewApi): void }[] = [
     add(api, 'preview');
     add(api, 'timeline', { referencePanel: 'preview', direction: 'below' }, { initialHeight: api.height * 0.4 });
     add(api, 'library', { referencePanel: 'preview', direction: 'left' }, { initialWidth: 300 });
-    add(api, 'inspector', { referencePanel: 'preview', direction: 'right' }, { initialWidth: 310 });
+    add(api, 'inspector', { referencePanel: 'preview', direction: 'right' }, { initialWidth: 360 });
   } },
   { name: 'Big timeline', build: (api) => {
     add(api, 'preview');
     add(api, 'timeline', { referencePanel: 'preview', direction: 'below' }, { initialHeight: api.height * 0.58 });
     add(api, 'library', { referencePanel: 'preview', direction: 'left' }, { initialWidth: 300 });
-    add(api, 'inspector', { referencePanel: 'preview', direction: 'right' }, { initialWidth: 310 });
+    add(api, 'inspector', { referencePanel: 'preview', direction: 'right' }, { initialWidth: 360 });
   } },
   { name: 'Vertical video', build: (api) => {
     add(api, 'library');
     add(api, 'preview', { referencePanel: 'library', direction: 'right' }, { initialWidth: api.width * 0.36 });
     add(api, 'timeline', { referencePanel: 'library', direction: 'below' }, { initialHeight: api.height * 0.45 });
     add(api, 'inspector', { referencePanel: 'library', direction: 'right' }, { initialWidth: api.width * 0.3 });
+  } },
+  { name: 'Tall preview', build: (api) => {
+    add(api, 'library');
+    add(api, 'inspector', { referencePanel: 'library', direction: 'right' }, { initialWidth: api.width * 0.3 });
+    add(api, 'timeline', { direction: 'below' }, { initialHeight: api.height * 0.4 });
+    add(api, 'preview', { direction: 'right' }, { initialWidth: api.width * 0.38 });
   } },
   { name: 'Focus', build: (api) => {
     add(api, 'preview');
@@ -120,6 +126,8 @@ const HOME: Record<Exclude<MainPanel, 'timeline'>, [string, Direction][]> = {
   export: [['preview', 'right'], ['timeline', 'above']],
   queue: [['preview', 'left'], ['export', 'below'], ['timeline', 'above']],
   chapters: [['inspector', 'within'], ['preview', 'right'], ['timeline', 'above']],
+  keys: [['timeline', 'right'], ['preview', 'below']],
+  history: [['inspector', 'within'], ['preview', 'right'], ['timeline', 'above']],
 };
 function homeOf(api: DockviewApi, id: string): Place | undefined {
   if (id === 'timeline') return { direction: 'below' };
@@ -129,7 +137,7 @@ function homeOf(api: DockviewApi, id: string): Place | undefined {
 }
 
 const homeSize = (api: DockviewApi, id: string) =>
-  id === 'timeline' ? { initialHeight: api.height * 0.4 } : id === 'mixer' || id === 'meters' || id === 'wheels' || id === 'curves' ? { initialHeight: 250 } : id === 'scopes' ? { initialHeight: 220, initialWidth: 300 } : id === 'preview' ? {} : { initialWidth: 300 };
+  id === 'timeline' ? { initialHeight: api.height * 0.4 } : id === 'mixer' || id === 'meters' || id === 'wheels' || id === 'curves' ? { initialHeight: 250 } : id === 'keys' ? { initialWidth: 480, initialHeight: 250 } : id === 'scopes' ? { initialHeight: 220, initialWidth: 300 } : id === 'preview' ? {} : { initialWidth: 300 };
 
 export function openPanel(api: DockviewApi, id: string) {
   const panel = api.getPanel(id);
@@ -281,13 +289,14 @@ export function useDock(say: (text: string, ok?: boolean) => void, view: View) {
 }
 export type Dock = ReturnType<typeof useDock>;
 
-export function DockArea({ dock: d, components }: { dock: Dock; components: Record<string, FunctionComponent<{ params: { page?: string } }>> }) {
+export function DockArea({ dock: d, components, gap = 8 }: { dock: Dock; components: Record<string, FunctionComponent<{ params: { page?: string } }>>; gap?: number }) {
+  const theme = useMemo(() => themeFor(gap), [gap]);
   const { locked } = d.prefs;
   return (
     <Locked.Provider value={locked}>
-      <DockviewReact className="dockarea" theme={THEME} components={components} onReady={d.onReady} defaultTabComponent={Tab}
+      <DockviewReact className="dockarea" theme={theme} components={components} onReady={d.onReady} defaultTabComponent={Tab}
         rightHeaderActionsComponent={GroupActions} getTabContextMenuItems={locked ? noMenu : tabMenu} popoutUrl="popout.html" locked={locked} floatingGroupDragHandle="tabbar"
-        disableDnd={locked} floatingGroupBounds="boundedWithinViewport" watermarkComponent={Empty} />
+        disableDnd={locked} dndEdges={{ size: { value: 24, type: 'pixels' }, activationSize: { value: 8, type: 'percentage' } }} floatingGroupBounds="boundedWithinViewport" watermarkComponent={Empty} />
     </Locked.Provider>
   );
 }

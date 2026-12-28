@@ -87,7 +87,7 @@ export function BorderSection({ ed, item }: { ed: Editor; item: Item }) {
   const f = item.frame ?? NO_FRAME;
   const setFrame = (patch: Partial<Frame>, group?: string) => ed.edit({ frame: { ...f, ...patch } }, group);
   return (
-    <Section title="Border" closed={!f.border} onReset={() => ed.edit({ ...noAuto(item, 'frame.border', 'frame.borderColor'), frame: { ...f, border: 0, borderColor: NO_FRAME.borderColor, outside: undefined } })}>
+    <Section title="Border" on={f.border > 0} onToggle={(on) => setFrame({ border: on ? 10 : 0 })} onReset={() => ed.edit({ ...noAuto(item, 'frame.border', 'frame.borderColor'), frame: { ...f, border: 0, borderColor: NO_FRAME.borderColor, outside: undefined } })}>
       <SliderRow label="Width" min={0} max={100} value={Math.round(f.border)} onChange={(border) => setFrame({ border }, 'frame-border')} keyed={keyedOf(ed, item, 'frame.border')} />
       <ColorField label="Border color" value={f.borderColor} onChange={(borderColor) => setFrame({ borderColor }, 'frame-border-color')} keyed={keyedOf(ed, item, 'frame.borderColor')} />
       <Segmented label="Place of the border" options={['inside', 'outside'] as const} value={f.outside ? 'outside' : 'inside'}
@@ -101,7 +101,7 @@ export function ShadowSection({ ed, item }: { ed: Editor; item: Item }) {
   const setFrame = (patch: Partial<Frame>, group?: string) => ed.edit({ frame: { ...f, ...patch } }, group);
   const { shadow, shadowColor, shadowBlur, shadowX, shadowY } = NO_FRAME;
   return (
-    <Section title="Shadow" closed={!f.shadow} onReset={() => ed.edit({ ...noAuto(item, 'frame.shadow', 'frame.shadowColor', 'frame.shadowBlur', 'frame.shadowX', 'frame.shadowY'), frame: { ...f, shadow, shadowColor, shadowBlur, shadowX, shadowY } })}>
+    <Section title="Shadow" on={f.shadow > 0} onToggle={(on) => setFrame({ shadow: on ? 50 : 0 })} onReset={() => ed.edit({ ...noAuto(item, 'frame.shadow', 'frame.shadowColor', 'frame.shadowBlur', 'frame.shadowX', 'frame.shadowY'), frame: { ...f, shadow, shadowColor, shadowBlur, shadowX, shadowY } })}>
       <SliderRow label="Strength" min={0} max={100} value={Math.round(f.shadow)} onChange={(v) => setFrame({ shadow: v }, 'frame-shadow')} keyed={keyedOf(ed, item, 'frame.shadow')} />
       <ColorField label="Shadow color" value={f.shadowColor} onChange={(v) => setFrame({ shadowColor: v }, 'frame-shadow-color')} keyed={keyedOf(ed, item, 'frame.shadowColor')} />
       <SliderRow label="Blur" min={0} max={100} value={Math.round(f.shadowBlur)} onChange={(v) => setFrame({ shadowBlur: v }, 'frame-shadow-blur')} keyed={keyedOf(ed, item, 'frame.shadowBlur')} />

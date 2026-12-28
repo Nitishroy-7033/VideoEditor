@@ -7,9 +7,9 @@ import {
   addPoint, cleanGrade, curveReader, FALSE_COLORS, gradeChange, HUE_CURVES, hueReader, isHueCurve, isIdle, movePoint, NO_GRADE, removePoint, SKIN, startCurve, takesGrade, ungraded, VALUE_CURVES, withCurve,
   type CurveKey, type Grade, type Only, type Point,
 } from '../model/grade';
-import { READY_LOOKS } from '../model/lut';
+import { LUT_GROUPS, READY_LOOKS } from '../model/lut';
 import { noAuto, NO_WHEEL, NO_WHEELS, posed, type Adjust, type Item, type Wheel, type Wheels } from '../model/project';
-import { Button, IconButton, Keyable, KeyButton, MenuItem, PointCurve, Pop, Range, Section, Segmented, SliderRow, SpanRow, type Keyed } from './ui';
+import { PinGroup, Button, IconButton, Keyable, KeyButton, MenuItem, PointCurve, Pop, Range, Section, Segmented, SliderRow, SpanRow, type Keyed } from './ui';
 import { keyedOf, tc, useTimeIf, type Editor } from './useEditor';
 
 /* ---------- Adjust ---------- */
@@ -28,6 +28,7 @@ export function AdjustPanel({ ed, item }: { ed: Editor; item: Item }) {
         <h2>Adjust Colors</h2>
         <button type="button" className="link" onClick={() => ed.edit({ ...gradeChange(item, NO_GRADE), ...noAuto(ungraded(item), 'opacity'), opacity: 1 })}>Reset all</button>
       </header>
+      <PinGroup name="adjust">
       {!text && (
         <div className="grid2">
           <Button icon="wand" title="Sets exposure and the highlights wheel for the whole clip, so that grey is grey in the picture at the playhead" disabled={ed.color.busy} onClick={() => void ed.color.auto()}>Auto color</Button>
@@ -89,6 +90,7 @@ export function AdjustPanel({ ed, item }: { ed: Editor; item: Item }) {
           </Button>
         )}
       </Section>
+      </PinGroup>
     </div>
   );
 }
@@ -152,7 +154,7 @@ function OnlyBody({ ed, item }: { ed: Editor; item: Item }) {
 /* ---------- LUTs and presets ---------- */
 
 /** The picture of the clip with each look, small. */
-function useLutPictures(thumb: string | undefined, ids: string[]) {
+export function useLutPictures(thumb: string | undefined, ids: string[]) {
   const [made, setMade] = useState<Record<string, string>>({});
   const list = ids.join();
   useEffect(() => {
@@ -191,14 +193,19 @@ function LutList({ ed, item, thumb, others }: { ed: Editor; item: Item; thumb?: 
     <>
       {lut && !hasLut(lut.id) && <p className="hint">The LUT of this clip is not on this device. Import it again and choose it.</p>}
       {lut && <SliderRow label="Amount" min={0} max={100} value={Math.round(lut.amount * 100)} onChange={(v) => ed.edit({ grade: { ...others, lut: { ...lut, amount: v / 100 } } }, 'lut-amount')} keyed={keyedOf(ed, item, 'grade.lut.amount')} />}
-      <div className="filters">
-        {all.map((l) => (
-          <button key={l.id} type="button" aria-pressed={lut?.id === l.id} title={l.name} className={`filter ${lut?.id === l.id ? 'is-active' : ''}`} onClick={() => choose(l.id)}>
-            <span className="filter__img" style={{ backgroundImage: pictures[l.id] ? `url(${pictures[l.id]})` : undefined }} />
-            <span className="ellipsis">{l.name}</span>
-          </button>
-        ))}
-      </div>
+      {[...(luts.length ? [['Your LUTs', luts] as const] : []), ...LUT_GROUPS.map((g) => [g, READY_LOOKS.filter((l) => l.group === g)] as const)].map(([group, list]) => (
+        <div key={group} className="stack">
+          <span className="caption">{group}</span>
+          <div className="filters">
+            {list.map((l) => (
+              <button key={l.id} type="button" aria-pressed={lut?.id === l.id} title={l.name} className={`filter ${lut?.id === l.id ? 'is-active' : ''}`} onClick={() => choose(l.id)}>
+                <span className="filter__img" style={{ backgroundImage: pictures[l.id] ? `url(${pictures[l.id]})` : undefined }} />
+                <span className="ellipsis">{l.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
       <div className="grid2">
         <Button icon="plus" title="Files with .cube at the end" onClick={() => file.current?.click()}>Import LUT</Button>
         {own && <Button icon="trash" title="Clips that use it keep it" onClick={() => removeLut(own.id)}>Remove</Button>}

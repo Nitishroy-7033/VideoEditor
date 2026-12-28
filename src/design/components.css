@@ -7,7 +7,7 @@
 }
 .btn--soft { background: var(--panel-head); border-color: var(--line); }
 .btn--soft:hover:not(:disabled) { background: var(--raised); }
-.btn--primary { min-height: var(--control-l); background: var(--primary); color: var(--ink); font-weight: 600; }
+.btn--primary { min-height: var(--control-l); background: var(--primary); color: var(--on-primary); font-weight: 600; }
 .btn--primary:hover:not(:disabled) { background: var(--primary-hover); }
 .btn--danger { background: var(--bad-fill); color: var(--ink-light); }
 .btn.is-on { background: var(--raised); border-color: var(--accent); }
@@ -75,7 +75,19 @@ input.scrub:focus { cursor: text; user-select: text; }
 .swatchbox { position: relative; display: flex; align-items: center; gap: var(--space-8); height: var(--control-l); padding: 0 var(--space-8); }
 .swatchbox__hex { flex: 1; width: 0; min-width: 0; padding: 0; border: 0; background: none; outline: none; font-size: var(--type-small); }
 .swatch { position: relative; flex-shrink: 0; width: 18px; height: 18px; border-radius: 50%; box-shadow: 0 0 0 1px var(--line-strong); cursor: pointer; }
-.swatch input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+button.swatch { padding: 0; border: 0; }
+button.swatch::after { content: ''; position: absolute; inset: -7px; }
+button.swatch[aria-expanded='true'] { box-shadow: 0 0 0 2px var(--inset), 0 0 0 3px var(--text); }
+/* The color picker, opened by the dot of a <ColorField>. */
+.pop:has(.picker) { width: 252px; }
+.picker { display: grid; gap: var(--space-10); padding: var(--space-6); }
+.picker__area { position: relative; height: 140px; border-radius: var(--radius); background-image: var(--scale-shade); cursor: crosshair; touch-action: none; }
+.picker__dot { position: absolute; width: 14px; height: 14px; margin: -7px; padding: 0; border: 2px solid var(--ink-light); border-radius: 50%; background: none; box-shadow: 0 0 0 1px var(--shade-strong); cursor: grab; }
+.picker__line { display: flex; align-items: center; gap: var(--space-8); }
+.picker__line > .range, .picker__line > .seg { flex: 1; }
+.picker__colors { display: grid; grid-template-columns: repeat(auto-fill, 20px); gap: var(--space-8); padding-top: var(--space-6); }
+.picker__colors button { width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-s); box-shadow: 0 0 0 1px var(--line-strong); }
+.picker__colors button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--text); }
 .addline { display: flex; align-items: center; justify-content: space-between; height: var(--control-l); padding: 0 var(--space-10); }
 .optional { display: flex; align-items: center; gap: var(--space-4); }
 .optional .swatchbox, .optional .select { flex: 1; }
@@ -87,10 +99,10 @@ input.scrub:focus { cursor: text; user-select: text; }
 .seg__opt.is-active { background: var(--raised); color: var(--text); }
 .seg__opt.is-used { text-decoration: underline 2px var(--value); text-underline-offset: 4px; }
 
-.switch { position: relative; flex-shrink: 0; width: 34px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-pill); background: var(--inset); box-shadow: inset 0 0 0 1px var(--line-strong); }
-.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--ink-light); transition: translate var(--fast) var(--ease); }
+.switch { position: relative; flex-shrink: 0; width: 26px; height: 14px; padding: 0; border: 0; border-radius: var(--radius-pill); background: var(--inset); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--ink-light); transition: translate var(--fast) var(--ease); }
 .switch[aria-checked='true'] { background: var(--ok); box-shadow: none; }
-.switch[aria-checked='true']::after { translate: 14px 0; }
+.switch[aria-checked='true']::after { translate: 12px 0; }
 .switchrow { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); min-height: var(--control); }
 
 .dots { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-8); }
@@ -113,8 +125,20 @@ input.scrub:focus { cursor: text; user-select: text; }
 .range--vertical::-webkit-slider-runnable-track { width: 20px; height: 100%; }
 .range--vertical::-webkit-slider-thumb { width: 18px; height: 10px; margin: 0 1px; background: linear-gradient(var(--ink), var(--ink)) center / 10px 1px no-repeat var(--ink-light); }
 
-.srow { display: grid; grid-template-columns: 94px minmax(0, 1fr) 46px; align-items: center; gap: var(--space-10); min-height: var(--control-s); }
-.srow__label { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); color: var(--text-2); }
+.srow { display: grid; grid-template-columns: 88px minmax(0, 1fr) 54px 16px 16px; align-items: center; gap: var(--space-10); min-height: var(--control-s); }
+.srow__label { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-4); text-align: right; color: var(--text-2); }
+.srow > .keybtn, .srow > .srow__nokey { grid-column: 4; }
+/* Every row ends with the same two columns: the diamond, then the reset. So they stand in line under the head of the group. */
+.row__reset, .row__noreset { width: 16px; height: 16px; }
+.row__reset { color: var(--text-3); border-radius: var(--radius-s); }
+.row__reset:hover { background: none; color: var(--text); }
+.pairrow { display: grid; grid-template-columns: 88px minmax(0, 1fr) 16px 16px; align-items: center; gap: var(--space-10); }
+.pairrow__label { text-align: right; color: var(--text-2); }
+.pairrow__pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-width: 0; gap: var(--space-12); }
+.pairrow__cell { display: flex; align-items: center; gap: var(--space-6); min-width: 0; }
+.pairrow__cell > em { flex-shrink: 0; color: var(--text-2); font-style: normal; }
+.pairrow__cell > .nfield { flex: 1; }
+.pairrow .nfield__box { height: var(--control-s); }
 /* The diamond is always there, but quiet until its value has keyframes. */
 .keybtn { position: relative; display: grid; place-items: center; flex-shrink: 0; width: 16px; height: 16px; padding: 0; border: 0; background: none; color: var(--text-3); }
 .keybtn:hover { color: var(--text); }
@@ -123,12 +147,12 @@ input.scrub:focus { cursor: text; user-select: text; }
 .keyable { display: flex; align-items: center; gap: var(--space-6); min-width: 0; }
 .keyable > :first-child { flex: 1; min-width: 0; }
 .nfield__box > .keybtn { width: 12px; margin-right: calc(-1 * var(--space-4)); }
-@media (hover: none) { .srow { grid-template-columns: 112px minmax(0, 1fr) 46px; } .keybtn { width: 24px; height: 24px; } }
+@media (hover: none) { .srow { grid-template-columns: 112px minmax(0, 1fr) 54px 24px 24px; } .pairrow, .frow--tools { grid-template-columns: 112px minmax(0, 1fr) 24px 24px; } .row__reset, .row__noreset { width: 24px; height: 24px; } .keybtn { width: 24px; height: 24px; } }
 .srow .range { width: 100%; }
 .srow .grow { grid-column: 2; }
 /* A choice with the button that uses it. */
 .pickrow { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; align-items: center; gap: var(--space-6) var(--space-10); }
-.srow__num { width: 46px; height: var(--control-s); padding: 0 var(--space-4); text-align: center; font-family: var(--font-mono); font-size: var(--type-small); }
+.srow__num { width: 54px; height: var(--control-s); padding: 0 var(--space-4); text-align: center; font-family: var(--font-mono); font-size: var(--type-small); }
 
 /* Two grips on one line: two sliders lie on each other, and only their grips can be touched. */
 .span { position: relative; height: 16px; border-radius: var(--radius-xs); background: linear-gradient(90deg, var(--app) var(--a), var(--value) var(--a) var(--b), var(--app) var(--b)) center / 100% 2px no-repeat; }
@@ -162,13 +186,30 @@ input.scrub:focus { cursor: text; user-select: text; }
 .panel-lock:disabled .panel-body { opacity: .5; }
 .panel-body > .sect:first-child { padding-top: 0; border-top: 0; }
 .sect { display: flex; flex-direction: column; gap: var(--space-10); padding-top: var(--space-12); border-top: 1px solid var(--line); }
-.sect__head { display: flex; align-items: center; justify-content: space-between; }
-.sect__head h3 { font-size: var(--type-body); }
-.sect__tools { display: inline-flex; gap: var(--space-8); }
+.sect__head { position: relative; display: flex; align-items: center; gap: var(--space-8); min-height: var(--control-s); }
+.sect__head > :is(.switch, .sect__tools) { position: relative; z-index: 1; }
+.sect__fold { position: absolute; inset: 0; padding: 0; border: 0; border-radius: var(--radius); background: none; cursor: pointer; }
+.sect__fold:hover ~ h3, .sect__head:hover h3 { color: var(--text); }
+.sect__tools .ibtn { width: 16px; height: 16px; color: var(--text-3); }
+.sect__tools .ibtn:disabled { opacity: .35; background: none; }
+/* The pin shows on hover and stays while the group is pinned. */
+.sect__pin { opacity: 0; }
+.sect__head:hover .sect__pin, .sect__pin:focus-visible, .sect__pin.is-active { opacity: 1; }
+.sect__tools .sect__pin.is-active { color: var(--accent); background: none; }
+@media (hover: none) { .sect__pin { opacity: 1; } }
+.sect__head h3 { flex: 1; min-width: 0; font-size: var(--type-body); }
+.sect.is-off .sect__head h3 { color: var(--text-2); }
+.sect__tools { display: inline-flex; align-items: center; gap: var(--space-4); }
 .sect__body { display: flex; flex-direction: column; gap: var(--space-8); }
 .form { display: flex; flex-direction: column; gap: var(--space-10); }
-.frow { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: start; gap: var(--space-10); }
-.frow__label { padding-top: var(--space-6); color: var(--text-2); }
+.frow { display: grid; grid-template-columns: 88px minmax(0, 1fr); align-items: start; gap: var(--space-10); }
+.frow__label { padding-top: var(--space-6); text-align: right; color: var(--text-2); }
+.frow--tools { grid-template-columns: 88px minmax(0, 1fr) 16px 16px; align-items: center; }
+.frow--tools > .frow__label { padding-top: 0; text-align: right; }
+/* Buttons with an icon that share the whole width. */
+.iconrow { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-4); }
+.iconrow .ibtn { width: 100%; }
+.fliprow { display: flex; align-items: center; gap: var(--space-6); }
 .frow__ctl { display: flex; flex-direction: column; gap: var(--space-8); min-width: 0; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr)); gap: var(--space-6); }
 .grid2 .btn { min-width: 0; padding: 0 var(--space-8); overflow: hidden; }
@@ -185,7 +226,7 @@ input.scrub:focus { cursor: text; user-select: text; }
 .tabs { flex-shrink: 0; display: flex; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); background: var(--inset); }
 .tabs__tab { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-6); height: 36px; padding: 0 var(--space-12); border: 0; border-right: 1px solid var(--line); background: none; color: var(--text-2); font-weight: 500; white-space: nowrap; }
 .tabs__tab:hover { color: var(--text); }
-.tabs__tab.is-active { background: var(--panel); color: var(--text); }
+.tabs__tab.is-active { background: var(--panel); color: var(--text); box-shadow: inset 0 -2px var(--accent); }
 .tabs__tab.is-active .ico:first-child { color: var(--accent); }
 .tabs__tab:focus-visible { outline-offset: -2px; }
 
@@ -260,6 +301,8 @@ input.scrub:focus { cursor: text; user-select: text; }
 .dialog__head h2 { font-size: var(--type-head); }
 .dialog .note { margin: 0; }
 .dialog__facts { margin: 0; color: var(--text-2); }
+.dialog__foot { display: flex; justify-content: flex-end; gap: var(--space-8); }
+.dialog .cards { padding: 0; }
 .dialog__place { overflow-wrap: anywhere; user-select: text; }
 .dialog__bar, .worknote progress { appearance: none; width: 100%; height: 4px; border: 0; border-radius: var(--radius-xs); overflow: hidden; background: var(--app); }
 .dialog__bar::-webkit-progress-bar, .worknote progress::-webkit-progress-bar { background: transparent; }
@@ -272,12 +315,38 @@ input.scrub:focus { cursor: text; user-select: text; }
 .curvebox__line { fill: none; stroke: var(--value); stroke-width: 2.5; }
 .curvebox circle { fill: var(--text); cursor: grab; }
 
+/* ---------- Gradient ---------- */
+.gradient { display: grid; gap: var(--space-8); min-width: 0; }
+.gradient .keyable { min-width: 0; }
+.gradient__strip { position: relative; flex: 1; height: var(--control-s); margin: 0 var(--space-6); border-radius: var(--radius); box-shadow: 0 0 0 1px var(--line-strong); cursor: copy; touch-action: none; }
+.gradient__dot { position: absolute; top: 50%; width: 14px; height: 24px; padding: 0; border: 2px solid var(--ink-light); border-radius: var(--radius-s); box-shadow: 0 0 0 1px var(--shade-strong); transform: translate(-50%, -50%); cursor: ew-resize; touch-action: none; }
+.gradient__dot.is-active { z-index: 1; height: 30px; box-shadow: 0 0 0 1px var(--shade-strong), 0 0 0 3px var(--accent); }
+
+/* ---------- Shares of a whole ---------- */
+.share { display: grid; gap: var(--space-10); }
+.share__bar { display: flex; gap: var(--space-2); height: 12px; overflow: hidden; border-radius: var(--radius-s); }
+.share__part { flex: 1 1 0; min-width: 3px; background: var(--kind-video); }
+.share__part--audio { background: var(--kind-audio); }
+.share__part--image { background: var(--kind-text); }
+.share__part--copy { background: var(--kind-effect); }
+.share__part--other { background: var(--text-3); }
+/* Stripes, so parts next to each other can be told apart without their color. */
+:is(.share__bar .share__part:nth-child(even), .share__list li:nth-child(even) .share__part) { background-image: repeating-linear-gradient(135deg, var(--shade) 0 3px, transparent 3px 7px); }
+.share__list { display: grid; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
+.share__list li { display: flex; align-items: center; gap: var(--space-8); }
+.share__list span { flex: 1; color: var(--text-2); }
+.share__list .share__part { flex: none; width: 10px; height: 10px; border-radius: var(--radius-xs); }
+.share__list :is(b, em) { font: 500 var(--type-small) var(--font-mono); }
+.share__list em { width: 40px; color: var(--text-3); text-align: right; }
+
 /* ---------- Larger parts for fingers ---------- */
 @media (pointer: coarse) {
   .ibtn { width: var(--touch); height: var(--touch); }
+  .row__reset, .sect__tools .ibtn { position: relative; width: 24px; height: 24px; }
+  .row__reset::before, .sect__tools .ibtn::before { content: ''; position: absolute; inset: -8px; }
   .btn, .seg__opt, :is(.pop, .pop__list) > button { min-height: var(--control-xl); }
   .select, .chipbtn { height: var(--control-xl); }
-  .srow { grid-template-columns: 112px minmax(0, 1fr) 46px; }
+  .srow { grid-template-columns: 112px minmax(0, 1fr) 54px 24px 24px; } .pairrow, .frow--tools { grid-template-columns: 112px minmax(0, 1fr) 24px 24px; }
   .srow__num, .pop__row button { height: var(--control-l); }
   .dots { gap: var(--space-12); }
   .dots button { width: 32px; height: 32px; }

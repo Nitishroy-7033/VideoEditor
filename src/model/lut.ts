@@ -93,19 +93,64 @@ const split = (c: Rgb, dark: Rgb, light: Rgb) => { const y = hold(luma(c)); cons
 /** Black becomes a dark grey and white a light one, like on printed paper. */
 const paper = (c: Rgb, black: number, white: number) => each(c, (v) => black + v * (white - black));
 
-const LOOKS: [id: string, name: string, make: (c: Rgb) => Rgb][] = [
-  ['teal', 'Teal and orange', (c) => split(vivid(punch(c, 0.35), 1.12), [-0.07, 0.015, 0.06], [0.07, 0.015, -0.07])],
-  ['warmfilm', 'Warm film', (c) => paper(split(punch(c, 0.3), [0.02, 0, -0.015], [0.05, 0.02, -0.05]), 0.03, 0.97)],
-  ['coolfilm', 'Cool film', (c) => paper(vivid(split(punch(c, 0.25), [-0.02, 0.01, 0.04], [-0.03, 0.005, 0.03]), 0.88), 0.03, 0.98)],
-  ['faded', 'Faded print', (c) => paper(vivid(split(c, [0.01, 0.01, 0.03], [0.03, 0.015, -0.02]), 0.72), 0.1, 0.93)],
-  ['bleach', 'Bleached', (c) => { const y = luma(c); return punch(vivid(each(c, (v) => v * 0.55 + (y < 0.5 ? 2 * v * y : 1 - 2 * (1 - v) * (1 - y)) * 0.45), 0.55), 0.4); }],
-  ['golden', 'Golden hour', (c) => split(vivid(punch(c, 0.15), 1.1), [0.03, 0.005, -0.03], [0.09, 0.035, -0.1])],
-  ['moon', 'Moonlight', (c) => split(vivid(each(punch(c, 0.3), (v) => v * 0.78), 0.5), [-0.03, 0, 0.07], [-0.07, -0.01, 0.1])],
-  ['silver', 'Silver', (c) => { const y = 0.36 * c[0] + 0.52 * c[1] + 0.12 * c[2]; return punch([y, y, y], 0.6); }],
+/** Warmer with more, cooler with less than 0. */
+const warm = (c: Rgb, by: number) => each(c, (v, i) => v + [by, by * 0.3, -by][i]);
+/** Below 1: the middle gets brighter. */
+const gamma = (c: Rgb, g: number) => each(c, (v) => hold(v) ** g);
+/** The darkest parts become black. */
+const crush = (c: Rgb, black: number) => each(c, (v) => hold((v - black) / (1 - black)));
+/** The picture in one color, as bright as before. `by`: how much, 0 to 1. */
+const tint = (c: Rgb, color: Rgb, by: number) => { const y = luma(c); const k = luma(color) || 1; return each(c, (v, i) => v + (hold((y * color[i]) / k) - v) * by); };
+const grey = (c: Rgb, mix: Rgb = [0.2126, 0.7152, 0.0722]): Rgb => { const y = c[0] * mix[0] + c[1] * mix[1] + c[2] * mix[2]; return [y, y, y]; };
+
+/** The groups of the looks, in the order they are shown. */
+export const LUT_GROUPS = ['Cinematic', 'Film', 'Warm', 'Cool', 'Vintage', 'Moody', 'Black and white', 'Tints'] as const;
+export type LutGroup = (typeof LUT_GROUPS)[number];
+
+const LOOKS: [id: string, name: string, group: LutGroup, make: (c: Rgb) => Rgb][] = [
+  ['teal', 'Teal and orange', 'Cinematic', (c) => split(vivid(punch(c, 0.35), 1.12), [-0.07, 0.015, 0.06], [0.07, 0.015, -0.07])],
+  ['blockbuster', 'Blockbuster', 'Cinematic', (c) => split(vivid(punch(c, 0.5), 1.05), [-0.05, 0.02, 0.07], [0.05, 0.02, -0.04])],
+  ['nightcity', 'Night city', 'Cinematic', (c) => split(vivid(punch(c, 0.3), 1.15), [-0.04, 0.03, 0.08], [0.06, -0.02, 0.05])],
+  ['desert', 'Desert', 'Cinematic', (c) => warm(vivid(punch(c, 0.3), 0.95), 0.06)],
+  ['clean', 'Clean contrast', 'Cinematic', (c) => vivid(punch(c, 0.45), 1.08)],
+  ['warmfilm', 'Warm film', 'Film', (c) => paper(split(punch(c, 0.3), [0.02, 0, -0.015], [0.05, 0.02, -0.05]), 0.03, 0.97)],
+  ['coolfilm', 'Cool film', 'Film', (c) => paper(vivid(split(punch(c, 0.25), [-0.02, 0.01, 0.04], [-0.03, 0.005, 0.03]), 0.88), 0.03, 0.98)],
+  ['portrait', 'Portrait film', 'Film', (c) => paper(warm(vivid(punch(c, 0.15), 0.9), 0.025), 0.02, 0.98)],
+  ['slide', 'Slide film', 'Film', (c) => vivid(punch(c, 0.55), 1.3)],
+  ['cross', 'Cross process', 'Film', (c) => split(vivid(punch(c, 0.4), 1.15), [0, 0.04, 0.08], [0.06, 0.05, -0.1])],
+  ['golden', 'Golden hour', 'Warm', (c) => split(vivid(punch(c, 0.15), 1.1), [0.03, 0.005, -0.03], [0.09, 0.035, -0.1])],
+  ['sunset', 'Sunset', 'Warm', (c) => split(vivid(c, 1.15), [0.04, -0.01, 0.02], [0.1, 0.03, -0.08])],
+  ['amber', 'Amber', 'Warm', (c) => warm(punch(c, 0.2), 0.08)],
+  ['peach', 'Peach skin', 'Warm', (c) => gamma(split(vivid(c, 0.95), [0.02, 0.01, 0], [0.04, 0.02, -0.01]), 0.92)],
+  ['moon', 'Moonlight', 'Cool', (c) => split(vivid(each(punch(c, 0.3), (v) => v * 0.78), 0.5), [-0.03, 0, 0.07], [-0.07, -0.01, 0.1])],
+  ['ice', 'Ice', 'Cool', (c) => gamma(warm(vivid(c, 0.8), -0.07), 0.9)],
+  ['winter', 'Winter', 'Cool', (c) => paper(warm(vivid(punch(c, 0.2), 0.7), -0.05), 0.04, 1)],
+  ['ocean', 'Ocean', 'Cool', (c) => split(vivid(c, 1.1), [-0.04, 0.02, 0.06], [-0.02, 0.03, 0.04])],
+  ['faded', 'Faded print', 'Vintage', (c) => paper(vivid(split(c, [0.01, 0.01, 0.03], [0.03, 0.015, -0.02]), 0.72), 0.1, 0.93)],
+  ['bleach', 'Bleached', 'Vintage', (c) => { const y = luma(c); return punch(vivid(each(c, (v) => v * 0.55 + (y < 0.5 ? 2 * v * y : 1 - 2 * (1 - v) * (1 - y)) * 0.45), 0.55), 0.4); }],
+  ['sepia', 'Sepia', 'Vintage', (c) => paper(tint(c, [1, 0.82, 0.6], 0.85), 0.05, 0.95)],
+  ['seventies', 'Seventies', 'Vintage', (c) => paper(split(vivid(c, 0.85), [0.02, 0.03, -0.02], [0.07, 0.03, -0.08]), 0.08, 0.94)],
+  ['instant', 'Instant photo', 'Vintage', (c) => paper(split(vivid(gamma(c, 0.9), 0.8), [0, 0.03, 0.05], [0.05, 0.02, -0.04]), 0.09, 0.96)],
+  ['forest', 'Dark forest', 'Moody', (c) => crush(split(vivid(c, 0.75), [-0.02, 0.03, 0.01], [0.01, 0.02, -0.02]), 0.06)],
+  ['muted', 'Muted', 'Moody', (c) => paper(vivid(punch(c, 0.2), 0.55), 0.05, 0.92)],
+  ['steel', 'Cold steel', 'Moody', (c) => crush(warm(vivid(punch(c, 0.35), 0.45), -0.04), 0.04)],
+  ['shadow', 'Deep shadows', 'Moody', (c) => gamma(crush(vivid(c, 0.9), 0.08), 1.2)],
+  ['silver', 'Silver', 'Black and white', (c) => { const y = 0.36 * c[0] + 0.52 * c[1] + 0.12 * c[2]; return punch([y, y, y], 0.6); }],
+  ['hardbw', 'Hard black and white', 'Black and white', (c) => crush(punch(grey(c), 0.9), 0.05)],
+  ['softbw', 'Soft black and white', 'Black and white', (c) => paper(grey(c), 0.06, 0.95)],
+  ['redbw', 'Red filter', 'Black and white', (c) => punch(grey(c, [0.7, 0.3, 0]), 0.5)],
+  ['white', 'White', 'Tints', (c) => paper(gamma(vivid(c, 0.75), 0.8), 0.08, 1)],
+  ['blue', 'Blue', 'Tints', (c) => tint(c, [0.45, 0.7, 1], 0.5)],
+  ['green', 'Green', 'Tints', (c) => tint(c, [0.55, 1, 0.55], 0.45)],
+  ['red', 'Red', 'Tints', (c) => tint(c, [1, 0.45, 0.4], 0.45)],
+  ['pink', 'Pink', 'Tints', (c) => tint(c, [1, 0.6, 0.8], 0.45)],
+  ['purple', 'Purple', 'Tints', (c) => tint(c, [0.75, 0.5, 1], 0.45)],
+  ['yellow', 'Yellow', 'Tints', (c) => tint(c, [1, 0.92, 0.5], 0.45)],
+  ['tealtint', 'Teal', 'Tints', (c) => tint(c, [0.4, 0.9, 0.85], 0.45)],
 ];
 const READY = 'look:';
 export const isReady = (id: string) => id.startsWith(READY);
-export const READY_LOOKS = LOOKS.map(([id, name]) => ({ id: READY + id, name }));
+export const READY_LOOKS = LOOKS.map(([id, name, group]) => ({ id: READY + id, name, group }));
 
 /** Undefined when there is none with this name. */
 export function readyLook(id: string, size = 33): Lut | undefined {
@@ -113,6 +158,42 @@ export function readyLook(id: string, size = 33): Lut | undefined {
   if (!found) return undefined;
   const values: number[] = [];
   const at = (i: number) => i / (size - 1);
-  for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) values.push(...found[2]([at(r), at(g), at(b)]));
+  for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) values.push(...found[3]([at(r), at(g), at(b)]));
   return { id, name: found[1], cube: true, size, data: bytes(values), low: [0, 0, 0], high: [1, 1, 1] };
+}
+
+/* ---------- Own looks ---------- */
+
+/** The table of a look as the text of a .cube file, which other programs can read. */
+export function cubeText(l: Lut): string {
+  const f = (v: number) => (v / 255).toFixed(6);
+  const lines = [`TITLE "${l.name.replace(/"/g, "'")}"`, `${l.cube ? 'LUT_3D_SIZE' : 'LUT_1D_SIZE'} ${l.size}`];
+  if (l.low.some((v) => v !== 0) || l.high.some((v) => v !== 1)) lines.push(`DOMAIN_MIN ${l.low.join(' ')}`, `DOMAIN_MAX ${l.high.join(' ')}`);
+  for (let i = 0; i < l.data.length; i += 4) lines.push(`${f(l.data[i])} ${f(l.data[i + 1])} ${f(l.data[i + 2])}`);
+  return `${lines.join('\n')}\n`;
+}
+
+/** The size of the cube that an own look is made with. */
+export const OWN_SIZE = 33;
+/** A picture with every color of a cube: the slices for blue side by side. Red goes right, green goes down. */
+export function cubePicture(size = OWN_SIZE): Uint8ClampedArray<ArrayBuffer> {
+  const out = { data: new Uint8ClampedArray(size ** 3 * 4) };
+  for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) {
+    const i = (g * size * size + b * size + r) * 4;
+    out.data[i] = Math.round((r / (size - 1)) * 255);
+    out.data[i + 1] = Math.round((g / (size - 1)) * 255);
+    out.data[i + 2] = Math.round((b / (size - 1)) * 255);
+    out.data[i + 3] = 255;
+  }
+  return out.data;
+}
+/** A look from that picture after it was changed. */
+export function lutFromPicture(pixels: Uint8ClampedArray, name: string, size = OWN_SIZE): Lut {
+  const data = new Uint8Array(size ** 3 * 4);
+  for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) {
+    const from = (g * size * size + b * size + r) * 4;
+    const to = ((b * size + g) * size + r) * 4;
+    data[to] = pixels[from]; data[to + 1] = pixels[from + 1]; data[to + 2] = pixels[from + 2]; data[to + 3] = 255;
+  }
+  return { id: newId(), name, cube: true, size, data, low: [0, 0, 0], high: [1, 1, 1] };
 }

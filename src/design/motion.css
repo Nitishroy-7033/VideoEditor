@@ -3,8 +3,10 @@
   transition: background var(--fast), color var(--fast), border-color var(--fast), scale var(--fast);
 }
 .chev { transition: rotate var(--fast) var(--ease); }
+.sect__pin { transition: opacity var(--fast); }
 .btn:active:not(:disabled), .card-btn:active:not(:disabled), .ibtn:active { scale: .97; }
 @keyframes beat { to { opacity: .6; } }
+.clip__live i { animation: beat .8s infinite alternate; }
 @keyframes up { from { transform: translateY(40px); opacity: 0; } }
 @keyframes show { from { opacity: 0; translate: 0 -4px; } }
 
@@ -67,3 +69,41 @@ button > .ico { transition: scale .15s; }
 /* ---------- Off ---------- */
 .calm, .calm *, .calm *::before, .calm *::after { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Start screen (editor/Splash.tsx, 5 s): four clips snap onto a line one by one, the tile grows behind them,
+   the white screen opens, the clips swing down like a clapperboard and clap with a flash, the play button draws itself,
+   a light runs over the logo, the name comes letter by letter, then the logo grows and fades into the app. */
+@keyframes clip-in { from { translate: -60px 0; opacity: 0; } 60% { opacity: 1; } }
+@keyframes tile-grow { from { scale: 0; opacity: 0; } 70% { scale: 1.05; } }
+@keyframes screen-open { from { scale: 1 0; } }
+@keyframes clapper { 0% { rotate: -32deg; } 55% { rotate: 3deg; } 75% { rotate: -2deg; } 100% { rotate: 0deg; } }
+@keyframes clap { 0%, 100% { filter: none; } 15% { filter: brightness(1.8) drop-shadow(0 0 6px var(--ink-light)); } }
+@keyframes play-draw { from { stroke-dashoffset: 1; fill-opacity: 0; } 70% { stroke-dashoffset: 0; fill-opacity: 0; } to { stroke-dashoffset: 0; fill-opacity: 1; } }
+@keyframes shine { from { translate: 0 0; opacity: 0; } 20% { opacity: .35; } 80% { opacity: .35; } to { translate: 170px 0; opacity: 0; } }
+@keyframes letter-in { from { opacity: 0; translate: 0 10px; filter: blur(4px); } }
+@keyframes splash-fill { from { transform: scaleX(0); } }
+@keyframes splash-out { to { opacity: 0; } }
+@keyframes logo-away { to { scale: 1.35; opacity: 0; } }
+.splash { animation: splash-out .5s var(--ease) 4.5s forwards; }
+.logo-parts { animation: clap .6s ease-out 2.05s, logo-away .5s var(--ease) 4.5s forwards; }
+.logo-parts rect, .logo-parts path { transform-box: fill-box; transform-origin: center; }
+.logo-parts__clip { animation: clip-in .4s var(--ease) calc(var(--i) * .15s) both; }
+.logo-parts__tile { animation: tile-grow .6s var(--ease) .75s both; }
+.logo-parts__screen { transform-origin: top; animation: screen-open .45s var(--ease) 1.3s both; }
+.logo-parts__clapper { transform-box: view-box; transform-origin: 16px 37px; animation: clapper .7s cubic-bezier(.5, 0, .3, 1) 1.5s both; }
+.logo-parts__play { stroke-dasharray: 1; animation: play-draw .7s ease-out 2.2s both; }
+.logo-parts__shine { opacity: 0; animation: shine .9s ease-in-out 2.9s both; }
+.splash__name span { display: inline-block; animation: letter-in .4s var(--ease) calc(3s + var(--i) * .06s) both; }
+.splash__line { animation: up .6s var(--ease) 3.6s both; }
+.splash__bar i { animation: splash-fill 4.5s linear both; }
+
+/* ---------- The website (src/site) ---------- */
+/* Its logo builds itself as on the start screen, but stays. */
+.site .logo-parts { animation: clap .6s ease-out 2.05s; }
+.mock__p { transition: left var(--slow) var(--ease), top var(--slow) var(--ease), width var(--slow) var(--ease), height var(--slow) var(--ease), opacity var(--normal), scale var(--normal); }
+.device { transition: width var(--slow) var(--ease), aspect-ratio var(--slow) var(--ease); }
+.navlink, .tl__clip, .cut__clip, .cut__edge { transition: color var(--fast), opacity var(--fast), box-shadow var(--fast), background var(--fast); }
+.cap span { transition: opacity var(--fast), color var(--fast); }
+.job__bar i { transition: width var(--fast) linear; }
+@keyframes nudge { 50% { translate: 0 5px; } }
+.hero__hint .ico { animation: nudge 1.6s var(--ease) infinite; }

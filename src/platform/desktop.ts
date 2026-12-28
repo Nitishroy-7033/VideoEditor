@@ -1,6 +1,15 @@
 // Desktop: the Electron main process asks for the place and writes straight to the disk, so any size works.
 import type { PlatformAdapter, SaveFile } from './types';
 
+/** A newer version on GitHub, and how far it is. */
+export interface UpdateState { state: 'none' | 'available' | 'downloading' | 'ready' | 'failed'; version?: string; percent?: number }
+
+/** What happens on the way from the phone. `done` and `total` are bytes. */
+export type LinkEvent =
+  | { kind: 'phone'; name: string }
+  | { kind: 'begin' | 'progress'; id: string; title: string; done: number; total: number }
+  | { kind: 'ready' | 'cut'; id: string; title: string };
+
 interface DesktopBridge {
   saveOpen(name: string): Promise<number | null>;
   saveFolder(names: string[]): Promise<number[] | null>;
@@ -12,6 +21,17 @@ interface DesktopBridge {
   zoom(factor: number): void;
   windowDo(what: 'minimize' | 'large' | 'close'): void;
   onLarge(cb: (large: boolean) => void): () => void;
+  updateDo(what: 'download' | 'install'): void;
+  /** Lets the phone connect. `url` goes into the QR code. `waiting`: transfers that were not opened yet. */
+  linkOpen(fresh: boolean): Promise<{ url: string; name: string; waiting: { id: string; title: string }[] }>;
+  linkClose(): Promise<void>;
+  linkSizes(id: string): Promise<number[]>;
+  linkRead(id: string, file: number, at: number, length: number): Promise<Uint8Array>;
+  linkForget(id: string): Promise<void>;
+  /** Answers what the phone asks for. */
+  onLinkAsk(answer: (what: string) => unknown): () => void;
+  onLink(cb: (e: LinkEvent) => void): () => void;
+  onUpdate(cb: (state: UpdateState) => void): () => void;
 }
 
 declare global {

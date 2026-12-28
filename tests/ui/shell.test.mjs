@@ -25,6 +25,101 @@ test('every screen opens and keeps the project, the time and the selection', asy
   }
 });
 
+test('settings: the design system shows every part and changes nothing of the app', async () => {
+  for (const [name, size] of [['desktop', undefined], ['phone', PHONE]]) {
+    const app = await openApp(browser, { size });
+    const before = await app.ed((e) => e.settings);
+    await app.ed((e) => e.setAdjusting(true));
+    const box = app.page.getByRole('dialog', { name: 'Settings' });
+    await box.getByRole('button', { name: 'Design system' }).click();
+    await box.getByRole('heading', { name: 'Panel parts' }).waitFor();
+    assert.ok(await box.locator('.setpage__body').evaluate((el) => el.scrollWidth <= el.clientWidth), `${name}: nothing is cut off at the side`);
+    await app.shot(`${name}-design-system`);
+    await box.getByRole('switch', { name: 'Face tracking' }).click();
+    assert.deepEqual(await app.ed((e) => e.settings), before, name);
+    await box.getByLabel('Find a setting', { exact: true }).fill('tokens');
+    await box.getByRole('button', { name: 'Show', exact: true }).click();
+    await box.getByRole('heading', { name: 'Panel parts' }).waitFor();
+    await app.healthy();
+  }
+});
+
+test('color picker: the area, the numbers and the offered colors, one step to undo, also inside the settings', async () => {
+  const app = await openApp(browser);
+  const { page } = app;
+  await app.ed((e) => e.addText());
+  await app.ed((e) => e.setSelected(e.project.items[0].id));
+  const color = () => app.ed((e) => e.project.items[0].text.color);
+  const first = await color();
+  const field = page.getByRole('button', { name: 'Text color', exact: true });
+  await field.click();
+  const picker = page.getByRole('dialog', { name: 'Choose a color' });
+  const box = await picker.locator('.picker__area').boundingBox();
+  await page.mouse.move(box.x + 20, box.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + 40, { steps: 4 });
+  await page.mouse.move(box.x + box.width + 30, box.y - 10, { steps: 4 });
+  await page.mouse.up();
+  assert.equal(await color(), '#FF0000', 'the corner at the right top is the pure color');
+  await app.shot('desktop-color-picker');
+  await app.ed((e) => e.undo());
+  // On a busy computer the page shows the undo a little later. One undo still has to be enough.
+  await page.waitForFunction((c) => window.editor.project.items[0].text.color === c, first, { timeout: 5000 }).catch(() => {});
+  assert.equal(await color(), first, 'a drag is one step');
+  await picker.getByRole('radio', { name: 'Numbers: HSL' }).click();
+  for (const [name, n] of [['Lightness', 50], ['Saturation', 100], ['Hue', 240]]) await picker.getByRole('spinbutton', { name, exact: true }).fill(String(n));
+  assert.equal(await color(), '#0000FF');
+  await picker.getByRole('group', { name: 'Brand colors' }).getByRole('button').first().click();
+  assert.equal(await color(), '#FF7A3D');
+  await picker.getByRole('slider', { name: 'Saturation and brightness' }).press('ArrowDown');
+  assert.notEqual(await color(), '#FF7A3D', 'the arrow keys move the dot');
+  await page.keyboard.press('Escape');
+  await picker.waitFor({ state: 'detached' });
+  // The settings cover the page. What opens from them has to lie over them, and Esc closes only that.
+  await app.ed((e) => e.setAdjusting(true));
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await settings.getByRole('button', { name: 'Appearance' }).click();
+  await settings.getByRole('button', { name: 'Own color', exact: true }).click();
+  await picker.getByRole('group', { name: 'Brand colors' }).getByRole('button').first().click();
+  assert.equal(await app.ed((e) => e.settings.accent), '#FF7A3D');
+  await page.keyboard.press('Escape');
+  await picker.waitFor({ state: 'detached' });
+  assert.ok(await settings.isVisible(), 'the settings stay open');
+  await settings.getByRole('button', { name: 'New clips' }).click();
+  await app.pick('Text font', 'Georgia');
+  assert.equal(await app.ed((e) => e.settings.font), 'Georgia');
+  await app.healthy();
+});
+
+test('phone: the color picker fits', async () => {
+  const app = await openApp(browser, { size: PHONE });
+  await app.ed((e) => e.setAdjusting(true));
+  await app.page.getByRole('button', { name: 'Appearance' }).click();
+  await app.page.getByRole('button', { name: 'Own color', exact: true }).click();
+  const box = await app.page.getByRole('dialog', { name: 'Choose a color' }).boundingBox();
+  assert.ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= PHONE.width && box.y + box.height <= PHONE.height, JSON.stringify(box));
+  await app.shot('phone-color-picker');
+  await app.healthy();
+});
+
+test('place: buttons put a clip at the edges and in the middle of the picture', async () => {
+  const app = await openApp(browser, { files: ['photo.png'] });
+  await app.ed((e) => { e.setSelected(e.project.items[0].id); e.edit({ scale: 0.5, turn: 90 }); });
+  const place = (name) => app.page.getByRole('group', { name: 'Place in the picture' }).getByRole('button', { name }).click();
+  const at = () => app.ed((e) => [e.project.items[0].x, e.project.items[0].y]);
+  await app.shot('desktop-place');
+  await place('To the left edge');
+  await place('To the bottom edge');
+  const [x, y] = await at();
+  assert.ok(x < 0.5 && y > 0.5, `${x}, ${y}`);
+  await place('To the right edge');
+  assert.ok(Math.abs((await at())[0] - (1 - x)) < 1e-6, 'as far from the right as from the left');
+  await place('To the middle, sideways');
+  await place('To the middle, up and down');
+  assert.deepEqual(await at(), [0.5, 0.5]);
+  await app.healthy();
+});
+
 test('J, K and L play backwards, stop and play', async () => {
   const app = await openApp(browser, { files: ['scenes.mp4'] });
   await app.ed((e) => e.setSelected(null));
@@ -56,7 +151,7 @@ test('phone: every screen and every tool opens and fits', async () => {
     await app.view(name);
     assert.equal(await app.ed((e) => e.selected), id, `${name} keeps the selection`);
     await app.shot(`phone-${name.toLowerCase()}-clip`);
-    const seen = ['Done', 'Split', 'Duplicate', 'Take sound', 'Copy colors', 'Delete', 'Settings'];
+    const seen = ['Done', 'Split', 'Duplicate', 'Take sound', 'Copy colors', 'Delete', 'Settings', 'Find']; // the last two open a window, not a sheet
     // First the tools of the clip, then those that are there without one.
     for (const own of [true, false]) {
       if (!own) await app.ed((e) => e.setSelected(null));
@@ -125,9 +220,56 @@ test('phone: the home page fits and opens a project', async () => {
   await app.page.getByRole('button', { name: 'Home: all projects' }).click();
   await app.page.locator('.home--phone .ptile').waitFor();
   await app.shot('phone-home');
+  // Search, sort and backup wrap to a second line instead of going out of the page.
+  const over = await app.page.locator('.home__head').evaluate((h) => h.scrollWidth - h.clientWidth);
+  assert.ok(over <= 0, `the tools of the projects are ${over} pixels too wide`);
   await app.healthy();
   await app.page.getByRole('button', { name: 'Open Project 1' }).click();
   await app.page.waitForFunction(() => !window.editor.home);
   await app.healthy();
+});
+test('phone, sideways and tablet: a sheet keeps the picture, the play button and the screens, and can be made larger', async () => {
+  for (const size of [PHONE, { width: 844, height: 390 }, { width: 768, height: 1024 }]) {
+    const app = await openApp(browser, { size });
+    const p = app.page;
+    const name = `${size.width}x${size.height}`;
+    await p.getByRole('button', { name: 'Add a video' }).waitFor();
+    await app.load(['scenes.mp4']);
+    await app.ed((e) => e.setSelected(null));
+    await p.locator('.mb__tool', { hasText: /^Media$/ }).click();
+    const sheet = p.getByRole('dialog', { name: 'Media' });
+    await sheet.waitFor();
+    await p.waitForTimeout(300); // the sheet slides in
+    await app.shot(`sheet-${name}`);
+    // Nothing lies over the picture, the play button or the screens.
+    const free = (sel) => p.locator(sel).first().evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); });
+    for (const sel of ['.mb__stage canvas', '.mb__play', '.mb__views [aria-checked=true]']) assert.ok(await free(sel), `${name}: the sheet covers ${sel}`);
+    await sheet.getByRole('button', { name: 'Larger sheet' }).click();
+    assert.equal(await p.locator('.mb__stage').isVisible(), false, `${name}: a larger sheet covers the picture`);
+    await app.shot(`sheet-${name}-larger`);
+    await sheet.getByRole('button', { name: 'Show the picture' }).click();
+    await p.locator('.mb__stage').waitFor();
+    if (size === PHONE) {
+      // Pulling the head up makes it larger, down makes it smaller, and down again closes it.
+      const pull = async (dy) => {
+        const head = await sheet.locator('.sheet__head').boundingBox();
+        await p.mouse.move(head.x + head.width / 3, head.y + head.height / 2);
+        await p.mouse.down(); await p.mouse.move(head.x + head.width / 3, head.y + head.height / 2 + dy, { steps: 4 }); await p.mouse.up();
+      };
+      await pull(-80);
+      await p.locator('.mb--tall').waitFor();
+      await pull(80);
+      await p.locator('.mb__stage').waitFor();
+      await pull(80);
+      await sheet.waitFor({ state: 'detached' });
+    }
+    // The screens can be changed while a sheet is open.
+    if (!(await p.locator('.sheet').count())) await p.locator('.mb__tool', { hasText: /^Text$/ }).click();
+    await app.view('Export');
+    await p.getByRole('dialog', { name: 'Export' }).waitFor();
+    await app.view('Edit');
+    await app.healthy();
+    await p.context().close();
+  }
 });
 });

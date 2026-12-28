@@ -1,7 +1,7 @@
 // What can be put into a project: files, texts, effects, transitions, projects, templates, brand, shapes and sounds.
 import { useMemo, useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
-import { CAPTION_LOOKS, EFFECTS, EMOJI, FONTS, LANGUAGES, NEW_COLORS, SHAPES, SOUNDS, STICKERS, TEXTS, TEMPLATES, TRANSITIONS } from '../data/catalog';
+import { BACKGROUNDS, CAPTION_LOOKS, EFFECTS, EMOJI, FONTS, LANGUAGES, NEW_COLORS, SHAPES, SOUNDS, STICKERS, TEXTS, TEMPLATES, TRANSITIONS } from '../data/catalog';
 import { captionsOf } from '../model/captions';
 import { endOf, type Item, MAX_STILL, newItem, noAuto, SHORTEST, updateItem, type TextStyle, posed } from '../model/project';
 import { ACTIONS, keyOf } from '../model/settings';
@@ -69,12 +69,21 @@ export function MediaPanel({ ed, onOpen, only }: { ed: Editor; onOpen(): void; o
         {list.map((m) => (
           <figure key={m.id} className="media__item" draggable
             onDragStart={(e) => { e.dataTransfer.setData('text/x-media', m.id); e.dataTransfer.effectAllowed = 'copy'; carried.media = m.id; }} onDragEnd={() => { carried.media = ''; }}>
-            <button type="button" className="thumb" title={`Add ${m.name} to the timeline`} aria-label={`Add ${m.name} to the timeline`} onClick={() => ed.addMedia(m.id)}
+            {/* Over it the mouse skims the file in the preview. A click plays it there, a double click or + adds it to the timeline. */}
+            <button type="button" className={`thumb ${ed.peek?.id === m.id && ed.peek.play ? 'is-active' : ''}`} title={`${m.name}: click to play it in the preview, double-click to add it`}
+              aria-label={`Play ${m.name} in the preview`} onClick={() => ed.setPeek({ id: m.id, at: 0, play: true })} onDoubleClick={() => { ed.setPeek(null); ed.addMedia(m.id); }}
+              onPointerMove={(e) => {
+                if (e.pointerType !== 'mouse' || !m.url || (ed.peek?.play && ed.peek.id === m.id)) return;
+                const r = e.currentTarget.getBoundingClientRect();
+                ed.setPeek({ id: m.id, at: Math.min(Math.max((e.clientX - r.left) / r.width, 0), 1) * m.duration, play: false });
+              }}
+              onPointerLeave={() => { if (ed.peek && !ed.peek.play) ed.setPeek(null); }}
               style={m.frames[0] ? { backgroundImage: `url(${m.frames[0]})` } : undefined}>
               {m.kind === 'audio' && <Icon name="music" size={22} />}
-              <span className="thumb__add"><Icon name="plus" size={16} /></span>
+              {ed.peek?.id === m.id && !ed.peek.play && m.duration > 0 && <span className="thumb__skim" style={{ left: `${(ed.peek.at / m.duration) * 100}%` }} />}
               <em>{m.kind === 'image' ? 'Picture' : tc(m.duration, false)}</em>
             </button>
+            <button type="button" className="media__add" aria-label={`Add ${m.name} to the timeline`} title="Add to the timeline at the playhead" onClick={() => ed.addMedia(m.id)}><Icon name="plus" size={12} /></button>
             {!m.url && <Button icon="search" className="media__find" title={`Pick ${m.name} again`} onClick={() => pickAgain(m.id)}>Find file</Button>}
             {m.kind !== 'image' && m.url && <button type="button" className={`media__src ${ed.source?.id === m.id ? 'is-active' : ''}`} aria-label={`Use ${m.name} as source`} title="Use as source: mark a part and insert it at the playhead" onClick={() => ed.setSource(m.id)}><Icon name="source" size={12} /></button>}
             {m.proxyUrl && <span className="media__proxy" title="Plays from a small copy. The export uses the real file.">Proxy</span>}
@@ -165,6 +174,12 @@ export function CaptionPanel({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
         <Button icon="mic" variant="primary" disabled={!ed.total || !!ed.working} onClick={() => void ed.hearCaptions(model, language, most)}>Write what is said</Button>
         <p className="hint">Works on this device. The first time it loads {model === 'fast' ? 40 : 80} MB from the internet.</p>
       </Section>
+      <Section title="Rough cut from a script" closed={!ed.project.script}>
+        <textarea className="textarea" rows={5} aria-label="Script" placeholder="Write or paste the script that is spoken in the videos." value={ed.project.script ?? ''}
+          onChange={(e) => ed.change((p) => ({ ...p, script: e.target.value }), 'script')} />
+        <Button icon="scissors" disabled={!ed.project.script?.trim() || !ed.total || !!ed.working} onClick={() => void ed.cutToScript(ed.project.script!, model, language, most)}>Make rough cut</Button>
+        <p className="hint">Listens to the videos and makes a new project: the last good take of each line, in the order of the script, with captions. This project stays as it is. It uses the language and quality from above.</p>
+      </Section>
       <Section title="From a text or file" closed>
         <textarea className="textarea" rows={4} aria-label="Text for captions" placeholder={EXAMPLE} value={text} onChange={(e) => setText(e.target.value)} />
         <div className="grid2">
@@ -246,7 +261,7 @@ export function TemplatePanel({ ed }: { ed: Editor }) {
 
 interface Brand { colors: string[]; font: string }
 const BRAND = 'video-editor:brand';
-const readBrand = (): Brand => {
+export const readBrand = (): Brand => {
   try { return { colors: NEW_COLORS.brand, font: FONTS[0], ...JSON.parse(localStorage.getItem(BRAND) ?? '{}') }; } catch { return { colors: [], font: FONTS[0] }; }
 };
 
@@ -269,7 +284,7 @@ export function BrandPanel({ ed }: { ed: Editor }) {
       ))}
       <Button icon="plus" onClick={() => save({ ...brand, colors: [...brand.colors, NEW_COLORS.brandMore] })}>Add color</Button>
       <span className="caption">Font</span>
-      <Select label="Brand font" value={brand.font} options={FONTS.map((f) => [f, f] as const)} onChange={(font) => save({ ...brand, font })} />
+      <Select label="Brand font" value={brand.font} fonts options={FONTS.map((f) => [f, f] as const)} onChange={(font) => save({ ...brand, font })} />
       <Button disabled={!text} onClick={() => use({ font: brand.font })}>Use on the selected text</Button>
       <Button onClick={() => ed.change((p) => ({ ...p, items: p.items.map((i) => (i.text ? { ...i, ...noAuto(i, 'text.font'), text: { ...i.text, font: brand.font } } : i)) }))}>Use on all texts</Button>
       <p className="hint">Kept on this device, for all projects.</p>
@@ -279,8 +294,26 @@ export function BrandPanel({ ed }: { ed: Editor }) {
 
 export function ShapePanel({ ed }: { ed: Editor }) {
   const [color, setColor] = useState(NEW_COLORS.shape);
-  const [page, setPage] = useState<'stickers' | 'shapes'>('stickers');
-  const pages = <div className="pad stack"><Segmented label="Kind" options={['stickers', 'shapes'] as const} value={page} onChange={setPage} render={(o) => (o === 'stickers' ? 'Stickers' : 'Shapes')} /></div>;
+  const [page, setPage] = useState<'stickers' | 'shapes' | 'colors'>('stickers');
+  const [back, setBack] = useState(BACKGROUNDS[0].color);
+  const pages = <div className="pad stack"><Segmented label="Kind" options={['stickers', 'shapes', 'colors'] as const} value={page} onChange={setPage} render={(o) => ({ stickers: 'Stickers', shapes: 'Shapes', colors: 'Colors' })[o]} /></div>;
+  const backCard = (name: string, c: string) => (
+    <button key={name} type="button" className="card-btn shape" title={`Add a ${name.toLowerCase()} background`} onClick={() => void ed.addShape(0, c)}
+      {...carry(() => ({ item: stand('image', `${name} background`, ed.settings.stillLength), drop: (at, track) => void ed.addShape(0, c, { at, track }) }))}>
+      <img src={`data:image/svg+xml,${encodeURIComponent(SHAPES[0].draw(c))}`} alt="" draggable={false} />{name}
+    </button>
+  );
+  if (page === 'colors') return (
+    <>
+      {pages}
+      <div className="cards cards--3">{BACKGROUNDS.map((b) => backCard(b.name, b.color))}</div>
+      <div className="pad stack">
+        <span className="caption">Your color</span>
+        <ColorField label="Background color" value={back} onChange={setBack} />
+      </div>
+      <div className="cards cards--3">{backCard('Custom', back)}</div>
+    </>
+  );
   if (page === 'stickers') return (
     <>
       {pages}
@@ -323,7 +356,7 @@ export function SoundLibrary({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
   return (
     <>
       <div className="pad stack">
-        <Button icon="mic" variant={ed.recording ? 'danger' : 'soft'} onClick={() => void ed.record()}>{ed.recording ? 'Stop recording' : 'Record voice'}</Button>
+        <Button icon="mic" variant={ed.recording ? 'danger' : 'soft'} onClick={ed.recording ? ed.stopVoice : ed.record}>{ed.recording ? 'Stop recording' : 'Record voice'}</Button>
         <span className="caption">Built-in sounds</span>
         <div className="grid2">
           {SOUNDS.map((s, i) => (

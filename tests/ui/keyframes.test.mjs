@@ -48,12 +48,12 @@ describe('keyframes in the panels', { concurrency: 2 }, () => {
     const app = await openApp(browser, { files: ['scenes.mp4'] });
     await app.ed((e) => e.setSelected(e.project.items[0].id));
     await app.seek(0.5);
-    for (const name of ['Size', 'Left', 'Flip', 'Opacity']) await diamond(app, name).click();
-    assert.equal(await diamond(app, 'Size').getAttribute('aria-pressed'), 'true');
+    for (const name of ['Zoom', 'Left', 'Flip', 'Opacity']) await diamond(app, name).click();
+    assert.equal(await diamond(app, 'Zoom').getAttribute('aria-pressed'), 'true');
     assert.deepEqual(await app.ed((e) => Object.keys(e.item.auto).sort()), ['crop.l', 'flipX', 'opacity', 'scale']);
     await app.seek(2.5);
-    assert.equal(await diamond(app, 'Size').getAttribute('aria-pressed'), 'false');
-    await put(app, 'Size value', 50);
+    assert.equal(await diamond(app, 'Zoom').getAttribute('aria-pressed'), 'false');
+    await put(app, 'Zoom value', 50);
     await put(app, 'Left value', 40);
     await app.page.getByRole('button', { name: 'Flip', exact: true }).click();
     assert.deepEqual([await stops(app, 'scale'), await stops(app, 'crop.l'), await stops(app, 'flipX')], [[1, 0.5], [0, 0.4], [false, true]]);
@@ -63,7 +63,7 @@ describe('keyframes in the panels', { concurrency: 2 }, () => {
     // Half of the way: 80 % of the width, 75 % of the size, not turned over yet.
     await app.seek(1.5);
     near(await wide(app), 0.6, 0.01, 'the frame in between');
-    assert.deepEqual([await number(app, 'Size value'), await number(app, 'Left value')], [75, 20]);
+    assert.deepEqual([await number(app, 'Zoom value'), await number(app, 'Left value')], [75, 20]);
     alike(await app.color(0.78, 0.7), [0, 255, 255], 40, 'cyan is still at the right');
     alike(await app.color(0.15, 0.7), [0, 0, 0], 5, 'nothing at the left');
     await app.shot('keys-clip');
@@ -83,7 +83,7 @@ describe('keyframes in the panels', { concurrency: 2 }, () => {
     near(await wide(app), 0.75, 0.01, 'after the cut');
     // The last keyframe goes away with its diamond, and the value stays as it is seen.
     await app.ed((e) => { e.undo(); e.setSelected(e.project.items[0].id); });
-    for (const time of [0.5, 2.5]) { await app.seek(time); await diamond(app, 'Size').click(); }
+    for (const time of [0.5, 2.5]) { await app.seek(time); await diamond(app, 'Zoom').click(); }
     assert.deepEqual(await app.ed((e) => [e.item.auto.scale ?? null, e.item.scale]), [null, 0.5]);
     await app.healthy();
   });
@@ -91,6 +91,7 @@ describe('keyframes in the panels', { concurrency: 2 }, () => {
   test('the diamond of the speed sets points of the speed curve', async () => {
     const app = await openApp(browser, { files: ['scenes.mp4'] });
     await app.ed((e) => e.setSelected(e.project.items[0].id));
+    await tab(app, 'File');
     await app.seek(1.5);
     await diamond(app, 'Speed ×').click();
     await app.seek(3);
@@ -118,6 +119,7 @@ describe('keyframes in the panels', { concurrency: 2 }, () => {
   test('the speed slider changes the point at the playhead, and the playhead stays on its picture', async () => {
     const app = await openApp(browser, { files: ['scenes.mp4'] });
     await app.ed((e) => e.setSelected(e.project.items[0].id));
+    await tab(app, 'File');
     await app.seek(1);
     await diamond(app, 'Speed ×').click();
     await app.seek(3);
@@ -135,7 +137,8 @@ describe('keyframes in the panels', { concurrency: 2 }, () => {
     await app.page.waitForFunction(() => window.editor.item.ramp.length === 1, null, { timeout: 5000 });
     near(await app.ed((e) => e.engine.time), 3, 0.001, 'undo puts the playhead back too');
     assert.equal(await app.page.locator('.clip__key').count(), 1, 'the point has a mark on the clip');
-    // A style of another control must not make the diamonds large.
+    // A style of another control must not make the diamonds large. The Video tab has many of them.
+    await tab(app, 'Video');
     const sizes = await app.page.locator('.keybtn').evaluateAll((all) => all.map((b) => b.getBoundingClientRect().width));
     assert.ok(sizes.length > 5 && sizes.every((w) => w > 0 && w <= 24), sizes.join());
     await app.healthy();
@@ -146,7 +149,7 @@ describe('keyframes in the panels', { concurrency: 2 }, () => {
     await app.ed((e) => e.setSelected(e.project.items[0].id));
     await app.ed((e) => e.detach());
     await app.ed((e) => e.setSelected(e.project.items.find((i) => i.type === 'video').id));
-    await tab(app, 'Clip');
+    await tab(app, 'File');
     await app.seek(1);
     await diamond(app, 'Speed ×').click();
     await app.seek(2);
@@ -256,7 +259,7 @@ describe('keyframes in the panels', { concurrency: 2 }, () => {
     // A choice jumps: red over green, then both together.
     await tab(app, 'Clip');
     await app.seek(0.5);
-    await diamond(app, 'Blend').click();
+    await diamond(app, 'Mode').click();
     await app.seek(2);
     await app.pick('Blend', 'screen');
     alike(await app.color(0.5, 0.5), [255, 255, 0], 4, 'screen');
@@ -284,6 +287,7 @@ describe('keyframes in the panels', { concurrency: 2 }, () => {
     const middle = await app.ed((e) => 0.2 + (0.6 * e.engine.time) / 4);
     alike(await app.color(middle, 0.5), [255, 255, 0], 10, 'smeared and still on "screen"');
     // A round gets slower. The movement goes on where it is, it does not jump.
+    await app.page.getByRole('switch', { name: 'Repeat on' }).click();
     await app.pick('Repeating movement', 'spin');
     await app.seek(0);
     await put(app, 'Round s value', 1);
@@ -329,7 +333,7 @@ describe('keyframes in the panels', { concurrency: 2 }, () => {
     await app.ed((e) => e.setSelected(e.project.items[0].id));
     await app.ed((e) => e.edit({ scale: 0.4 }));
     await app.seek(0.2);
-    await diamond(app, 'Size').click();
+    await diamond(app, 'Zoom').click();
     const pull = async (from, dx, dy) => {
       await app.page.mouse.move(...from);
       await app.page.mouse.down();
@@ -368,12 +372,12 @@ describe('keyframes in the panels', { concurrency: 2 }, () => {
     const full = { content: 'One\nTwo', size: 300, back: '#204060', border: '#FF8000', borderWidth: 12, bar: '#FFFFFF', rest: { size: 60, color: '#FF00FF' }, spoken: { kind: 'color', color: '#00FFFF' } };
     await app.ed((e) => { const i = e.project.items[0]; e.setSelected(i.id); e.edit({ x: 0.53467, turn: -170, loop: { kind: 'sway', amount: 50, seconds: 2 }, smear: 40, steady: { strength: 80, from: 0, to: 6, zoom: 1.05, split: 1, at: [0], x: [0], y: [0], turn: [0] } }); });
     await app.seek(1);
-    for (const name of ['Clip', 'Animate']) {
+    for (const name of ['Video', 'Animate']) {
       await tab(app, name);
       assert.deepEqual(await cut(app), [], name);
       await app.shot(`keys-panel-${name.toLowerCase()}`);
     }
-    await tab(app, 'Clip');
+    await tab(app, 'Video');
     await diamond(app, 'Upside down').scrollIntoViewIfNeeded();
     await app.shot('keys-panel-clip-middle');
     await app.page.getByText('The picture is a little larger').scrollIntoViewIfNeeded();
@@ -404,10 +408,10 @@ describe('keyframes in the panels', { concurrency: 2 }, () => {
     const close = () => app.page.locator('.sheet').getByRole('button', { name: 'Close', exact: true }).click();
     await app.ed((e) => { e.setSelected(e.project.items[0].id); e.edit({ x: 0.53467, turn: -170, loop: { kind: 'sway', amount: 50, seconds: 2 } }); });
     await app.seek(1);
-    await open('Clip');
-    await diamond(app, 'Size').tap();
+    await open('Video');
+    await diamond(app, 'Zoom').tap();
     await app.seek(3);
-    await put(app, 'Size value', 50);
+    await put(app, 'Zoom value', 50);
     assert.deepEqual(await stops(app, 'scale'), [1, 0.5]);
     await app.shot('keys-phone-clip');
     await diamond(app, 'Upside down').scrollIntoViewIfNeeded();

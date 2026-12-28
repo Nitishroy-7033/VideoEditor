@@ -279,3 +279,9 @@ test('keyframes: an export draws lines between the values, and nothing while the
   assert.equal(param.value, 3);
   assert.deepEqual(told, [['set', 3, 2], ['line', 4, 3], ['line', 5, 4], ['set', 5, 6], ['line', 6, 7]]);
 });
+
+test('a sound that repeats is matched at the place that is possible', () => {
+  const beat = (from: number) => Float32Array.from({ length: 800 }, (_, i) => ((i + from) % 200 < 20 ? 0.2 : 1e-6));
+  assert.equal(roughMatch(beat(0), beat(0), 100), null, 'every beat fits');
+  assert.equal(roughMatch(beat(0), beat(10), 100, { lag: 0, most: 80 })?.lag, 10);
+});

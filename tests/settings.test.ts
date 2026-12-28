@@ -30,7 +30,9 @@ test('settings: keys as text', () => {
 test('settings: every normal key belongs to one action', () => {
   assert.equal(new Set(ACTIONS.map((a) => a.key)).size, ACTIONS.length);
   for (const a of ACTIONS) assert.equal(actionFor({}, a.key), a.id);
-  assert.equal(actionFor({}, 'Backspace'), 'delete');
+  assert.equal(actionFor({}, 'Backspace'), 'deleteGap');
+  assert.equal(actionFor({}, 'Delete'), 'delete');
+  assert.equal(actionFor({}, 'Shift+Delete'), 'deleteGap');
   assert.equal(actionFor({}, '='), 'zoomIn');
 });
 

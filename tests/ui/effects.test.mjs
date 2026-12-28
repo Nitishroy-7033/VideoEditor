@@ -33,10 +33,16 @@ async function drag(app, points) {
   await app.page.mouse.up();
 }
 const button = (app, name) => app.page.getByRole('button', { name, exact: true });
-const export_ = (app) => saved(app, async () => {
-  await app.page.locator('.topbar, header').getByRole('button', { name: 'Export', exact: true }).last().click();
-  await app.page.getByRole('button', { name: 'Export now' }).click();
-});
+/** Exports from the Export screen, as a user does (the top bar has no Export button), then goes back to the screen it came from. */
+async function export_(app) {
+  const back = await app.ed((e) => e.view[0].toUpperCase() + e.view.slice(1));
+  const file = await saved(app, async () => {
+    await app.view('Export');
+    await app.page.getByRole('button', { name: 'Export now' }).click();
+  });
+  await app.view(back);
+  return file;
+}
 
 describe('effects', { concurrency: 3 }, () => {
   test('green screen: a shadow on the green stays as a shadow, and the edge can be cut, also in the file', async () => {

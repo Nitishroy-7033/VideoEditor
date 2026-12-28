@@ -18,11 +18,12 @@
   --ink-light: #ffffff;  /* text on a dark color or on a picture */
 
   /* ---------- Meaning ---------- */
-  --accent: #e0b65a;     /* gold: playhead, selection, highlights. Set by Settings > Look */
+  --accent: #e0b65a;     /* gold: playhead, selection, highlights. Set by Settings > Appearance */
   --on-accent: #161616;
   --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
   --primary: #ffffff;    /* the one main button of a view */
   --primary-hover: #dcdddd;
+  --on-primary: var(--ink); /* text on the main button */
   --value: #2d9cf0;      /* the filled part of sliders and progress */
   --ok: #34c759;         /* switched on, saved, ready */
   --warn: #ffb800;       /* notices that need a look */
@@ -55,6 +56,7 @@
   --scale-temp: linear-gradient(90deg, #3d8bff, #e8e8e8 50%, #ffb340);
   --scale-tint: linear-gradient(90deg, #3fdc8f, #e8e8e8 50%, #e64fe0);
   --scale-hue: linear-gradient(90deg, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);
+  --scale-shade: linear-gradient(0deg, #000000, transparent), linear-gradient(90deg, #ffffff, transparent); /* over the pure color in the color picker */
   --scale-wheel: conic-gradient(from 90deg, #ff4d4d, #ff4dff, #4d4dff, #4dffff, #4dff4d, #ffff4d, #ff4d4d);
   --channel-red: #ff5f5f;   /* lines and values that belong to one channel */
   --channel-green: #4cd47a;
@@ -70,6 +72,8 @@
   --type-title: 13px;    /* panel titles */
   --type-head: 16px;     /* dialog titles */
   --type-large: 20px;    /* one short message over the whole window */
+  --type-display: clamp(26px, 3.6vw, 44px); /* the headline of one part of the website (site.html) */
+  --type-hero: clamp(40px, 7.5vw, 92px);    /* the first headline of the website */
   --track-caption: .08em;
 
   /* ---------- Space ---------- */
@@ -84,6 +88,7 @@
   --space-24: 24px;
   --space-32: 32px;
   --space-48: 48px;
+  --space-64: 64px;      /* around a part of the website */
 
   /* ---------- Heights of controls ---------- */
   --control-s: 24px;
@@ -93,11 +98,11 @@
   --touch: 44px;
 
   /* ---------- Corners ---------- */
-  --radius-xs: 2px;      /* slider thumbs, markers */
-  --radius-s: 4px;       /* tags, small buttons */
-  --radius: 6px;         /* controls, rows, clips */
-  --radius-l: 10px;      /* panels, menus */
-  --radius-xl: 14px;     /* dialogs, sheets */
+  --radius-xs: calc(2px * var(--round, 1));      /* slider thumbs, markers */
+  --radius-s: calc(4px * var(--round, 1));       /* tags, small buttons */
+  --radius: calc(6px * var(--round, 1));         /* controls, rows, clips */
+  --radius-l: calc(10px * var(--round, 1));      /* panels, menus */
+  --radius-xl: calc(14px * var(--round, 1));     /* dialogs, sheets */
   --radius-pill: 999px;
 
   /* ---------- Depth ---------- */
@@ -119,6 +124,7 @@
 /* The other backgrounds of Settings > Look. Surfaces change, and on grey the texts are lighter so they stay readable. */
 :root[data-tone='black'] { --app: #000000; --inset: #0b0b0b; --panel: #151616; --panel-head: #1b1c1c; --raised: #292a2a; --line: #2b2c2c; --line-strong: #4a4b4b; }
 :root[data-tone='grey'] { --app: #202121; --inset: #262727; --panel: #323333; --panel-head: #383939; --raised: #454646; --line: #484949; --line-strong: #666767; --text-2: #c0c1c1; --text-3: #a9aaaa; --bad: #ff8a9c; }
+:root[data-tone='light'] { color-scheme: light; --app: #dfe1e4; --inset: #eef0f2; --panel: #fbfbfc; --panel-head: #f3f4f6; --raised: #e4e6e9; --line: #d3d6da; --line-strong: #aeb2b8; --text: #17181a; --text-2: #46494e; --text-3: #63676d; --primary: #1d1f22; --primary-hover: #3a3d42; --on-primary: #ffffff; --value: #1677d2; --ok: #1f9d47; --warn: #b07a00; --bad: #c8243f; }
 :root[data-tone='blue'] { --app: #0c1119; --inset: #121924; --panel: #1b2431; --panel-head: #212b39; --raised: #2d394a; --line: #303d4f; --line-strong: #4c5c73; }
 
 /* The phone layout is held closer to a finger than to a mouse: larger text. */

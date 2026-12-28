@@ -1,27 +1,33 @@
 // The settings page. Every change works at once, so the editor behind it shows the result.
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../components/Icon';
 import { ACCENTS, FONTS } from '../data/catalog';
 import {
-  ACTIONS, CHOICES, cleanSettings, comboOf, DEFAULTS, keyOf, RANGES, setActionKey, type Settings,
+  ACTIONS, CHOICES, cleanSettings, comboOf, DEFAULTS, keyOf, RANGES, setActionKey, type Settings, PREVIEW_SIZES,
 } from '../model/settings';
+import { fileSizes } from '../model/db';
 import type { Dock } from './Dock';
 import { QUALITIES, QUALITY_NAME, RATES, SIZES, SIZE_NAME } from './exportPanels';
-import { Button, ColorField, IconButton, Range, Search, Segmented, Select, Switch } from './ui';
+import { Button, ColorField, IconButton, Range, Search, Segmented, Select, ShareBar, Switch } from './ui';
 import type { Editor } from './useEditor';
 
-const PAGES = [['wand', 'Look'], ['layout', 'Layout'], ['height', 'Timeline'], ['play', 'Preview'], ['plus', 'New clips'], ['export', 'Export'], ['keyboard', 'Shortcuts'], ['folder', 'Storage']] as const;
+const PAGES = [['wand', 'Appearance'], ['layout', 'Layout'], ['height', 'Timeline'], ['play', 'Preview'], ['plus', 'New clips'], ['export', 'Export'], ['keyboard', 'Shortcuts'], ['folder', 'Storage'], ['shapes', 'Design system']] as const;
 type Page = (typeof PAGES)[number][1];
-let lastPage: Page = 'Look'; // opens where it was closed
+let lastPage: Page = 'Appearance'; // opens where it was closed
+/** Makes the settings open on this page next time. */
+export const settingsPageNext = (page: Page) => { lastPage = page; };
 
-interface Setting { page: Page; title: string; hint?: string; words?: string; keys?: (keyof Settings)[]; control: ReactNode }
+/** Every part of the design system. Only in development: the build leaves out this line and the files behind it. */
+const DesignParts = import.meta.env.DEV ? lazy(() => import('../design/gallery').then((m) => ({ default: m.DesignParts }))) : null;
+
+interface Setting { page: Page; title: string; hint?: string; words?: string; keys?: (keyof Settings)[]; control: ReactNode; /** Below the row, over its whole width. */ wide?: ReactNode }
 
 const MB = 1e6;
-const bytes = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.round(n / MB)} MB`);
+const bytes = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= MB / 10 ? `${n < 10 * MB ? (n / MB).toFixed(1) : Math.round(n / MB)} MB` : `${Math.ceil(n / 1000)} KB`);
 
 export function SettingsPage({ ed, dock }: { ed: Editor; dock?: Dock }) {
   const { settings: s, setSettings: set } = ed;
-  const [page, setPageState] = useState<Page>(PAGES.some(([, p]) => p === lastPage && (dock || p !== 'Layout')) ? lastPage : 'Look');
+  const [page, setPageState] = useState<Page>(PAGES.some(([, p]) => p === lastPage && (dock || p !== 'Layout') && (DesignParts || p !== 'Design system')) ? lastPage : 'Appearance');
   const [find, setFind] = useState('');
   const [sure, setSure] = useState(false); // the first of two clicks that reset everything
   const box = useRef<HTMLDialogElement>(null);
@@ -57,17 +63,19 @@ export function SettingsPage({ ed, dock }: { ed: Editor; dock?: Dock }) {
   const seconds = (v: number) => `${Math.round(v * 10) / 10} s`;
 
   const list: Setting[] = [
-    { page: 'Look', title: 'Main color', hint: 'For the playhead, the selection and highlights.', words: 'accent theme', keys: ['accent'], control: (
+    { page: 'Appearance', title: 'Main color', hint: 'For the playhead, the selection and highlights.', words: 'accent theme', keys: ['accent'], control: (
       <div className="dots">
         {ACCENTS.map(([color, name]) => <button key={color} type="button" title={name} aria-label={name} aria-pressed={s.accent.toUpperCase() === color} style={{ background: color }} onClick={() => set({ accent: color })} />)}
       </div>
     ) },
-    { page: 'Look', title: 'Own color', words: 'accent theme hex', control: <ColorField label="Own color" value={s.accent.toUpperCase()} onChange={(accent) => set({ accent })} /> },
-    { page: 'Look', title: 'Background', words: 'theme dark black', keys: ['tone'], control: pick('tone', 'Background', { dark: 'Dark', black: 'Black', grey: 'Grey', blue: 'Blue' }) },
-    ...(window.desktop ? [{ page: 'Look', title: 'Size of everything', hint: 'Makes text and buttons smaller or larger. In a small window a large size shows the phone layout.', words: 'zoom scale text font', keys: ['size'],
+    { page: 'Appearance', title: 'Own color', words: 'accent theme hex', control: <ColorField label="Own color" value={s.accent.toUpperCase()} onChange={(accent) => set({ accent })} /> },
+    { page: 'Appearance', title: 'Mode', hint: 'The colors of the panels. Light is for bright rooms.', words: 'theme dark black light dim background', keys: ['tone'], control: pick('tone', 'Mode', { dark: 'Dark', grey: 'Dim', black: 'Black', blue: 'Blue', light: 'Light' }) },
+    { page: 'Appearance', title: 'Gap between windows', words: 'space margin panels', keys: ['gap'], control: slide('gap', 'Gap between windows', (v) => `${v} px`) },
+    { page: 'Appearance', title: 'Roundness', hint: 'Corners of windows, buttons and fields. 0 is square.', words: 'corners radius round', keys: ['round'], control: slide('round', 'Roundness', (v) => `${v} %`, 10) },
+    ...(window.desktop ? [{ page: 'Appearance', title: 'Size of everything', hint: 'Makes text and buttons smaller or larger. In a small window a large size shows the phone layout.', words: 'zoom scale text font', keys: ['size'],
       control: <Select label="Size of everything" value={String(s.size)} options={CHOICES.size.map((v) => [String(v), `${v}%`] as const)} onChange={(v) => set({ size: Number(v) })} /> } satisfies Setting] : []),
-    { page: 'Look', title: 'Animations', hint: 'For example the moving frame when the ratio changes.', words: 'motion', keys: ['motion'], control: on('motion', 'Animations') },
-    { page: 'Look', title: 'Messages stay for', words: 'toast note', keys: ['noteSeconds'], control: slide('noteSeconds', 'Messages stay for', seconds) },
+    { page: 'Appearance', title: 'Animations', hint: 'For example the moving frame when the ratio changes.', words: 'motion', keys: ['motion'], control: on('motion', 'Animations') },
+    { page: 'Appearance', title: 'Messages stay for', words: 'toast note', keys: ['noteSeconds'], control: slide('noteSeconds', 'Messages stay for', seconds) },
 
     ...(dock ? [
       { page: 'Layout', title: 'Ready-made layout', hint: 'Puts the panels of this screen back in this order.', words: 'panels reset', control: (
@@ -87,10 +95,14 @@ export function SettingsPage({ ed, dock }: { ed: Editor; dock?: Dock }) {
     { page: 'Timeline', title: 'Pictures on video clips', words: 'thumbnails film', keys: ['film'], control: on('film', 'Pictures on video clips') },
     { page: 'Timeline', title: 'Sound waves on clips', words: 'audio waveform', keys: ['waves'], control: on('waves', 'Sound waves on clips') },
     { page: 'Timeline', title: 'Close the gap when deleting', hint: 'The clips behind a deleted clip move up.', words: 'ripple', keys: ['closeGap'], control: on('closeGap', 'Close the gap when deleting') },
+    { page: 'Timeline', title: 'Overview', hint: 'The whole project as a thin strip under the layers. Drag in it to go somewhere else. Not on phones.', words: 'map minimap navigator', keys: ['overview'], control: on('overview', 'Overview') },
     { page: 'Timeline', title: 'Chapter lane', hint: 'Named parts for YouTube, under the layers. Not shown in the video.', words: 'youtube timestamps markers', keys: ['chapterLane'], control: on('chapterLane', 'Chapter lane') },
 
-    { page: 'Preview', title: 'Preview quality', hint: 'Lower is faster. The exported video does not change.', words: 'resolution performance', keys: ['previewShort'], control: pick('previewShort', 'Preview quality', { 480: 'Fast', 720: 'Normal', 1080: 'Sharp' }) },
-    { page: 'Preview', title: 'Proxies for large videos', hint: 'Plays videos larger than Full HD from a small copy, so playback is smooth. The export always uses the real file.', words: 'proxy 4k performance smooth', keys: ['proxies'], control: on('proxies', 'Proxies for large videos') },
+    { page: 'Preview', title: 'Rulers and guide lines', hint: 'Pull a line out of a ruler. Clips snap to it. The lines are not in the video.', words: 'grid align place', keys: ['rulers'], control: on('rulers', 'Rulers and guide lines') },
+    { page: 'Preview', title: 'Preview quality', hint: 'Lower is faster. The exported video does not change.', words: 'resolution performance', keys: ['previewShort'], control: pick('previewShort', 'Preview quality', PREVIEW_SIZES) },
+    { page: 'Preview', title: 'Automatic quality', hint: 'Makes the picture smaller while it plays, when this computer cannot keep up. It is sharp again when you pause.', words: 'performance smooth lag', keys: ['autoQuality'], control: on('autoQuality', 'Automatic quality') },
+    { page: 'Preview', title: 'Frame meter', hint: 'Shows how smooth the preview plays.', words: 'fps performance dropped', keys: ['frameMeter'], control: on('frameMeter', 'Frame meter') },
+    { page: 'Preview', title: 'Proxies for large videos', hint: 'Plays videos larger than Full HD, and HD videos that lie over each other, from a small copy. The export always uses the real file.', words: 'proxy 4k performance smooth', keys: ['proxies'], control: on('proxies', 'Proxies for large videos') },
     { page: 'Preview', title: 'Help lines', hint: 'Only on your screen, never in the video.', words: 'guides grid safe', keys: ['guides'], control: pick('guides', 'Help lines', { none: 'None', thirds: 'Thirds', center: 'Middle', safe: 'Safe area' }) },
     { page: 'Preview', title: 'Snap to the middle', hint: 'When you drag a clip in the picture.', keys: ['previewSnap'], control: on('previewSnap', 'Snap to the middle') },
     { page: 'Preview', title: 'Listening volume', hint: 'Only how loud you hear it here.', words: 'sound audio', keys: ['volume'], control: slide('volume', 'Listening volume', (v) => `${Math.round(v * 100)}%`, 0.01) },
@@ -106,7 +118,7 @@ export function SettingsPage({ ed, dock }: { ed: Editor; dock?: Dock }) {
     { page: 'New clips', title: 'Length of a text', words: 'title', keys: ['textLength'], control: slide('textLength', 'Length of a text', seconds, 0.5) },
     { page: 'New clips', title: 'Length of an effect', keys: ['effectLength'], control: slide('effectLength', 'Length of an effect', seconds, 0.5) },
     { page: 'New clips', title: 'Length of a transition', keys: ['transition'], control: slide('transition', 'Length of a transition', seconds, 0.1) },
-    { page: 'New clips', title: 'Text font', hint: 'Text styles with their own font keep it.', keys: ['font'], control: <Select label="Text font" value={s.font} options={FONTS.map((f) => [f, f] as const)} onChange={(font) => set({ font })} /> },
+    { page: 'New clips', title: 'Text font', hint: 'Text styles with their own font keep it.', keys: ['font'], control: <Select label="Text font" value={s.font} fonts options={FONTS.map((f) => [f, f] as const)} onChange={(font) => set({ font })} /> },
     { page: 'New clips', title: 'Text color', keys: ['textColor'], control: <ColorField label="Text color" value={s.textColor.toUpperCase()} onChange={(textColor) => set({ textColor })} /> },
 
     { page: 'Export', title: 'Size', words: 'resolution 4k', keys: ['exportShort'], control: <Segmented label="Size" options={SIZES} value={String(s.exportShort) as (typeof SIZES)[number]} onChange={(v) => set({ exportShort: Number(v) })} render={(v) => SIZE_NAME[v]} /> },
@@ -125,7 +137,7 @@ export function SettingsPage({ ed, dock }: { ed: Editor; dock?: Dock }) {
     ) })),
     { page: 'Shortcuts', title: 'All shortcuts', hint: 'Gives every action its normal key again.', words: 'reset keys', control: <Button disabled={!Object.keys(s.keys).length} onClick={() => set({ keys: {} })}>Normal keys</Button> },
 
-    { page: 'Storage', title: 'Used on this device', hint: `${ed.projects.length} project${ed.projects.length === 1 ? '' : 's'} with their files.`, words: 'space disk', control: <Used again={ed.toast} /> },
+    { page: 'Storage', title: 'Used on this device', hint: `${ed.projects.length} project${ed.projects.length === 1 ? '' : 's'} with their files.`, words: 'space disk', control: <Used again={ed.toast} />, wide: <Shares again={ed.toast} /> },
     { page: 'Storage', title: 'Unused files', hint: 'Removes files that no project uses any more.', words: 'clean space', control: <Button icon="trash" disabled={ed.busy > 0} onClick={() => void ed.cleanStorage()}>Clean up</Button> },
     { page: 'Storage', title: 'Copy of the settings', hint: 'To use the same settings on another device.', words: 'backup import export file', control: (
       <>
@@ -136,6 +148,8 @@ export function SettingsPage({ ed, dock }: { ed: Editor; dock?: Dock }) {
     { page: 'Storage', title: 'Reset all settings', hint: 'Your projects and panels stay as they are.', words: 'normal default', control: (
       <Button variant={sure ? 'danger' : 'soft'} onClick={() => { if (sure) { set(DEFAULTS); ed.say('All settings are normal again', true); } setSure(!sure); }}>{sure ? 'Click again to reset' : 'Reset'}</Button>
     ) },
+
+    ...(DesignParts ? [{ page: 'Design system', title: 'All colors and controls', hint: 'In your own look. Only in development, not in the finished app.', words: 'tokens gallery buttons', control: find.trim() ? <Button onClick={() => setPage('Design system')}>Show</Button> : null } satisfies Setting] : []),
   ];
 
   async function load(chosen: File | undefined) {
@@ -181,8 +195,10 @@ export function SettingsPage({ ed, dock }: { ed: Editor; dock?: Dock }) {
                       {x.hint && <p>{x.hint}</p>}
                     </div>
                     <div className="setrow__ctl">{x.control}</div>
+                    {x.wide && <div className="setrow__wide">{x.wide}</div>}
                   </div>
                 ))}
+                {DesignParts && !wanted && name === 'Design system' && <div className="gal"><Suspense fallback={<p className="hint">Loading…</p>}><DesignParts accent={s.accent} /></Suspense></div>}
               </section>
             );
           })}
@@ -196,7 +212,7 @@ export function SettingsPage({ ed, dock }: { ed: Editor; dock?: Dock }) {
 }
 
 const SHOWN: Record<string, string> = { Left: '←', Right: '→', Up: '↑', Down: '↓' };
-const keyText = (combo: string) => combo.replace(/(Left|Right|Up|Down)$/, (k) => SHOWN[k]).replace(/\+(?=.)/g, ' + ');
+export const keyText = (combo: string) => combo.replace(/(Left|Right|Up|Down)$/, (k) => SHOWN[k]).replace(/\+(?=.)/g, ' + ');
 
 /** Click it, then press the new keys. */
 function KeyButton({ name, value, normal, onChange }: { name: string; value: string; normal: string; onChange(combo: string): void }) {
@@ -222,6 +238,19 @@ function KeyButton({ name, value, normal, onChange }: { name: string; value: str
       </button>
     </>
   );
+}
+
+/** What the files on this device are. */
+function Shares({ again }: { again: unknown }) {
+  const [sizes, setSizes] = useState<Awaited<ReturnType<typeof fileSizes>> | null>(null);
+  useEffect(() => {
+    let there = true;
+    void fileSizes().then((s) => { if (there) setSizes(s); }).catch(() => {});
+    return () => { there = false; };
+  }, [again]);
+  if (!sizes || !Object.values(sizes).some(Boolean)) return null;
+  const part = (tone: keyof typeof sizes, name: string) => ({ name, tone, value: sizes[tone], text: bytes(sizes[tone]) });
+  return <ShareBar label="Space of the files" parts={[part('video', 'Videos'), part('audio', 'Sounds'), part('image', 'Pictures'), part('copy', 'Small copies for smooth playback')]} />;
 }
 
 function Used({ again }: { again: unknown }) {

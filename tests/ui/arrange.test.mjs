@@ -139,6 +139,7 @@ describe('arrange', { concurrency: 2 }, () => {
     await app.ed(async (e) => { await e.save(); await e.cleanStorage(); await e.openProject(e.project.id); });
     await app.page.waitForFunction(() => window.editor.media.length === 3 && window.editor.media.every((m) => m.url));
     await app.ed((e) => e.setSelected(e.project.items.find((i) => i.merged).id));
+    await app.page.getByRole('tab', { name: 'File', exact: true }).click();
     await app.page.getByRole('button', { name: 'Take apart' }).click();
     const shown = (list) => list.map((i) => [i.type, i.at, i.start, i.end, i.scale, i.track].join()).sort();
     assert.deepEqual(shown(await items(app)), shown(start));
@@ -183,6 +184,7 @@ describe('arrange', { concurrency: 2 }, () => {
     const photo = await app.color(0.1, 0.2);
     await app.ed((e) => e.select(e.project.items.filter((i) => i.id !== 'low').map((i) => i.id)));
     await merge();
+    await app.page.getByRole('tab', { name: 'File', exact: true }).click();
     await app.page.getByRole('button', { name: 'Reverse', exact: true }).click();
     await app.page.waitForFunction(() => window.editor.item?.forward, null, { timeout: 60000 });
     await done(app);
@@ -285,7 +287,7 @@ describe('arrange', { concurrency: 2 }, () => {
     const later = await frame();
     await go(app, 0);
     await app.ed((e) => e.toggleKey());
-    await app.page.locator('.sect', { has: app.page.getByRole('heading', { name: 'Place' }) }).first().getByRole('button', { name: 'Reset' }).first().click();
+    await app.page.locator('.sect', { has: app.page.getByRole('heading', { name: 'Transform' }) }).first().getByRole('button', { name: 'Reset' }).first().click();
     assert.deepEqual(await app.ed((e) => [e.item.ax, Object.keys(e.item.auto), e.item.x, e.item.scale]), [undefined, ['opacity'], 0.5, 1]);
     await app.ed((e) => e.undo());
     await go(app, 2);
@@ -316,9 +318,8 @@ describe('arrange', { concurrency: 2 }, () => {
     const shaky = shaking(marker(await exported(app)));
     await app.view('Edit');
     await app.ed((e) => e.setSelected(e.project.items[0].id));
-    await app.page.getByRole('button', { name: 'Open Steady picture' }).click();
     const began = Date.now();
-    await app.page.getByRole('switch', { name: 'Take out the shaking' }).click();
+    await app.page.getByRole('switch', { name: 'Steady picture on' }).click();
     await app.page.waitForFunction(() => window.editor.project.items[0].steady, null, { timeout: 120000 });
     const took = (Date.now() - began) / 1000;
     await done(app);
@@ -371,7 +372,7 @@ describe('arrange', { concurrency: 2 }, () => {
   test('phone: the new parts fit', async () => {
     const app = await openApp(browser, { size: PHONE, files: ['scenes.mp4', 'green.mp4'] });
     await app.ed((e) => e.select(e.project.items.map((i) => i.id)));
-    await app.page.locator('.mb__tool', { hasText: 'Clip' }).click();
+    await app.page.locator('.mb__tool', { hasText: 'Video' }).click();
     await app.page.waitForTimeout(400);
     await app.shot('phone-many');
     await app.healthy();

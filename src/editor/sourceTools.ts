@@ -1,12 +1,13 @@
 // Three-point editing (a marked part of a source file goes in at the playhead) and proxies for large videos.
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { Engine } from '../engine/Engine';
-import { makeProxy, needsProxy, proxyKey } from '../engine/proxy';
+import { makeProxy, needsProxy, proxyHeight, proxyKey } from '../engine/proxy';
 import * as db from '../model/db';
 import type { Media } from '../model/media';
 import * as P from '../model/project';
 import type { History, Project } from '../model/project';
 import type { Settings } from '../model/settings';
+import { stackedVideos } from '../model/smooth';
 import { clearRange } from '../model/trims';
 
 /** A file of the library with the part that is marked in it, in seconds of the file. */
@@ -90,14 +91,15 @@ export function useSourceTools({ engine, history, media, settings, mediaItem, ch
     try {
       for (;;) {
         const owner = history.current.now.id;
-        const m = media.current.find((x) => x.url && !x.removed && !x.proxyUrl && needsProxy(x) && !failed.current.has(x.id));
+        const stacked = stackedVideos(history.current.now);
+        const m = media.current.find((x) => x.url && !x.removed && !x.proxyUrl && needsProxy(x, stacked.has(x.id)) && !failed.current.has(x.id));
         if (!m) break;
         try {
           let blob = await db.loadFile(proxyKey(m.id)).catch(() => undefined);
           if (!blob) {
             setProxying({ name: m.name, done: 0 });
             const file = (await db.loadFile(m.id).catch(() => undefined)) ?? (await (await fetch(m.url)).blob());
-            blob = await makeProxy(file, (done) => setProxying({ name: m.name, done }));
+            blob = await makeProxy(file, proxyHeight(m), (done) => setProxying({ name: m.name, done }));
             await db.saveFile(proxyKey(m.id), blob).catch(() => undefined); // it still works for now
           }
           if (history.current.now.id !== owner || !media.current.some((x) => x.id === m.id)) continue;

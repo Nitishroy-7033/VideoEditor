@@ -3,7 +3,8 @@ import { lookCss } from '../data/catalog';
 import type { MediaMeta } from '../model/media';
 import { toMiddle } from '../model/arrange';
 import { wordAt } from '../model/captions';
-import { clamp, endOf, hasFrame, isVisual, itemBefore, lengthOf, posed, sourceAt, valueAt, type Frame, type Item, type Mask, type Project, type TextStyle } from '../model/project';
+import { paint } from '../model/gradient';
+import { clamp, endOf, hasFrame, isVisual, itemBefore, lengthOf, posed, sourceAt, spansOf, valueAt, type Frame, type Item, type Mask, type Project, type TextStyle } from '../model/project';
 import { roundsAt } from '../model/repeat';
 import { steadyAt } from '../model/steady';
 import { isGraded, recolor } from './chroma';
@@ -18,7 +19,7 @@ function scratch() {
   const canvas = document.createElement('canvas');
   return canvas.getContext('2d')!;
 }
-const kept: Partial<Record<'layer' | 'copy' | 'steady' | 'cut' | 'before' | 'one' | 'sum', Ctx>> = {};
+const kept: Partial<Record<'layer' | 'copy' | 'steady' | 'cut' | 'before' | 'one' | 'sum' | 'small', Ctx>> = {};
 let measureCtx: Ctx | null = null;
 
 /** An empty canvas of this size, used again for every frame. */
@@ -153,7 +154,7 @@ function drawText(ctx: Ctx, t: TextStyle, scale: number, into = Infinity, word =
       ctx.strokeText(text, x, y);
       ctx.shadowColor = 'transparent';
     }
-    const plain = rgba(i && t.rest ? t.rest.color : t.color, t.colorAlpha / 100);
+    const plain = t.gradient && !(i && t.rest) ? paint(ctx, t.gradient, 0, 0, l.w, l.h, t.colorAlpha / 100) : rgba(i && t.rest ? t.rest.color : t.color, t.colorAlpha / 100);
     ctx.fillStyle = plain;
     if (!said || spoken!.kind === 'box') ctx.fillText(text, x, y);
     else { // the others first, then this word in its own color
@@ -397,17 +398,36 @@ function radii(f: Frame, w: number, h: number): number[] {
   return (f.corners ?? [f.round, f.round, f.round, f.round]).map((c) => (clamp(c, 0, 100) / 100) * most);
 }
 
-/** Cuts round corners and a soft edge into a picture that fills the layer. */
-function cutFrame(layer: Ctx, f: Frame, w: number, h: number) {
+/**
+ * Cuts round corners and a soft edge into a picture that fills the layer.
+ * With a shape, as a circle, the soft edge follows that shape and not the rectangle of the picture.
+ */
+function cutFrame(layer: Ctx, f: Frame, w: number, h: number, m?: Mask) {
+  const shaped = !!m && !m.invert && m.shape !== 'half';
   const r = radii(f, w, h);
-  if (!f.soft && !r.some((v) => v > 0)) return;
-  const blur = (f.soft / 100) * Math.min(w, h) * 0.12;
+  if (!f.soft && (shaped || !r.some((v) => v > 0))) return;
+  // The soft edge is measured on the shape, so a small circle gets a soft edge as wide as a large one would.
+  const least = shaped ? Math.min(m!.w * w, m!.h * h) : Math.min(w, h);
+  const blur = (f.soft / 100) * least * 0.12;
   const shape = blank('copy', w, h);
-  shape.beginPath();
   // A soft edge fades in from the border, so the shape is a little smaller than the picture.
   const inset = blur * 1.5;
-  shape.roundRect(inset, inset, Math.max(1, w - inset * 2), Math.max(1, h - inset * 2), r.map((v) => Math.max(0, v - inset)));
-  shape.fill();
+  if (shaped) {
+    const path = new Path2D();
+    path.addPath(maskPath(m!), new DOMMatrix().translate(m!.x * w, m!.y * h).rotate(m!.turn).scale((m!.w * w) / 2, (m!.h * h) / 2));
+    shape.fill(path);
+    if (inset) { // a line on the edge takes the outer part away, so the fade ends at the edge of the shape
+      shape.globalCompositeOperation = 'destination-out';
+      shape.lineJoin = 'round';
+      shape.lineWidth = inset * 2;
+      shape.stroke(path);
+      shape.globalCompositeOperation = 'source-over';
+    }
+  } else {
+    shape.beginPath();
+    shape.roundRect(inset, inset, Math.max(1, w - inset * 2), Math.max(1, h - inset * 2), r.map((v) => Math.max(0, v - inset)));
+    shape.fill();
+  }
   layer.globalCompositeOperation = 'destination-in';
   layer.globalAlpha = 1;
   layer.filter = blur ? `blur(${blur}px)` : 'none';
@@ -486,7 +506,16 @@ function steadied(item: Item, source: Source, into: number): Source {
   return ctx.canvas;
 }
 
-function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: Source, m: Motion, W: number, H: number, into = Infinity, person: HTMLCanvasElement | null = null, show = false) {
+/** A large picture about as large as it is shown, so the graphics card has less to do. The steps keep a zoom from making a new canvas every time. */
+function shrunk(source: Source, w: number, h: number, scale: number): [Source, number, number] {
+  const s = Math.ceil(scale * 8) / 8;
+  if (s >= 0.95) return [source, w, h];
+  const ctx = blank('small', w * s, h * s);
+  ctx.drawImage(source!, 0, 0, ctx.canvas.width, ctx.canvas.height);
+  return [ctx.canvas, ctx.canvas.width, ctx.canvas.height];
+}
+
+function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: Source, m: Motion, W: number, H: number, into = Infinity, person: HTMLCanvasElement | null = null, show = false, small = false) {
   if (!item.text && !source) return;
   if (m.alpha <= 0 || m.scale <= 0) return;
   const u = unit(W, H);
@@ -518,6 +547,7 @@ function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: So
   const w = bw * scale;
   const h = bh * scale;
   if (item.chroma || isGraded(item)) {
+    if (small) [source, sw, sh] = shrunk(source, sw, sh, Math.max(bw * scale / (Math.max(0.05, 1 - item.crop.l - item.crop.r) * sw), bh * scale / (Math.max(0.05, 1 - item.crop.t - item.crop.b) * sh)));
     const keyed = recolor(source as TexImageSource, sw, sh, item.chroma, item.wheels, { adjust: item.adjust, grade: item.grade, show });
     if (keyed) { source = keyed; sw = keyed.width; sh = keyed.height; }
   }
@@ -565,7 +595,7 @@ function drawItem(ctx: Ctx, item: Item, media: MediaMeta | undefined, source: So
       }
     }
     if (item.mask) applyMask(layer, item.mask, layer.canvas.width, layer.canvas.height);
-    if (item.frame) cutFrame(layer, item.frame, layer.canvas.width, layer.canvas.height);
+    if (item.frame) cutFrame(layer, item.frame, layer.canvas.width, layer.canvas.height, item.mask);
     drawFramed(ctx, layer.canvas, item, w, h);
   }
   ctx.restore();
@@ -817,12 +847,14 @@ function applyEffect(ctx: Ctx, kind: string, amount: number, t: number, W: numbe
 /* ---------- The whole scene ---------- */
 
 const BLURS = 16;
+/** What the preview may do with less care than an export. `small`: colors are made at the shown size. `blurs`: pictures for each motion blur. */
+export interface Fast { small?: boolean; blurs?: number }
 /** Where a clip is while the shutter is open. Null when it stands still, so there is nothing to smear. */
-function smeared(item: Item, time: number, smear: number): { own: Item; m: Motion }[] | null {
+function smeared(item: Item, time: number, smear: number, blurs: number): { own: Item; m: Motion }[] | null {
   const open = (smear / 100) / 10; // seconds
   const last = endOf(item) - 1e-4;
-  const poses = Array.from({ length: BLURS }, (_, i) => {
-    const at = Math.min(last, Math.max(item.at, time + open * (i / (BLURS - 1) - 0.5)));
+  const poses = Array.from({ length: blurs }, (_, i) => {
+    const at = Math.min(last, Math.max(item.at, time + open * (i / (blurs - 1) - 0.5)));
     return { own: posed(item, at), m: motionAt(item, at) };
   });
   const place = ({ own, m }: (typeof poses)[number]) => [own.x + m.dx, own.y + m.dy, own.scale * m.scale, (own.turn + m.turn) / 90];
@@ -836,10 +868,12 @@ export interface Drawn { item: Item; time: number; next?: Item }
 /** Every item on screen at this time, lowest first. The clip before a transition stays, on its last picture. */
 export function itemsAt(p: Project, time: number): Drawn[] {
   const out: Drawn[] = [];
+  const { ends } = spansOf(p.items);
+  const now = p.items.filter((item, i) => time >= item.at - 1e-6 && time < ends[i] - 1e-6);
   for (const track of [...p.tracks].reverse()) {
     if (track.hidden || track.kind === 'audio') continue;
-    for (const item of p.items) {
-      if (item.track !== track.id || time < item.at - 1e-6 || time >= endOf(item) - 1e-6) continue;
+    for (const item of now) {
+      if (item.track !== track.id) continue;
       if (item.tIn && time - item.at < item.tIn.seconds) {
         const before = itemBefore(p, item);
         if (before && isVisual(before)) out.push({ item: before, time: endOf(before), next: item });
@@ -858,11 +892,11 @@ export function drawAlone(ctx: Ctx, item: Item, source: Source) {
 }
 
 /** `show`: of this clip only the colors that "one color only" has chosen keep their color. */
-export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: string) => MediaMeta | undefined, sourceOf: (item: Item) => Source, show?: string) {
+export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: string) => MediaMeta | undefined, sourceOf: (item: Item) => Source, show?: string, { small = false, blurs = BLURS }: Fast = {}) {
   const W = ctx.canvas.width;
   const H = ctx.canvas.height;
   ctx.reset();
-  ctx.fillStyle = p.background.color;
+  ctx.fillStyle = p.background.kind === 'gradient' && p.background.gradient ? paint(ctx, p.background.gradient, W / 2, H / 2, W, H) : p.background.color;
   ctx.fillRect(0, 0, W, H);
   const list = itemsAt(p, time);
 
@@ -872,7 +906,7 @@ export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: str
     if (lowest && source) {
       const own = posed(lowest.item, time);
       const back: Item = { ...own, auto: undefined, mask: undefined, frame: undefined, chroma: undefined, person: undefined, fit: 'fill', x: 0.5, y: 0.5, ax: undefined, ay: undefined, scale: 1.15, turn: 0, opacity: 1, blend: 'source-over', adjust: { ...own.adjust, blur: 100, sharpness: 0 } };
-      drawItem(ctx, back, mediaOf(back.media), steadied(own, source, time - own.at), STILL, W, H);
+      drawItem(ctx, back, mediaOf(back.media), steadied(own, source, time - own.at), STILL, W, H, Infinity, null, false, small);
       ctx.fillStyle = 'rgba(0,0,0,.25)';
       ctx.fillRect(0, 0, W, H);
     }
@@ -899,14 +933,14 @@ export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: str
       const [own, media] = [posed(item, at), mediaOf(item.media)];
       const source = item.text ? null : steadied(own, sourceOf(item), at - item.at);
       const person = own.person && source ? personMask(source as HTMLCanvasElement, own.person.soft / 100) : null;
-      const way = own.smear && !next ? smeared(item, time, own.smear) : null;
+      const way = own.smear && !next ? smeared(item, time, own.smear, blurs) : null;
       if (way) {
         const sum = blank('sum', W, H);
         sum.globalCompositeOperation = 'lighter'; // adds up, so the parts together are the average
         sum.globalAlpha = 1 / way.length;
         for (const p of way) {
           const one = blank('one', W, H);
-          drawItem(one, { ...p.own, blend: 'source-over' }, media, source, p.m, W, H, at - item.at, person, item.id === show);
+          drawItem(one, { ...p.own, blend: 'source-over' }, media, source, p.m, W, H, at - item.at, person, item.id === show, small);
           sum.drawImage(one.canvas, 0, 0);
         }
         ctx.globalCompositeOperation = own.blend as GlobalCompositeOperation;
@@ -918,7 +952,7 @@ export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: str
       const copies = m.smear ? 12 : 1;
       for (let i = 0; i < copies; i++) {
         const dx = copies > 1 ? m.dx + m.smear! * (i / (copies - 1) - 0.5) : m.dx;
-        drawItem(ctx, own, media, source, { ...m, dx, alpha: m.alpha / (i + 1) }, W, H, at - item.at, person, item.id === show);
+        drawItem(ctx, own, media, source, { ...m, dx, alpha: m.alpha / (i + 1) }, W, H, at - item.at, person, item.id === show, small);
       }
       light = Math.max(light, m.light ?? 0);
       if (m.break && m.break.amount > 1) broken.push(m.break);

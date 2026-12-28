@@ -4,7 +4,8 @@ import type { Change } from '../model/arrange';
 import type { Media } from '../model/media';
 import type { Steady } from '../model/project';
 import { LONG_SIDE, makeSteady, movement, type Grey, type Step } from '../model/steady';
-import { openInput } from './files';
+import { readTrail, stepsOf } from '../model/turns';
+import { blobOf, openInput } from './files';
 
 type Progress = (done: number) => void;
 
@@ -62,8 +63,11 @@ export async function findChanges(media: Media, from: number, to: number, onProg
   return out;
 }
 
-/** What makes this part of the file steady. */
+/** What makes this part of the file steady. A video of CreatorCam knows how the phone moved, all others are looked at picture by picture. */
 export async function findSteady(media: Media, from: number, to: number, onProgress: Progress): Promise<Steady> {
+  const trail = await readTrail(await blobOf(media)).catch(() => null);
+  const known = trail && stepsOf(trail, from, to);
+  if (known) return makeSteady(known.steps, known.at, to, media.width / media.height);
   const steps: Step[] = [];
   const at: number[] = [];
   let before: Grey | null = null;
