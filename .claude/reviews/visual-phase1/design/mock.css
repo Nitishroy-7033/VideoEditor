@@ -1,0 +1,29 @@
+.mock { display: flex; flex-direction: column; gap: var(--space-8); height: 100%; padding: var(--space-8); }
+.mock__bar { display: flex; align-items: center; gap: var(--space-8); padding: 0 var(--space-4); }
+.mock__work { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--space-8); }
+.mock__panel { min-height: 0; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--panel); overflow: hidden; }
+.mock__stage { display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-8); }
+.mock__view { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: var(--radius); background: var(--inset); touch-action: none; user-select: none; }
+.mock__view.is-pan, .mock__view.is-pan * { cursor: grab !important; }
+.mock__scene { position: absolute; translate: -50% -50%; overflow: visible; }
+.mock__transport { display: flex; align-items: center; gap: var(--space-8); }
+.mock__transport i { color: var(--text-3); font-style: normal; }
+.mock__help { text-align: center; }
+.mock__tip, .mock__toast { position: absolute; left: 50%; bottom: var(--space-12); translate: -50% 0; padding: var(--space-4) var(--space-10); border-radius: var(--radius); background: var(--shade-strong); color: var(--ink-light); font-size: var(--type-small); pointer-events: none; }
+.mock__toast { top: var(--space-12); bottom: auto; }
+.edge { fill: transparent; stroke: var(--accent); cursor: move; }
+.edge--clip { stroke: var(--ink-light); }
+.edge--other { stroke: var(--ink-light); opacity: .6; cursor: pointer; }
+.edge--other:hover { opacity: 1; }
+.edge--soft { fill: none; stroke-dasharray: 3 4; opacity: .8; pointer-events: none; }
+.edge--box { fill: none; opacity: .5; pointer-events: none; }
+.stem { stroke: var(--accent); pointer-events: none; }
+.dot rect { fill: var(--ink-light); stroke: var(--shade-strong); }
+.dot rect.is-gold { fill: var(--accent); }
+.mlist { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4); border-radius: var(--radius); background: var(--inset); }
+.mlist__row { display: flex; align-items: center; gap: var(--space-6); min-height: var(--control-l); padding: 0 var(--space-4); border-radius: var(--radius); cursor: pointer; }
+.mlist__row:hover { background: var(--panel); }
+.mlist__row.is-active { background: var(--raised); box-shadow: inset 2px 0 var(--accent); }
+.mlist__row.is-off { color: var(--text-3); }
+.mlist__shape { width: 16px; height: 16px; flex: none; }
+.mlist__shape path { fill: var(--tint-3); stroke: var(--text-2); stroke-width: .16; }

@@ -65,10 +65,10 @@ const apply = (m: Matrix, c: number[]) => [0, 1, 2].map((r) => m[r * 5] * c[0] +
 
 /** A look, a table, or the Adjust values as one LUT of this app. */
 export function bakeLook(name: string, change: (rgb: number[]) => number[]): Lut {
-  const data = new Uint8Array(SIZE ** 3 * 4).fill(255);
+  const data = new Float32Array(SIZE ** 3 * 4).fill(1);
   let i = 0;
   for (let b = 0; b < SIZE; b++) for (let g = 0; g < SIZE; g++) for (let r = 0; r < SIZE; r++, i += 4) {
-    change([r / (SIZE - 1), g / (SIZE - 1), b / (SIZE - 1)]).forEach((v, c) => { data[i + c] = Math.round(Math.max(0, Math.min(1, v)) * 255); });
+    change([r / (SIZE - 1), g / (SIZE - 1), b / (SIZE - 1)]).forEach((v, c) => { data[i + c] = Math.max(0, Math.min(1, v)); });
   }
   return { id: newId(), name, cube: true, size: SIZE, data, low: [0, 0, 0], high: [1, 1, 1] };
 }

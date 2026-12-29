@@ -2,6 +2,7 @@
 import { useRef, type PointerEvent } from 'react';
 import { fadeShape, LOUDEST, moveStop } from '../model/audio';
 import { clamp, lengthOf, removeStop, setStop, updateItem, valueAt, type Item } from '../model/project';
+import { giveWay } from '../engine/sound';
 import type { Editor } from './useEditor';
 
 /** The line keeps this much away from the upper and the lower side, in percent of the height. */
@@ -83,6 +84,10 @@ export function VolumeLine({ ed, item, zoom, from, to, locked }: { ed: Editor; i
   const edges = [from, ...stops.map((s) => s.at * zoom).filter((x) => x > from && x < to), to];
   const steps = stops.length > 1 ? edges.flatMap((x, i) => (i ? Array.from({ length: 12 }, (_, k) => edges[i - 1] + ((x - edges[i - 1]) * (k + 1)) / 12) : [x])) : [from, to];
   const path = `M${steps.map((x) => `${(x - from).toFixed(1)} ${placeOf(valueAt(item, 'volume', item.at + x / zoom)).toFixed(2)}`).join('L')}`;
+  // How loud it is while it gives way to others.
+  const ducks = !!item.duck || !!item.auto?.duck;
+  const mediaOf = (id?: string) => ed.media.find((m) => m.id === id);
+  const way = ducks && `M${Array.from({ length: Math.ceil((to - from) / 4) + 1 }, (_, i) => Math.min(to, from + i * 4)).map((x) => { const time = item.at + x / zoom; return `${(x - from).toFixed(1)} ${placeOf(valueAt(item, 'volume', time) * giveWay(ed.project, item, time, mediaOf)).toFixed(2)}`; }).join('L')}`;
   const shade = (seconds: number, side: 'in' | 'out') => {
     const wide = Math.min(seconds, length) * zoom;
     const x = (k: number) => (side === 'in' ? k * wide : width - k * wide) - from;
@@ -94,6 +99,7 @@ export function VolumeLine({ ed, item, zoom, from, to, locked }: { ed: Editor; i
       <svg className="volline" style={{ left: from, width: to - from }} viewBox={`0 0 ${Math.max(1, to - from)} 100`} preserveAspectRatio="none" aria-hidden>
         {item.fadeIn > 0 && <path className="volline__fade" d={shade(item.fadeIn, 'in')} />}
         {item.fadeOut > 0 && <path className="volline__fade" d={shade(item.fadeOut, 'out')} />}
+        {way && <path className="volline__way" d={way} />}
         <path className="volline__line" d={path} />
         {!locked && (
           <path className="volline__hit" d={path} {...line}>

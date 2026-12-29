@@ -28,7 +28,7 @@ See everything at once: `npm run dev`, then open `http://localhost:5173/design.h
 2. If it nearly fits, add a small option to it. Do not copy it.
 3. If it is new, write it in `ui.tsx` and `components.css` with tokens only, and add it to `gallery.tsx`.
 4. A value that is missing becomes a token in `tokens.css` with a comment, and a line in this file.
-5. Run `npm run check:design`, then look at the result in the app. Check the five screens, the settings and the phone layout if they changed.
+5. Run `npm run check:design`, then look at the result in the app. Check the six screens, the settings and the phone layout if they changed.
 
 ## Color
 
@@ -90,11 +90,15 @@ The phone layout and the home page on a phone make the small sizes larger by the
 | One of 2 to 4 | `<Segmented>` |
 | One of many | `<Select>`, with `fonts` to show every font in its own letters. It opens its own list, not the one of the computer: check mark on the chosen one, a search field from 10 choices |
 | An amount | `<SliderRow>` with a number box, `<Range>` alone |
+| An amount with a number of its own, as kelvin or stops | `scale` on `<SliderRow>`: the box shows it, the slider keeps its value |
 | A lowest and a highest value | `<SpanRow>` |
-| A curve with points, as for colors | `<PointCurve>` |
+| A curve with points, as for colors | `<PointCurve>`. `behind` shows a measurement behind the line. For an equalizer: `tone="sound"` with `scale`, and `chosen` with `onChoose` for the controls of one point |
+| A value with keyframes as a line over time | `<KeyGraph>`: points to drag, handles for the movement between two, and the speed with `speed` |
+| Things that work one after the other, as effects or masks | `<SortList>`: drag to sort, a switch and a menu for each row |
 | An exact number | `<NumField>` |
 | Two numbers of one thing, as X and Y | `<PairRow label>` with two `<NumField>` |
 | Reset of one value | `normal` on `<SliderRow>`, `onReset` on `<PairRow>` and `<Row>`. Every row of a group ends with the diamond column, then the reset column, in line with the reset in the head of the group. `<Row tools>` keeps both columns empty |
+| A time, as the start of a subtitle | `<TimeField label>`: minutes, seconds and hundredths, to type or to drag |
 | A number to drag, outside these controls | `<ScrubText>` around its label, `<ScrubTime>` for the time of the playhead, or `useScrub` for your own |
 | How a movement speeds up and slows down | `<CurveBox>` |
 | A color | `<ColorField>`. Its dot opens our own picker, not the one of the computer. The colors it offers come from `ColorChoices` |
@@ -105,11 +109,13 @@ The phone layout and the home page on a phone make the small sizes larger by the
 | Finding | `<Search>` |
 | A menu | `<Pop>` with `<MenuItem>`, `<hr />` between groups, `pop__title` above a group. `<Pop>` draws the arrow itself: `arrow={false}` for a button with only an icon. Never add a second arrow by hand |
 | Pages in a panel | `<Tabs>` |
+| The tools of a screen, each in its own panel | `<ToolRail>`. It turns from a column into a row by itself |
 | A group in a panel | `<Section title onReset>`, with `closed` for things that are not needed often; label and control: `<Row>` |
 | Groups that people can pin to the top of a panel | `<PinGroup name>` around the `<Section>`s, each with its own `key`. The pin shows on hover |
 | A group that can be switched off | `<Section on onToggle>`: switch before the title, reset as an icon, closed while off |
 | A choice with the button that uses it | `<PickRow>` with a `<Select>` or `<NumField>` and a `<Button>` |
 | Something visual to choose | `card-btn` in `cards` |
+| A few large actions in a group | `card-btn` in `cards cards--2`, with what it does in `<small>` |
 | A message | `ed.say(text)` yellow notice, `ed.say(text, true)` with a green dot |
 | A message inside a panel | `note`, `note note--bad` |
 

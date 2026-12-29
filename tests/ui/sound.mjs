@@ -47,7 +47,8 @@ export const section = async (app, name) => {
   const closed = app.page.getByRole('button', { name: `Open ${name}`, exact: true });
   if (await closed.count()) await closed.click();
 };
-export const choose = (app, id = 0) => app.ed((e, n) => { const i = typeof n === 'string' ? n : e.project.items[n].id; e.setSelected(i); }, id);
+/** Selects a clip, with every control of the sound panel. The panel starts with the basic ones. */
+export const choose = (app, id = 0) => app.ed((e, n) => { e.setSettings({ soundMode: 'advanced' }); const i = typeof n === 'string' ? n : e.project.items[n].id; e.setSelected(i); }, id);
 /** Saves the sound of the selected clip with the button of the panel. */
 export async function save(app, kind = 'wav') {
   await section(app, 'Save sound');

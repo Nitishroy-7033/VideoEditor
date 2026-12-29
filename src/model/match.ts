@@ -62,12 +62,15 @@ function changes(power: Float32Array, perSecond: number): Float32Array {
 }
 
 export interface Match { lag: number; score: number }
+/** `sure`: clearly better than every other place. */
+export interface RoughMatch extends Match { sure: boolean }
 
 /**
  * How many values the second one starts after the first one. The score goes to 1 for the same sound.
  * Null when no place is clearly better than all others. With `near`, only lags close to this one are possible.
+ * With `weak`, a place that is only a little better is given too, so somebody can be asked.
  */
-export function roughMatch(first: Float32Array, second: Float32Array, perSecond: number, near?: { lag: number; most: number }): Match | null {
+export function roughMatch(first: Float32Array, second: Float32Array, perSecond: number, near?: { lag: number; most: number }, weak = false): RoughMatch | null {
   const [a, b] = [changes(first, perSecond), changes(second, perSecond)];
   const most = Math.min(a.length, b.length);
   const least = Math.max(perSecond, Math.min(most * 0.5, perSecond * 8)); // so much has to lie over each other
@@ -89,7 +92,8 @@ export function roughMatch(first: Float32Array, second: Float32Array, perSecond:
   }
   let other = 0;
   scores.forEach((s, i) => { if (Math.abs(i - b.length - best.lag) > perSecond * 0.3) other = Math.max(other, s); });
-  return best.score > 0.45 && best.score > other * 1.15 ? best : null;
+  const sure = best.score > 0.45 && best.score > other * 1.15;
+  return sure || (weak && best.score > 0.25) ? { ...best, sure } : null;
 }
 
 /** The exact lag in samples near 0, `most` to both sides. Turned over microphones match too. */

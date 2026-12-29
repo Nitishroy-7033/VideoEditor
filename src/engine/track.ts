@@ -5,12 +5,14 @@ import { loadFaces } from './vision';
 
 /** Place in the picture, 0 to 1, from its middle. */
 export interface Area { x: number; y: number; w: number; h: number }
-export interface Found extends Area { source: number } // seconds in the file
+export interface Found extends Area { source: number; sure: number } // seconds in the file, and 0 to 1
 
 const LONG = 480;
 const GRID = 24; // points of the thing that are compared, each way
 const REACH = 30; // pixels it can move from one look to the next
 const LOST = 0.45;
+const AGAIN = 0.65; // so sure it has to be to go on after it was lost
+const WAIT = 15; // pictures it may be hidden
 const STEP = 1 / 30;
 const BLOCK = 30;
 
@@ -59,7 +61,8 @@ function thing(first: Grey, area: Area) {
   look(first, now.x, now.y, bw, bh, start);
   const known = start.slice(); // changes slowly with the thing
   const test = new Float32Array(start.length);
-  return (g: Grey): Area | null => {
+  let hidden = 0;
+  return (g: Grey): (Area & { sure: number }) | null => {
     let best = { score: -1, x: now.x, y: now.y, size: now.size };
     const tryAt = (x: number, y: number, size: number) => {
       look(g, x, y, bw * size, bh * size, test);
@@ -76,7 +79,8 @@ function thing(first: Grey, area: Area) {
       const score = Math.max(alike(test, known), alike(test, start)) - 0.004; // another size only when it is clearly better
       if (score > best.score) best = { score, x: near.x + dx, y: near.y + dy, size: near.size * s };
     }
-    if (best.score < LOST) return null;
+    if (best.score < (hidden ? AGAIN : LOST)) { hidden++; now.vx = now.vy = 0; return null; }
+    hidden = 0;
     now.vx = best.x - now.x;
     now.vy = best.y - now.y;
     Object.assign(now, { x: best.x, y: best.y, size: best.size });
@@ -84,7 +88,7 @@ function thing(first: Grey, area: Area) {
       look(g, best.x, best.y, bw * best.size, bh * best.size, test);
       for (let i = 0; i < known.length; i++) known[i] = known[i] * 0.9 + test[i] * 0.1;
     }
-    return { x: now.x / g.w, y: now.y / g.h, w: (bw * now.size) / g.w, h: (bh * now.size) / g.h };
+    return { x: now.x / g.w, y: now.y / g.h, w: (bw * now.size) / g.w, h: (bh * now.size) / g.h, sure: Math.min(1, Math.max(0, best.score)) };
   };
 }
 
@@ -126,13 +130,13 @@ export async function track(media: Media, from: number, to: number, start: numbe
         for (const source of times) {
           const picture = seen.get(source);
           const found = !picture ? null : step ? step(picture as Grey) : nearest(picture as Area[], was);
-          if (found) { was = found; missed = 0; out.push({ ...found, source }); } else if (step || ++missed > 15) return out;
+          if (found) { was = found; missed = 0; out.push({ sure: 1, ...found, source }); } else if (++missed > WAIT) return out;
         }
       }
     };
     const after = await way(1);
     const before = await way(-1);
-    return [...before.reverse(), { ...begin, source: start }, ...after];
+    return [...before.reverse(), { ...begin, source: start, sure: 1 }, ...after];
   } finally {
     reader.close();
   }

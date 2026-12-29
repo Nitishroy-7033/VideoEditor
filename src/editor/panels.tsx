@@ -3,7 +3,9 @@ import type { ReactNode } from 'react';
 import { Icon } from '../components/Icon';
 import { BLENDS, EFFECTS, FONTS, LOOPS, MASKS, MOVES, NEW_COLORS, RAMPS, TEXT, TRANSITIONS } from '../data/catalog';
 import { captionsOf, styleCaptions } from '../model/captions';
+import { PLAIN_SHAPE } from '../model/arrange';
 import { startGradient } from '../model/gradient';
+import { SHAPE_KINDS, type Shape, type ShapeKind } from '../model/shapes';
 import {
   clamp, endOf, isPosed, isVisual, CURVE, KEY_NEAR, keyTimes, lengthOf, noAuto, placeItem, POSE, posed, rampPointAt, RATIOS, setEase, SHORTEST, speedAt, stopsAt, trimItem, updateItem,
   type Ease, type Item, type Mask, type Project, type Stop, type TextStyle,
@@ -11,14 +13,14 @@ import {
 import { ManySound, MoveBy, SoundPanel, WholeSoundPanel } from './audioPanels';
 import { AdjustPanel } from './colorPanels';
 import { AnchorSection, CornerRow, LayoutSection, MergeSection, OwnRatio, PlaceRow, resetPlace, ScenesSection, SteadySection } from './editPanels';
-import { BorderSection, CropSection, LooksSection, ShadowSection, ShapeSection } from './framePanels';
-import { CutoutPanel, EffectPanel, FollowSection } from './effectPanels';
+import { BorderSection, CropSection, LooksSection, PerspectiveSection, ShadowSection, ShapeSection } from './framePanels';
+import { CutoutPanel, EffectsPanel, FollowSection } from './effectPanels';
 import { Button, ColorField, CurveBox, GradientField, IconButton, Keyable, MenuItem, NumField, PairRow, PinGroup, Pop, Row, Section, Segmented, Select, SliderRow, SwitchRow, type Keyed } from './ui';
 import { between, keyedOf, tc, useTimeIf, type Editor, type Tab, type View } from './useEditor';
 
 /** What each screen is for. Its panel shows only these tabs. A clip that has none of them shows all of its own. */
 const TABS_OF: Record<View, readonly Tab[]> = {
-  edit: ['text', 'effect', 'clip', 'move', 'audio', 'file'], audio: ['audio'], color: ['adjust'], effects: ['effect', 'cutout', 'move'], export: ['text', 'effect', 'clip', 'move', 'audio', 'file'],
+  edit: ['shape', 'text', 'clip', 'move', 'audio', 'file'], audio: ['audio'], color: ['adjust'], effects: ['effect', 'cutout', 'move'], subtitles: ['text', 'move'], export: ['text', 'clip', 'move', 'audio', 'file'],
 };
 export function tabsFor(item: Item | undefined, view?: View): (readonly [string, Tab, string])[] {
   const all = allTabs(item);
@@ -34,12 +36,13 @@ function allTabs(item: Item | undefined): (readonly [string, Tab, string])[] {
   const move = ['key', 'move', 'Animate'] as const;
   const cutout = ['mask', 'cutout', 'Cutout'] as const;
   const file = ['folder', 'file', 'File'] as const;
+  const effects = ['sparkles', 'effect', 'Effects'] as const;
   switch (item?.type) {
-    case 'video': return [['film', 'clip', 'Video'], sound, move, cutout, adjust, file];
-    case 'image': return [['image', 'clip', 'Image'], move, cutout, adjust, file];
-    case 'text': return [['text', 'text', 'Typography'], clip, move, adjust];
+    case 'video': return [['film', 'clip', 'Video'], sound, effects, move, cutout, adjust, file];
+    case 'image': return item.shape ? [['shapes', 'shape', 'Shape'], clip, effects, move, cutout, adjust] : [['image', 'clip', 'Image'], effects, move, cutout, adjust, file];
+    case 'text': return [['text', 'text', 'Typography'], clip, effects, move, adjust];
     case 'audio': return [sound];
-    case 'effect': return [['sparkles', 'effect', 'Effect']];
+    case 'effect': return [effects, adjust];
     default: return [];
   }
 }
@@ -65,6 +68,7 @@ export function Inspector({ ed, tab }: { ed: Editor; tab: Tab }) {
           <FileSection ed={ed} item={item} />
         </div>
       )}
+      {own === 'shape' && item.shape && <ShapeForm ed={ed} item={item} shape={item.shape} />}
       {own === 'move' && <AnimatePanel ed={ed} item={item} />}
       {own === 'cutout' && <CutoutPanel ed={ed} item={item} />}
       {own === 'adjust' && <AdjustPanel ed={ed} item={item} />}
@@ -74,7 +78,7 @@ export function Inspector({ ed, tab }: { ed: Editor; tab: Tab }) {
           {item.type === 'audio' && <><TimeSection ed={ed} item={item}><MoveBy ed={ed} item={item} /></TimeSection><FileSection ed={ed} item={item} /></>}
         </SoundPanel>
       )}
-      {own === 'effect' && item.effect && <EffectPanel ed={ed} item={item} effect={item.effect} />}
+      {own === 'effect' && <EffectsPanel ed={ed} item={item} />}
     </fieldset>
   );
 }
@@ -102,7 +106,7 @@ export function RatioPicker({ ed }: { ed: Editor }) {
 export function ScenePanel({ ed }: { ed: Editor }) {
   const { background } = ed.project;
   const set = (patch: Partial<Project['background']>, group?: string) => ed.change((p) => ({ ...p, background: { ...p.background, ...patch } }), group);
-  const fitAll = (fit: Item['fit']) => ed.change((p) => ({ ...p, items: p.items.map((i) => (i.type === 'video' || i.type === 'image' ? { ...i, fit, x: 0.5, y: 0.5, ax: undefined, ay: undefined, scale: 1, ...noAuto(i, 'x', 'y', 'scale', 'fit') } : i)) }));
+  const fitAll = (fit: Item['fit']) => ed.change((p) => ({ ...p, items: p.items.map((i) => (i.type === 'video' || i.type === 'image' ? { ...i, fit, x: 0.5, y: 0.5, ax: undefined, ay: undefined, scale: 1, ...PLAIN_SHAPE, ...noAuto(i, 'x', 'y', 'scale', 'scaleX', 'scaleY', 'skewX', 'skewY', 'fit') } : i)) }));
   return (
     <div className="panel-body">
       <header className="panel-head"><h2>Scene</h2></header>
@@ -129,10 +133,57 @@ export function ScenePanel({ ed }: { ed: Editor }) {
 /* ---------- Clip ---------- */
 
 /** One diamond for two values, as X and Y: it sets or takes away the keyframe of both. */
-const both = (a: Keyed, b: Keyed): Keyed => ({ state: a.state === 'here' || b.state === 'here' ? 'here' : a.state === 'other' || b.state === 'other' ? 'other' : 'none', toggle() { a.toggle(); if (a.state === b.state) b.toggle(); } });
+export const both = (a: Keyed, b: Keyed): Keyed => ({ state: a.state === 'here' || b.state === 'here' ? 'here' : a.state === 'other' || b.state === 'other' ? 'other' : 'none', toggle() { a.toggle(); if (a.state === b.state) b.toggle(); } });
+
+/** The size: one number, or width and height on their own. */
+function SizeRows({ ed, item }: { ed: Editor; item: Item }) {
+  const { scale, scaleX, scaleY } = item;
+  const own = scaleX !== undefined || scaleY !== undefined || !!item.auto?.scaleX || !!item.auto?.scaleY;
+  const wide = (key: 'scaleX' | 'scaleY', label: string) => (
+    <SliderRow label={label} min={5} max={400} value={Math.round(scale * (item[key] ?? 1) * 100)} onChange={(v) => ed.edit({ [key]: v / 100 / (scale || 1) }, key)} keyed={keyedOf(ed, item, key)} normal={Math.round(scale * 100)} />
+  );
+  return (
+    <>
+      {own ? <>{wide('scaleX', 'Width')}{wide('scaleY', 'Height')}</>
+        : <SliderRow label="Zoom" min={5} max={400} value={Math.round(scale * 100)} onChange={(v) => ed.edit({ scale: v / 100 }, 'scale')} keyed={keyedOf(ed, item, 'scale')} normal={100} />}
+      <SwitchRow label="Keep the shape" on={!own} onChange={(on) => ed.edit(on ? { ...noAuto(ed.item!, 'scaleX', 'scaleY'), scaleX: undefined, scaleY: undefined } : { scaleX: 1, scaleY: 1 })} />
+    </>
+  );
+}
+
+/** The form and the colors of a shape. */
+function ShapeForm({ ed, item, shape: s }: { ed: Editor; item: Item; shape: Shape }) {
+  const set = (patch: Partial<Shape>, group?: string) => ed.edit({ shape: { ...s, ...patch } }, group && `shape-${group}`);
+  const key = (name: keyof Shape) => keyedOf(ed, item, `shape.${name}`);
+  return (
+    <div className="panel-body">
+      <header className="panel-head"><h2 className="ellipsis" title={item.name}>{item.name}</h2></header>
+      <Section title="Form">
+        <Row label="Shape"><Select label="Shape" value={s.kind} options={Object.entries(SHAPE_KINDS)} onChange={(kind) => set({ kind: kind as ShapeKind })} /></Row>
+        <PairRow label="Size" keyed={both(key('w'), key('h'))}>
+          <NumField label="Shape width" unit="px" value={Math.round(s.w)} min={1} max={4000} onChange={(w) => set({ w }, 'w')} />
+          <NumField label="Shape height" unit="px" value={Math.round(s.h)} min={1} max={4000} onChange={(h) => set({ h }, 'h')} />
+        </PairRow>
+        {(s.kind === 'rect' || s.kind === 'bubble') && <SliderRow label="Round corners" min={0} max={100} value={Math.round(s.round)} onChange={(round) => set({ round }, 'round')} keyed={key('round')} normal={0} />}
+        {(s.kind === 'polygon' || s.kind === 'star') && <SliderRow label={s.kind === 'star' ? 'Points' : 'Sides'} min={3} max={24} value={Math.round(s.sides)} onChange={(sides) => set({ sides }, 'sides')} keyed={key('sides')} />}
+        {s.kind === 'star' && <SliderRow label="Inner corners" min={5} max={95} value={Math.round(s.inner)} onChange={(inner) => set({ inner }, 'inner')} keyed={key('inner')} normal={42} />}
+      </Section>
+      <Section title="Fill" on={s.fill} onToggle={(fill) => set({ fill })}>
+        <Segmented label="Fill of the shape" options={['color', 'gradient'] as const} value={s.gradient ? 'gradient' : 'color'} render={(o) => (o === 'color' ? 'Color' : 'Gradient')}
+          onChange={(kind) => (kind === 'color' ? ed.edit({ ...noAuto(item, 'shape.gradient'), shape: { ...s, gradient: undefined } }) : !s.gradient && set({ gradient: startGradient(s.color, NEW_COLORS.shape) }))} />
+        {s.gradient ? <GradientField label="Shape gradient" value={s.gradient} onChange={(gradient) => set({ gradient }, 'gradient')} keyed={key('gradient')} />
+          : <ColorField label="Shape color" value={s.color} onChange={(color) => set({ color }, 'color')} keyed={key('color')} />}
+      </Section>
+      <Section title="Line" on={s.line > 0} onToggle={(on) => ed.edit({ ...noAuto(item, 'shape.line'), shape: { ...s, line: on ? 12 : 0 } })}>
+        <SliderRow label="Line width" min={1} max={200} value={Math.round(s.line)} onChange={(line) => set({ line }, 'line')} keyed={key('line')} />
+        <ColorField label="Line color" value={s.lineColor} onChange={(lineColor) => set({ lineColor }, 'lineColor')} keyed={key('lineColor')} />
+      </Section>
+    </div>
+  );
+}
 
 function ClipPanel({ ed, item }: { ed: Editor; item: Item }) {
-  const picture = item.type !== 'text';
+  const picture = item.type !== 'text' && !item.shape; // what a file has, but no text and no shape
   return (
     <div className="panel-body">
       <header className="panel-head"><h2 className="ellipsis" title={item.name}>{item.name}</h2></header>
@@ -140,16 +191,18 @@ function ClipPanel({ ed, item }: { ed: Editor; item: Item }) {
       {/* The groups used most come first. Each one can be pinned to the top. */}
       <PinGroup name="clip">
       <Section key="transform" title="Transform" onReset={() => resetPlace(ed, ed.item!)}>
-        <SliderRow label="Zoom" min={5} max={400} value={Math.round(item.scale * 100)} onChange={(v) => ed.edit({ scale: v / 100 }, 'scale')} keyed={keyedOf(ed, item, 'scale')} normal={100} />
+        <SizeRows ed={ed} item={item} />
         <PlaceRow ed={ed} item={item} />
         <PairRow label="Position" keyed={both(keyedOf(ed, item, 'x'), keyedOf(ed, item, 'y'))} onReset={() => ed.edit({ x: 0.5, y: 0.5 })}>
           <NumField label="Position X" unit="%" value={between(ed, item, 'x', item.x * 100, 1)} onChange={(v) => ed.edit({ x: v / 100 }, 'x')} min={-50} max={150} />
           <NumField label="Position Y" unit="%" value={between(ed, item, 'y', item.y * 100, 1)} onChange={(v) => ed.edit({ y: v / 100 }, 'y')} min={-50} max={150} />
         </PairRow>
         <SliderRow label="Rotation angle" min={-180} max={180} value={between(ed, item, 'turn', item.turn)} onChange={(turn) => ed.edit({ turn }, 'turn')} keyed={keyedOf(ed, item, 'turn')} normal={0} />
+        <SliderRow label="Slant sideways" min={-60} max={60} value={between(ed, item, 'skewX', item.skewX ?? 0)} onChange={(v) => ed.edit({ skewX: v || undefined }, 'skewX')} keyed={keyedOf(ed, item, 'skewX')} normal={0} />
+        <SliderRow label="Slant up" min={-60} max={60} value={between(ed, item, 'skewY', item.skewY ?? 0)} onChange={(v) => ed.edit({ skewY: v || undefined }, 'skewY')} keyed={keyedOf(ed, item, 'skewY')} normal={0} />
         {picture && (
           <Row label="Fit" keyed={keyedOf(ed, item, 'fit')}>
-            <Segmented label="Fit" options={['fit', 'fill'] as const} value={item.fit} onChange={(fit) => ed.edit({ fit })} render={(f) => (f === 'fit' ? 'Fit' : 'Fill')} />
+            <Segmented label="Fit" options={['fit', 'fill', 'stretch'] as const} value={item.fit} onChange={(fit) => ed.edit({ fit })} render={(f) => ({ fit: 'Fit', fill: 'Fill', stretch: 'Stretch' })[f]} />
           </Row>
         )}
         <Row label="Flip" tools onReset={item.flipX || item.flipY ? () => ed.edit({ flipX: false, flipY: false }) : undefined}>
@@ -173,9 +226,10 @@ function ClipPanel({ ed, item }: { ed: Editor; item: Item }) {
         <TransitionRow ed={ed} item={item} side="tOut" label="End" />
       </Section>
       {picture && <LooksSection key="looks" ed={ed} item={item} />}
+      {(item.type === 'video' || item.type === 'image') && <PerspectiveSection key="perspective" ed={ed} item={item} />}
       {picture && <ShapeSection key="shape" ed={ed} item={item} />}
       {picture && <BorderSection key="border" ed={ed} item={item} />}
-      {picture && <ShadowSection key="shadow" ed={ed} item={item} />}
+      {(picture || item.shape) && <ShadowSection key="shadow" ed={ed} item={item} />}
       {item.type === 'video' && <SteadySection key={`steady ${!!item.steady}`} ed={ed} item={item} />}
       {item.type === 'video' && <ScenesSection key="scenes" ed={ed} />}
       </PinGroup>
@@ -378,7 +432,7 @@ const CASE_LABEL = { none: '-', uppercase: 'AG', lowercase: 'ag', capitalize: 'A
 const ALIGN_ICON = { left: 'alignLeft', center: 'alignCenter', right: 'alignRight' };
 const WEIGHTS = [['300', 'Light'], ['400', 'Regular'], ['500', 'Medium'], ['600', 'Semibold'], ['700', 'Bold'], ['800', 'Extra bold']] as const;
 
-const SPOKEN = [['', 'Like the others'], ['color', 'Own color'], ['box', 'Colored box'], ['grow', 'Bigger'], ['one', 'Only this word']] as const;
+const SPOKEN = [['', 'Like the others'], ['color', 'Own color'], ['karaoke', 'Karaoke: fills up'], ['box', 'Colored box'], ['grow', 'Bigger'], ['one', 'Only this word'], ['show', 'Comes when it is said'], ['phrase', 'Its whole phrase'], ['keys', 'Only the keywords']] as const;
 
 function TypographyPanel({ ed, item, text: t }: { ed: Editor; item: Item; text: TextStyle }) {
   const set = (patch: Partial<TextStyle>, group?: string) => ed.edit({ text: { ...t, ...patch } }, group);

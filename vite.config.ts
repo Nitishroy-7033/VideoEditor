@@ -9,5 +9,5 @@ export default defineConfig({
   server: { port: 5173, watch: { ignored: ['**/.claude/**', '**/test-results/**'] } },
   worker: { format: 'es' },
   // These are loaded late. Without this list they would be found late too, and the page would restart during development.
-  optimizeDeps: { include: ['@huggingface/transformers', '@mediabunny/mp3-encoder', '@mediapipe/tasks-vision', 'mediabunny'] },
+  optimizeDeps: { include: ['@huggingface/transformers', '@mediabunny/flac-encoder', '@mediabunny/mp3-encoder', '@mediapipe/tasks-vision', 'mediabunny'] },
 });

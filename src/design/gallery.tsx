@@ -3,10 +3,12 @@ import { useState, type ReactNode } from 'react';
 import { AppLogo, Icon } from '../components/Icon';
 import { FONTS, NEW_COLORS } from '../data/catalog';
 import { PinGroup,
-  Button, ColorChoices, ColorField, CurveBox, GradientField, IconButton, IconRow, MenuItem, NumField, PairRow, PickRow, PointCurve, Pop, Range, Row, Search, Section, Segmented, Select, ShareBar, SliderRow, SpanRow, SwitchRow, Tabs,
+  Button, ColorChoices, ColorField, CurveBox, GradientField, IconButton, IconRow, KeyGraph, MenuItem, NumField, PairRow, PickRow, PointCurve, Pop, Range, Row, Search, Section, Segmented, Select, ShareBar, SliderRow, SortList, SpanRow, SwitchRow, Tabs, TimeField, ToolRail,
 } from '../editor/ui';
-import { CURVE } from '../model/project';
+import { handlesOf } from '../model/keys';
+import { CURVE, newItem, valueAt, type Stop } from '../model/project';
 import { startGradient } from '../model/gradient';
+import { BAND_PRESETS, cleanBand, dbAt, eqAt, hzAt, placeOfDb, placeOfHz } from '../model/eq';
 import { addPoint, curveReader, movePoint, removePoint, type Point } from '../model/grade';
 import tokens from './tokens.css?raw';
 import './gallery.css';
@@ -31,9 +33,12 @@ export function DesignParts({ accent }: { accent: string }) {
   const [value, setValue] = useState(40);
   const [seg, setSeg] = useState<'Fit' | 'Fill'>('Fit');
   const [tab, setTab] = useState('clip');
+  const [tool, setTool] = useState('basic');
   const [find, setFind] = useState('');
   const [font, setFont] = useState(FONTS[0]);
   const [curve, setCurve] = useState(CURVE);
+  const [bands, setBands] = useState(BAND_PRESETS[2].bands);
+  const [band, setBand] = useState(0);
   const [gradient, setGradient] = useState(() => startGradient(NEW_COLORS.edge, NEW_COLORS.shape));
   const [span, setSpan] = useState<[number, number]>([20, 80]);
   const [points, setPoints] = useState<Point[]>([[0, 0], [0.3, 0.2], [0.7, 0.8], [1, 1]]);
@@ -59,6 +64,10 @@ export function DesignParts({ accent }: { accent: string }) {
           <Pop label="More" className="ibtn" arrow={false} button={<Icon name="more" size={15} />}><MenuItem icon="copy" onClick={() => {}}>Duplicate</MenuItem></Pop>
         </div>
       </Card>
+      <Card title="Tools of a screen">
+        <div style={{ height: 72 }}><ToolRail label="Tools" tools={[['adjust', 'basic', 'Basic'], ['wheels', 'wheels', 'Wheels'], ['curve', 'curves', 'Curves']]} open={[tool]} onChoose={setTool} /></div>
+        <div style={{ width: 72, height: 190 }}><ToolRail label="Tools in a column" tools={[['adjust', 'basic', 'Basic'], ['wheels', 'wheels', 'Wheels'], ['curve', 'curves', 'Curves']]} open={[tool]} onChoose={setTool} /></div>
+      </Card>
       <Card title="Row of icons"><IconRow label="Place"><IconButton icon="placeLeft" label="Left" variant="soft" size={16} /><IconButton icon="placeCenter" label="Center" variant="soft" size={16} /><IconButton icon="placeRight" label="Right" variant="soft" size={16} /></IconRow></Card>
       <Card title="Gradient"><GradientField label="Gradient" value={gradient} onChange={setGradient} /></Card>
       <Card title="Shares of a whole"><ShareBar label="Space" parts={[{ name: 'Videos', value: 70, text: '700 MB', tone: 'video' }, { name: 'Sounds', value: 20, text: '200 MB', tone: 'audio' }, { name: 'Pictures', value: 10, text: '100 MB', tone: 'image' }]} /></Card>
@@ -70,6 +79,7 @@ export function DesignParts({ accent }: { accent: string }) {
         <div className="grid3"><NumField label="Size" caption="Size" unit="px" value={48} onChange={() => {}} /><NumField label="Turn" caption="Turn" unit="°" value={0} onChange={() => {}} /><NumField label="Speed" caption="Speed" unit="×" value={1} onChange={() => {}} /></div>
         <ColorChoices.Provider value={sample}><ColorField label="Color" value={color.toUpperCase()} onChange={setColor} /></ColorChoices.Provider>
         <Row label="Row"><Segmented label="Fit" options={['Fit', 'Fill'] as const} value={seg} onChange={setSeg} /></Row>
+        <Row label="Time"><TimeField label="Start" value={value / 10} onChange={(v) => setValue(v * 10)} /></Row>
         <PickRow label="Pick row"><NumField label="Times" unit="times" min={2} value={2} onChange={() => {}} /><Button>Repeat</Button></PickRow>
         <textarea className="textarea" rows={2} aria-label="Text" placeholder="Longer text" />
       </Card>
@@ -78,7 +88,7 @@ export function DesignParts({ accent }: { accent: string }) {
         <SliderRow label="From zero" min={0} value={value} onChange={setValue} />
         <SliderRow label="Keyframes" min={0} value={value} onChange={setValue} keyed={{ state: value > 50 ? 'here' : 'other', toggle: () => setValue(value > 50 ? 20 : 80) }} />
         <SliderRow label="Both sides" value={value - 70} onChange={(v) => setValue(Math.max(0, v + 70))} />
-        <SliderRow label="Temperature" tone="temp" value={0} onChange={() => {}} />
+        <SliderRow label="Temperature" tone="temp" value={0} onChange={() => {}} scale={{ read: (v) => 6500 + v * 40, write: (k) => (k - 6500) / 40, min: 2500, max: 10500, step: 50, unit: 'kelvin' }} />
         <SliderRow label="Hue" tone="hue" min={0} max={360} value={120} onChange={() => {}} />
         <SpanRow label="From and to" value={span} onChange={setSpan} />
         <div className="grid3"><NumField label="None" caption="No keyframe" unit="px" value={48} onChange={() => {}} keyed={{ state: 'none', toggle: () => {} }} /><NumField label="Other" caption="Has some" unit="px" value={48} onChange={() => {}} keyed={{ state: 'other', toggle: () => {} }} /><NumField label="Here" caption="One is here" unit="px" value={48} onChange={() => {}} keyed={{ state: 'here', toggle: () => {} }} /></div>
@@ -91,7 +101,10 @@ export function DesignParts({ accent }: { accent: string }) {
       </Card>
       <Card title="Curve">
         <PointCurve label="Curve" points={points} read={curveReader(points)} onMove={(i, x, y) => setPoints(movePoint(points, i, x, y))} onAdd={(x, y) => setPoints(addPoint(points, x, y) ?? points)} onRemove={(i) => setPoints(removePoint('all', points, i))} />
+        <PointCurve label="Equalizer curve" tone="sound" points={bands.map((b) => [placeOfHz(b.hz), placeOfDb(b.db)] as const)} read={(x) => placeOfDb(eqAt({ low: 0, mid: 0, high: 0, bands }, hzAt(x)))} chosen={band} onChoose={setBand} scale={['20', '200', '2k', '20k Hz']}
+          onMove={(i, x, y) => setBands(bands.map((b, n) => (n === i ? cleanBand({ ...b, hz: hzAt(x), db: dbAt(y) }) : b)))} onAdd={(x, y) => setBands([...bands, cleanBand({ kind: 'bell', hz: hzAt(x), db: dbAt(y), q: 1 })])} onRemove={(i) => setBands(bands.filter((_, n) => n !== i))} />
       </Card>
+      <Card title="Keyframe graph and list"><GalleryGraph /><GalleryList /></Card>
       <Card title="Panel parts">
         <Tabs tabs={[['panel', 'clip', 'Clip'], ['key', 'move', 'Animate'], ['volume', 'audio', 'Sound']]} value={tab} onChange={setTab} />
         <Section title="Section" onReset={() => {}}><p className="hint">Groups controls that belong together.</p></Section>
@@ -104,6 +117,7 @@ export function DesignParts({ accent }: { accent: string }) {
         <PairRow label="Position" onReset={() => {}}><NumField label="X" unit="%" value={50} onChange={() => {}} /><NumField label="Y" unit="%" value={50} onChange={() => {}} /></PairRow>
         <Row label="Mode" tools onReset={() => {}}><Select label="Mode" value="a" options={[['a', 'Normal'], ['b', 'Screen']]} onChange={() => {}} /></Row>
         <div className="cards cards--3"><button type="button" className="card-btn is-active"><Icon name="sparkles" />Chosen</button><button type="button" className="card-btn"><Icon name="transitions" />Card</button><button type="button" className="card-btn" disabled><Icon name="x" />Disabled</button></div>
+        <div className="cards cards--2"><button type="button" className="card-btn is-active"><Icon name="wand" />Card with a hint<small>What it does</small></button><button type="button" className="card-btn"><Icon name="sound" />Another one<small>What it does</small></button></div>
         <p className="note">A notice that needs a look.</p>
         <p className="note note--bad">Something did not work.</p>
       </Card>
@@ -112,6 +126,28 @@ export function DesignParts({ accent }: { accent: string }) {
 }
 
 /** A section with a switch: closed while it is off. */
+function GalleryGraph() {
+  const [stops, setStops] = useState<Stop[]>([{ at: 0, value: 20, ease: 'smooth' }, { at: 1.5, value: 80, ease: 'smooth' }, { at: 3, value: 40, ease: 'linear' }]);
+  const [chosen, setChosen] = useState(0);
+  const [head, setHead] = useState(1);
+  const item = newItem({ type: 'image', name: '', track: '', auto: { turn: stops } });
+  return (
+    <KeyGraph label="Turn" long={3} points={stops.map((s) => ({ at: s.at, value: s.value as number }))} head={head} chosen={chosen} read={(at) => valueAt(item, 'turn', at)} curveOf={(i) => handlesOf(stops[i])} format={(v) => `${Math.round(v)}°`}
+      onChoose={setChosen} onSeek={setHead} onMove={(i, _, value) => setStops(stops.map((s, n) => (n === i ? { ...s, value } : s)))} onCurve={(i, curve) => setStops(stops.map((s, n) => (n === i ? { ...s, ease: 'curve', curve } : s)))} />
+  );
+}
+
+function GalleryList() {
+  const [rows, setRows] = useState([{ id: 'a', name: 'Glow', note: '60%' }, { id: 'b', name: 'Lens', note: '20%' }]);
+  const [chosen, setChosen] = useState('a');
+  const [off, setOff] = useState<string[]>([]);
+  return (
+    <SortList label="Sorted list" chosen={chosen} onChoose={setChosen} onOff={(id, now) => setOff(now ? [...off, id] : off.filter((o) => o !== id))}
+      onMove={(id, to) => { const rest = rows.filter((r) => r.id !== id); rest.splice(to, 0, rows.find((r) => r.id === id)!); setRows(rest); }}
+      rows={rows.map((r) => ({ ...r, off: off.includes(r.id), menu: <MenuItem icon="trash" onClick={() => {}}>Delete</MenuItem> }))} />
+  );
+}
+
 function GallerySwitchSection() {
   const [on, setOn] = useState(true);
   return <Section title="Section with a switch" on={on} onToggle={setOn} onReset={() => {}}><p className="hint">Switched off, only the head is shown.</p></Section>;

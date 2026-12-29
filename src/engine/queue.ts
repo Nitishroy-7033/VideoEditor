@@ -1,7 +1,8 @@
 // The exports, one after another. Each job keeps the project as it was when it was added, so editing can go on.
 import { loadFile } from '../model/db';
 import type { Media } from '../model/media';
-import { CODEC_NAME, fitted, KINDS, sizeText, spanText, type Output, type Part } from '../model/output';
+import { shapeOf } from '../model/reframe';
+import { CODEC_NAME, fileSize, fitted, KINDS, sizeText, spanText, type Output, type Part } from '../model/output';
 import { newId } from '../model/project';
 import { getPlatform, type SaveFile } from '../platform';
 import { blobOf } from './files';
@@ -21,9 +22,13 @@ export interface Job {
   file: SaveFile | null;
   /** The chapters for YouTube, written next to the video when it is ready. */
   readonly chapters?: string;
+  /** Subtitle files beside it: what comes after the name, and the text. */
+  readonly beside?: readonly (readonly [ending: string, text: string])[];
 }
+/** One file to make, with choices of its own. */
+export interface Order { part: Part; output: Output; ending?: string; chapters?: string; beside?: Job['beside'] }
 /** A finished export. It stays in the list when the app is closed. */
-export interface Finished { id: string; name: string; place: string; size: number; seconds: number; took: number; at: number; warnings: number; log: string }
+export interface Finished { id: string; name: string; place: string; size: number; seconds: number; took: number; at: number; warnings: number; log: string; /** Million pixels a second and the codec, to tell how long the next one takes. */ pace?: number; codec?: string }
 
 const HISTORY = 'video-editor:exports';
 const MOST = 50;
@@ -64,13 +69,17 @@ class ExportQueue {
    * Asks where to save and adds the jobs. Asking later would interrupt the work.
    * `now` puts them before the others and starts. Gives their ids, none when nothing was chosen.
    */
-  async add(parts: Part[], media: Media[], wish: Output, now: boolean, ending = '', chapters?: (part: Part) => string): Promise<string[]> {
-    const output = fitted(wish);
-    const names = parts.map((p) => `${p.name}${ending}.${output.kind}`);
-    const files = await askFor(names, KINDS[output.kind].type);
+  add(parts: Part[], media: Media[], wish: Output, now: boolean, ending = '', chapters?: (part: Part) => string): Promise<string[]> {
+    return this.addAll(parts.map((part) => ({ part, output: wish, ending, chapters: chapters?.(part) })), media, now);
+  }
+  /** The same for files that each have their own choices. */
+  async addAll(orders: Order[], media: Media[], now: boolean): Promise<string[]> {
+    const outputs = orders.map((o) => fitted(o.output));
+    const names = orders.map((o, i) => `${o.part.name}${o.ending ?? ''}.${outputs[i].kind}`);
+    const files = await askFor(names, outputs.map((o) => KINDS[o.kind].type));
     if (!files) return [];
-    const jobs = await Promise.all(parts.map(async (part, i): Promise<Job> => ({
-      id: newId(), name: names[i], state: 'waiting', done: 0, left: null, speed: 0, log: [], part, output, media: await ownFiles(part, media), file: files[i], chapters: chapters?.(part) || undefined,
+    const jobs = await Promise.all(orders.map(async ({ part, chapters, beside }, i): Promise<Job> => ({
+      id: newId(), name: names[i], state: 'waiting', done: 0, left: null, speed: 0, log: [], part, output: outputs[i], media: await ownFiles(part, media), file: files[i], chapters: chapters || undefined, beside,
     })));
     const first = now ? this.jobs.findIndex((j) => j.state === 'waiting') : -1;
     this.jobs.splice(first < 0 ? this.jobs.length : first, 0, ...jobs);
@@ -169,10 +178,14 @@ class ExportQueue {
     let told = 0;
     let drawing = 0; // when the first picture was ready
     let restedThen = 0;
+    const rest = getPlatform().awake?.();
     try {
       // Only now, because this part of the app is large.
       const { exportVideo } = await import('./exporter');
-      await exportVideo(job.part, job.media, job.output, {
+      const need = fileSize(shapeOf(job.part.project, job.output), job.output, job.part.to - job.part.from);
+      const free = (await file.free?.().catch(() => Infinity)) ?? Infinity;
+      if (free < need * 0.6 + 20e6) throw new Error(`Not enough space: it needs about ${sizeText(need)}, and ${sizeText(free)} are free`);
+      const made = await exportVideo(job.part, job.media, job.output, {
         ...file, write: (data, position) => { size = Math.max(size, position + data.length); return file.write(data, position); },
       }, {
         signal,
@@ -189,14 +202,20 @@ class ExportQueue {
           if (now - told > 150) { told = now; this.tell(); }
         },
       });
+      // An encoder that ended is not yet a good file. So it is opened and looked at.
+      const { checkFile } = await import('./check');
+      for (const { text, warning } of await checkFile(file, size, { output: job.output, ...made })) { if (warning) warnings++; job.log.push(warning ? `Warning: ${text}` : text); }
       const place = await file.done();
+      for (const [ending, text] of job.beside ?? []) {
+        try { const where = await file.also?.(ending, text); job.log.push(`Subtitles: ${where || 'not saved'}`); } catch (e) { warnings++; job.log.push(`Warning: the subtitles were not saved: ${textOf(e)}`); }
+      }
       if (job.chapters && file.beside) {
         try { job.log.push(`Chapters: ${await file.beside(job.chapters)}`); } catch (e) { warnings++; job.log.push(`Warning: the chapters were not saved: ${textOf(e)}`); }
       }
       const took = (performance.now() - began - rested) / 1000;
       const seconds = job.part.to - job.part.from;
       job.log.push(`Ready: ${sizeText(size)} in ${spanText(took)}, ${job.speed.toFixed(0)} frames a second`, `Saved: ${place}`);
-      const done: Finished = { id: job.id, name: job.name, place, size, seconds, took, at: Date.now(), warnings, log: logText(job) };
+      const done: Finished = { id: job.id, name: job.name, place, size, seconds, took, at: Date.now(), warnings, log: logText(job), pace: (made.width * made.height * job.speed) / 1e6, codec: job.output.codec };
       this.files.set(job.id, file);
       this.free(job);
       this.jobs = this.jobs.filter((j) => j !== job);
@@ -215,6 +234,7 @@ class ExportQueue {
       this.tell();
       if (job.state === 'failed') this.onEnd?.(job, null);
     }
+    rest?.();
     this.abort = null;
     this.go();
     void this.next();
@@ -224,12 +244,12 @@ class ExportQueue {
 /** What happened, as a text to read or to send to somebody. */
 export const logText = (job: Job) => [`${job.name} (${KINDS[job.output.kind].name}, ${CODEC_NAME[job.output.codec]})`, `Part: ${job.part.from.toFixed(2)} s to ${job.part.to.toFixed(2)} s`, ...job.log].join('\n');
 
-async function askFor(names: string[], type: string): Promise<SaveFile[] | null> {
+async function askFor(names: string[], types: string[]): Promise<SaveFile[] | null> {
   const platform = getPlatform();
-  if (names.length > 1 && platform.saveMany) return platform.saveMany(names, type);
+  if (names.length > 1 && platform.saveMany) return platform.saveMany(names, types[0]);
   const files: SaveFile[] = [];
-  for (const name of names) {
-    const file = await platform.save(name, type);
+  for (const [i, name] of names.entries()) {
+    const file = await platform.save(name, types[i]);
     if (file) { files.push(file); continue; }
     for (const f of files) await f.cancel().catch(() => {});
     return null;

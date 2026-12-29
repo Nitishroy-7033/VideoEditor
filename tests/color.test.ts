@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { isGraded, wheelColor } from '../src/engine/chroma.ts';
+import { isGraded, wheelColor, wheelNumbers, wheelOf } from '../src/engine/chroma.ts';
 import * as G from '../src/model/grade.ts';
+import { inGamut, kneeOf, rolled, spaceOf, SPACES, toDisplay, toScreen } from '../src/model/spaces.ts';
 import { cubePicture, cubeText, isReady, LUT_GROUPS, lutFromPicture, parseCube, READY_LOOKS, readyLook } from '../src/model/lut.ts';
 import * as P from '../src/model/project.ts';
+import { graded } from './grade-math.ts';
 
 const video = (extra: Partial<P.Item> = {}): P.Item => P.newItem({ type: 'video', name: 'a', media: 'm', at: 1, end: 4, source: 4, ...extra });
 const near = (a: number, b: number, by: number, text = '') => assert.ok(Math.abs(a - b) <= by, `${text} ${a} is not near ${b}`);
@@ -62,10 +64,10 @@ test('tone: each slider moves its own part of the light, and nothing turns aroun
 test('tables: no change means exactly the same value', () => {
   const t = G.bakeTables({ shadows: 1 }, { hueSat: [[0, 0.5], [0.5, 0.75]] })!;
   for (let i = 0; i < G.TABLE; i++) {
-    assert.equal(t[(G.TABLE + i) * 4], i, 'a curve that is not there changes nothing');
-    assert.equal(t[(2 * G.TABLE + i) * 4], G.LEVEL_BYTE, 'the hue stays');
+    near(t[(G.TABLE + i) * 4], i / (G.TABLE - 1), 1e-7, 'a curve that is not there changes nothing');
+    assert.equal(t[(2 * G.TABLE + i) * 4], G.LEVEL, 'the hue stays');
   }
-  assert.equal(G.falseTable()[(G.TABLE + 255) * 4], 235);
+  near(G.falseTable()[(2 * G.TABLE - 1) * 4], 235 / 255, 1e-6);
 });
 
 test('one color only: like the clicked one', () => {
@@ -213,12 +215,12 @@ const cube = (n: number, make = (r: number, g: number, b: number) => [r, g, b]) 
 test('.cube: 3D, 1D, names, comments, input range and line ends', () => {
   const l = parseCube(`\uFEFF# made by hand\r\nTITLE "My look"\r\nLUT_3D_SIZE 2\r\nDOMAIN_MIN 0 0 0\r\nDOMAIN_MAX 2 2 2\r\n${cube(2, (r, g, b) => [1 - r, g, b]).replaceAll('\n', '\r\n')}\r\n`, 'x.cube');
   assert.deepEqual([l.name, l.cube, l.size, l.high], ['My look', true, 2, [2, 2, 2]]);
-  assert.deepEqual([...l.data.slice(0, 8)], [255, 0, 0, 255, 0, 0, 0, 255], 'red changes fastest');
+  assert.deepEqual([...l.data.slice(0, 8)], [1, 0, 0, 1, 0, 0, 0, 1], 'red changes fastest');
   const one = parseCube('LUT_1D_SIZE 3\nLUT_1D_INPUT_RANGE 0 1\n0 0 0\n.25 .5 .75\n1 1 1', 'Film stock.cube');
-  assert.deepEqual([one.name, one.cube, one.data[5]], ['Film stock', false, 128]);
+  assert.deepEqual([one.name, one.cube, one.data[5]], ['Film stock', false, 0.5]);
   const long = parseCube(`LUT_1D_SIZE 4096\n${Array.from({ length: 4096 }, (_, i) => `${i / 4095} ${i / 4095} 1e-3`).join('\n')}`, 'long.cube');
   assert.equal(long.size, 1024);
-  near(long.data[512 * 4], 128, 1);
+  near(long.data[512 * 4], 512 / 1023, 1e-6);
   assert.equal(parseCube(`LUT_3D_SIZE 65\n${cube(65)}`, 'big.cube').data.length, 65 ** 3 * 4);
 });
 
@@ -235,14 +237,14 @@ test('.cube: a bad file says what is wrong', () => {
 });
 
 test('ready looks: all can be made, stay in order from dark to light, and are different', () => {
-  assert.equal(READY_LOOKS.length, 39);
+  assert.equal(READY_LOOKS.length, 53);
   for (const g of LUT_GROUPS) assert.ok(READY_LOOKS.some((l) => l.group === g), `${g} has looks`);
   const seen = new Set<string>();
   for (const { id } of READY_LOOKS) {
     const l = readyLook(id, 17)!;
     assert.ok(isReady(id));
     const greys = Array.from({ length: 17 }, (_, i) => { const at = (i * 17 * 17 + i * 17 + i) * 4; return 0.2126 * l.data[at] + 0.7152 * l.data[at + 1] + 0.0722 * l.data[at + 2]; });
-    for (let i = 1; i < 17; i++) assert.ok(greys[i] >= greys[i - 1] - 0.5, `${id} is darker for a lighter grey`);
+    for (let i = 1; i < 17; i++) assert.ok(greys[i] >= greys[i - 1] - 0.002, `${id} is darker for a lighter grey`);
     seen.add([...l.data.slice(4000, 4100)].join());
   }
   assert.equal(seen.size, READY_LOOKS.length);
@@ -255,7 +257,7 @@ test('own looks: the picture of a cube comes back as a table that changes nothin
   assert.ok(l.cube);
   for (let b = 0; b < 5; b++) for (let g = 0; g < 5; g++) for (let r = 0; r < 5; r++) {
     const at = ((b * 5 + g) * 5 + r) * 4;
-    assert.deepEqual([...l.data.slice(at, at + 3)], [r, g, b].map((v) => Math.round((v / 4) * 255)));
+    assert.deepEqual([...l.data.slice(at, at + 3)], [r, g, b].map((v) => v / 4));
   }
   const back = parseCube(cubeText(l), 'x.cube');
   assert.equal(back.name, 'Mine');
@@ -283,11 +285,10 @@ test('match: the lines give the middle and the spread of the other picture', () 
 
 test('auto color: a dark orange picture becomes lighter and neutral', () => {
   const base = picture((i) => { const v = 20 + (i % 100) * 0.6; return [v * 1.25, v, v * 0.7]; });
-  // As the app does it: the highlights wheel first, then the exposure. In log the sliders add and take away.
-  const look = ({ adjust: a, wheels: w }: G.Balance) => {
-    const gain = w && !w.log ? wheelColor(w.high).map((v) => 1 + 0.5 * v) : [1, 1, 1];
-    const add = [a.temperature * 0.4 + a.tint * 0.2, -a.tint * 0.4, -a.temperature * 0.4 + a.tint * 0.2];
-    return base.map((v, i) => (i % 4 === 3 ? 255 : Math.min(255, v * gain[i % 4]) * 2 ** ((a.exposure / 100) * 1.5) + add[i % 4]));
+  const look = (b: G.Balance) => {
+    const out = new Uint8ClampedArray(base.length).fill(255);
+    for (let i = 0; i < base.length; i += 4) out.set(graded([base[i] / 255, base[i + 1] / 255, base[i + 2] / 255], b).map((v) => v * 255), i);
+    return out;
   };
   const out = G.autoColor({ adjust: { ...P.NO_ADJUST, contrast: 5 } }, look);
   assert.ok(out.adjust.exposure > 30 && out.adjust.contrast === 5, `exposure ${out.adjust.exposure}`);
@@ -296,4 +297,110 @@ test('auto color: a dark orange picture becomes lighter and neutral', () => {
   const log = G.autoColor({ adjust: P.NO_ADJUST, wheels: { ...P.NO_WHEELS, log: true } }, look);
   assert.deepEqual(log.wheels, { ...P.NO_WHEELS, log: true });
   assert.ok(log.adjust.temperature < -10, `temperature ${log.adjust.temperature}`);
+  const { mean: even } = G.statsOf(look(log));
+  near(even[0], even[2], 0.02, 'also with the sliders for white balance');
+});
+
+test('auto white balance: pale parts become grey, and a picture without light gives nothing', () => {
+  const base = picture((i) => { const v = 60 + (i % 100); return i % 5 ? [v * 1.25, v, v * 0.7] : [30, 60, 160]; });
+  const white = G.autoWhite(base)!;
+  assert.ok(white.temperature < -10, `temperature ${white.temperature}`);
+  const [r, , b] = graded([0.625, 0.5, 0.35], { adjust: white });
+  near(r, b, 0.06);
+  assert.equal(G.autoWhite(picture(() => [0, 0, 0])), null);
+});
+
+test('colors that are switched off keep their values, and other colors switch them on', () => {
+  const off = video({ gradeOff: true, filter: 'mono' });
+  assert.equal(G.ungraded(off).gradeOff, undefined);
+  assert.equal({ ...off, ...G.gradeChange(off, G.NO_GRADE) }.gradeOff, undefined);
+  assert.ok(!('gradeOff' in G.gradeOf(off, 0)), 'a copy or a preset does not carry it');
+});
+
+test('curves over brightness and strength start level, and their ready shapes are curves', () => {
+  for (const key of G.LEVEL_CURVES) {
+    assert.ok(G.isIdle(key, G.startCurve(key)));
+    assert.equal(G.withCurve(undefined, key, G.startCurve(key)), undefined);
+    assert.equal(G.removePoint(key, G.startCurve(key), 0).length, 3, 'the ends stay');
+    assert.ok(G.curveShapes(key).length);
+  }
+  for (const key of G.ALL_CURVES) for (const [name, points] of G.curveShapes(key)) {
+    assert.ok(!G.isIdle(key, points), name);
+    points.forEach(([x, y], i) => assert.ok(x >= 0 && x <= 1 && y >= 0 && y <= 1 && (!i || x > points[i - 1][0]), name));
+  }
+  const table = G.bakeTables({}, { lumSat: [[0, 0], [1, 1]] })!;
+  near(table[(G.TABLE - 1) * 4 + 3], 1, 1e-6);
+  near(table[G.TABLE * 4 + 3], 0.5, 1e-6, 'the others change nothing');
+});
+
+test('wheels as numbers: one number moves only its own channel, and there and back is the same', () => {
+  for (const part of ['low', 'mid', 'high', 'all'] as const) for (const log of [false, true]) {
+    const w = { x: 0.3, y: -0.2, light: 0.1 };
+    const back = wheelOf(wheelNumbers(w, part, log), part, log);
+    for (const k of ['x', 'y', 'light'] as const) near(back[k], w[k], 0.002, `${part} ${k}`);
+    const one = wheelNumbers(wheelOf([30, 0, 0], part, log), part, log);
+    [30, 0, 0].forEach((v, i) => near(one[i], v, 0.3, `${part} channel ${i}`));
+  }
+  const file: [number, number, number] = [0.4, 0.4, 0.4];
+  const [r, g, b] = graded(file, { wheels: { ...P.NO_WHEELS, high: wheelOf([25, 0, 0], 'high') } });
+  assert.ok(r > 0.45); near(g, 0.4, 1e-3); near(b, 0.4, 1e-3);
+});
+
+test('one color only: a color is added or taken away, and the first choice stays', () => {
+  const has = (o: G.Only, rgb: number[]) => {
+    const { grade } = { grade: { only: { ...o, toLight: -100, soft: 0 } } };
+    const [r, g, b] = rgb.map((v) => v / 255);
+    return graded([r, g, b], { grade }).some((v, i) => Math.abs(v - [r, g, b][i]) > 0.02);
+  };
+  const blue = [40, 80, 200]; const cyan = [60, 190, 200]; const pale = [150, 165, 190];
+  const only = { ...G.onlyLike(blue[0], blue[1], blue[2]), soft: 0 };
+  assert.ok(has(only, blue) && !has(only, cyan));
+  const wide = G.onlyWith(only, cyan[0], cyan[1], cyan[2]);
+  assert.ok(has(wide, blue) && has(wide, cyan) && !has(wide, [200, 60, 40]), JSON.stringify(wide));
+  const more = G.onlyWith(wide, pale[0], pale[1], pale[2]);
+  assert.ok(has(more, pale));
+  const less = G.onlyWithout(more, cyan[0], cyan[1], cyan[2]);
+  assert.ok(!has(less, cyan) && has(less, blue), JSON.stringify(less));
+  assert.equal(G.onlyWithout(less, 200, 60, 40), less, 'it was not chosen');
+});
+
+test('split toning: dark and light get their own tint, as bright as before, and it can have keyframes', () => {
+  const grade = { toning: { ...G.NO_TONING, dark: 60, light: 60 } };
+  const y = (c: number[]) => c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
+  const [dark, light] = [graded([0.2, 0.2, 0.2], { grade }), graded([0.8, 0.8, 0.8], { grade })];
+  assert.ok(dark[2] > dark[0] + 0.05 && light[0] > light[2] + 0.05, `${dark} and ${light}`);
+  near(y(dark), 0.2, 0.002); near(y(light), 0.8, 0.002);
+  assert.deepEqual(graded([0.5, 0.4, 0.3], { grade: { toning: { ...grade.toning, strength: 0 } } }).map((v) => Math.round(v * 1000)), [500, 400, 300]);
+  const item = P.setStop(P.setStop(video(), 'grade.toning.darkHue', 1, 350), 'grade.toning.darkHue', 3, 10);
+  const now = P.posed(item, 2).grade!.toning!;
+  near(now.darkHue % 360, 0, 1e-6, 'the short way around');
+  assert.equal(now.lightHue, G.NO_TONING.lightHue);
+  assert.equal(P.valueAt(item, 'grade.toning.strength', 2), 100);
+});
+
+test('color spaces: middle grey of every camera is middle grey, white stays white, and grey has no color', () => {
+  // What each maker says 18% grey is in the file.
+  const GREY: Record<string, number> = { slog3cine: 420 / 1023, slog3: 420 / 1023, clog3: 0.3434, vlog: 0.4233, logc3: 0.391, apple: 0.4883, flog2: 0.391, nlog: 0.3637, dlog: 0.3988, hlg: 0.38, pq: 0.336 };
+  for (const s of SPACES) {
+    if (s.group === 'Log') near(s.read(GREY[s.id]), 0.18, 0.002, s.id);
+    let last = -Infinity;
+    for (let i = 0; i <= 100; i++) { const v = s.read(i / 100); assert.ok(v >= last - 1e-9, `${s.id} at ${i}`); last = v; }
+    const m = toScreen(s);
+    for (const row of m) near(row[0] + row[1] + row[2], 1, 1e-6, `${s.id} keeps grey`);
+    const [r, g, b] = toDisplay(s, [0.5, 0.5, 0.5]);
+    near(r, g, 1e-6); near(g, b, 1e-6);
+  }
+  near(spaceOf('pq')!.read(0.5807), 1, 0.01, '203 nits are paper white');
+  near(spaceOf('hlg')!.read(0.75), 1, 0.01, 'and in HLG');
+  assert.deepEqual(toScreen({ id: '', name: '', group: 'Screen', read: (v) => v, points: [0.64, 0.33, 0.3, 0.6, 0.15, 0.06] }).map((row) => row.map((v) => Math.round(v * 1e6) / 1e6 + 0)), [[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
+});
+
+test('soft highlights: the most light becomes white, dark parts stay, and nothing turns back', () => {
+  const knee = kneeOf(70);
+  near(rolled(0.18, knee, 8), 0.18, 1e-9); near(rolled(8, knee, 8), 1, 1e-9);
+  let last = 0;
+  for (let v = 0; v <= 8; v += 0.05) { const now = rolled(v, knee, 8); assert.ok(now >= last && now <= 1.0001); last = now; }
+  assert.equal(rolled(3, 1, 8), 3, 'switched off');
+  assert.deepEqual(inGamut([0.2, 0.3, 0.4]), [0.2, 0.3, 0.4]);
+  assert.ok(Math.min(...inGamut([-0.1, 0.5, 0.3])) >= -1e-9);
 });

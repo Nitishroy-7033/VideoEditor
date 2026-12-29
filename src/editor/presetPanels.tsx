@@ -2,12 +2,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { SAMPLE_PICTURE } from '../data/catalog';
 import { hasLut } from '../engine/chroma';
-import { cleanGrade, takesGrade } from '../model/grade';
-import { LUT_GROUPS, READY_LOOKS } from '../model/lut';
+import { cleanGrade, takesAllColors } from '../model/grade';
+import { LUT_GROUPS, LUT_KINDS, READY_LOOKS } from '../model/lut';
 import { KIND_NAMES, type Preset, type PresetKind } from '../model/presets';
 import { isLocked, itemById } from '../model/project';
-import { useLutPictures } from './colorPanels';
-import { Button, IconButton, Search, Section, Tabs } from './ui';
+import { Icon } from '../components/Icon';
+import { LutCard, useLutPictures } from './colorPanels';
+import { Button, IconButton, MenuItem, Pop, Search, Section, Tabs } from './ui';
 import type { Editor } from './useEditor';
 
 type Page = 'luts' | 'colors' | PresetKind;
@@ -75,10 +76,10 @@ export function PresetLibrary({ ed }: { ed: Editor }) {
 /* ---------- LUTs ---------- */
 
 function LutPage({ ed, find }: { ed: Editor; find: string }) {
-  const { luts, importLut, removeLut, renameLut, lutFile, saveAsLut } = ed.color;
+  const { luts, importLut, removeLut, renameLut, changeLut, lutFile, saveAsLut } = ed.color;
   const [name, setName] = useState('');
   const file = useRef<HTMLInputElement>(null);
-  const item = ed.item && takesGrade(ed.item) ? ed.item : undefined;
+  const item = ed.item && takesAllColors(ed.item) ? ed.item : undefined;
   const thumb = (item && ed.media.find((m) => m.id === item.media)?.frames[0]) || SAMPLE_PICTURE;
   const all = useMemo(() => [...READY_LOOKS.map((l) => l.id), ...luts.map((l) => l.id)], [luts]);
   const pictures = useLutPictures(thumb, all);
@@ -87,7 +88,7 @@ function LutPage({ ed, find }: { ed: Editor; find: string }) {
   /** The LUT on every selected video and picture. The same one again takes it off. */
   const choose = (id: string) => {
     const p = ed.project;
-    const ids = ed.selection.filter((s) => { const i = itemById(p, s); return i && takesGrade(i) && !isLocked(p, i); });
+    const ids = ed.selection.filter((s) => { const i = itemById(p, s); return i && takesAllColors(i) && !isLocked(p, i); });
     if (!ids.length) return ed.say('Select a video or picture first');
     const off = now === id;
     ed.change((q) => ({
@@ -102,10 +103,7 @@ function LutPage({ ed, find }: { ed: Editor; find: string }) {
   const exportLut = (id: string) => { const f = lutFile(id); if (f) void ed.saveAs(f.name, new Blob([f.text], { type: 'text/plain' })); };
   const save = async () => { if (!name.trim()) return; if (await saveAsLut(name.trim())) setName(''); };
   const card = (id: string, label: string) => (
-    <button key={id} type="button" aria-pressed={now === id} title={now === id ? `${label}: click to take it off` : label} className={`filter ${now === id ? 'is-active' : ''}`} onClick={() => choose(id)}>
-      <span className="filter__img" style={{ backgroundImage: pictures[id] ? `url(${pictures[id]})` : undefined }} />
-      <span className="ellipsis">{label}</span>
-    </button>
+    <LutCard key={id} ed={ed} id={id} name={label} picture={pictures[id]} active={now === id} onChoose={() => choose(id)} />
   );
   const mine = luts.filter((l) => has(l.name, find));
 
@@ -123,9 +121,14 @@ function LutPage({ ed, find }: { ed: Editor; find: string }) {
         {mine.length ? (
           <div className="stack">
             {mine.map((l) => (
-              <PresetRow key={l.id} picture={pictures[l.id]} name={l.name} sub={l.cube ? `${l.size} × ${l.size} × ${l.size}` : 'Curves'} active={now === l.id}
+              <PresetRow key={l.id} picture={pictures[l.id]} name={l.name} sub={`${LUT_KINDS.find(([k]) => k === (l.kind ?? 'creative'))![1]}, ${l.cube ? `${l.size} × ${l.size} × ${l.size}` : 'curves'}`} active={now === l.id}
                 onUse={() => choose(l.id)} onRename={(v) => renameLut(l.id, v)} onDelete={() => removeLut(l.id)}
-                more={<IconButton icon="export" label={`Export ${l.name} as a .cube file`} size={13} onClick={() => exportLut(l.id)} />} />
+                more={<>
+                  <Pop label={`Group of ${l.name}`} className="ibtn" arrow={false} button={<Icon name="folder" size={13} />}>
+                    {LUT_KINDS.map(([kind, title]) => <MenuItem key={kind} active={(l.kind ?? 'creative') === kind} onClick={() => changeLut(l.id, { kind })}>{title}</MenuItem>)}
+                  </Pop>
+                  <IconButton icon="export" label={`Export ${l.name} as a .cube file`} size={13} onClick={() => exportLut(l.id)} />
+                </>} />
             ))}
           </div>
         ) : <p className="hint">{luts.length ? 'None has this name.' : 'Saved and imported LUTs are kept here, for every project.'}</p>}

@@ -1,15 +1,15 @@
 // The work with colors that needs more than one change of a clip: LUTs, saved grades, stills, automatic colors and the ways to look at them.
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { keepLuts } from '../engine/chroma';
+import { canColor, keepLuts, recolorTable } from '../engine/chroma';
 import { drawAlone, itemsAt } from '../engine/draw';
 import type { Engine } from '../engine/Engine';
 import * as db from '../model/db';
 import {
-  autoColor, gradeClips, gradeOf, linePoints, nearer, statsOf, takesGrade, withCurve, type FullGrade, type Grade, type Lines, type Stats,
+  autoColor, autoWhite, gradeClips, gradeOf, linePoints, nearer, statsOf, takesGrade, ungraded, withCurve, type FullGrade, type Grade, type Lines, type Stats,
 } from '../model/grade';
-import { cubePicture, cubeText, lutFromPicture, OWN_SIZE, parseCube, readyLook, type Lut } from '../model/lut';
+import { cubePicture, cubeText, exact, lutFromPicture, OWN_SIZE, parseCube, readyLook, type Lut, type LutKind } from '../model/lut';
 import type { Media } from '../model/media';
-import { clamp, endOf, isLocked, isVisual, itemById, lengthOf, newId, noAuto, posed, sourceAt, updateItem, type History, type Item, type Project } from '../model/project';
+import { clamp, endOf, hasColors, isLocked, itemById, lengthOf, newId, noAuto, posed, sourceAt, updateItem, type History, type Item, type Project } from '../model/project';
 
 const message = (e: unknown) => (e instanceof Error && e.message ? e.message : 'Something went wrong');
 const MEASURED = 160; // pixels: enough to know the colors of a picture
@@ -49,10 +49,16 @@ const pixels = (ctx: CanvasRenderingContext2D) => ctx.getImageData(0, 0, ctx.can
 
 /** The time to look at a clip. Without the playhead on it: its middle. */
 const lookAt = (item: Item, time: number) => (time >= item.at && time <= endOf(item) ? time : item.at + lengthOf(item) / 2);
+/** The LUTs with a star, on this device. */
+const FAVORITES = 'video-editor:lut-favorites';
 
-export function useColor({ engine, history, media, selected, selection, view, change, say }: {
+type Target = { clip: string } | { still: string };
+
+export function useColor({ engine, history, media, selected, selection, view, change, say, part }: {
   engine: Engine; history: RefObject<History>; media: RefObject<Media[]>; selected: string | null; selection: string[]; view: string;
   change(fn: (p: Project) => Project, group?: string | null): void; say(text: string, ok?: boolean): void;
+  /** The part of the grade that is worked on. */
+  part: string | null;
 }) {
   const [allLuts, setLuts] = useState<Lut[]>([]);
   const [saved, setSaved] = useState<db.SavedGrade[]>([]);
@@ -63,7 +69,7 @@ export function useColor({ engine, history, media, selected, selection, view, ch
   useEffect(() => {
     void (async () => {
       try {
-        const luts = await db.listLuts();
+        const luts = (await db.listLuts()).map(exact);
         keepLuts(luts);
         engine.redraw();
         setLuts(luts);
@@ -72,7 +78,17 @@ export function useColor({ engine, history, media, selected, selection, view, ch
     })();
   }, [engine]);
 
+  // Without it a clip would look as if its colors were never changed.
+  useEffect(() => { if (!canColor()) say('The graphics card of this device cannot change colors. Clips are shown without their colors.'); }, [say]);
+
   /* ---------- LUTs ---------- */
+
+  const [favorites, setFavorites] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(FAVORITES) ?? '[]'); } catch { return []; } });
+  const toggleFavorite = useCallback((id: string) => setFavorites((all) => {
+    const next = all.includes(id) ? all.filter((f) => f !== id) : [...all, id];
+    localStorage.setItem(FAVORITES, JSON.stringify(next));
+    return next;
+  }), []);
 
   /** Those that are stored already, for example with a project of another app. */
   const addLuts = useCallback((more: Lut[]) => { keepLuts(more); setLuts((all) => [...all, ...more]); }, []);
@@ -100,14 +116,16 @@ export function useColor({ engine, history, media, selected, selection, view, ch
     db.saveLut({ ...lut, removed: true }).catch((e) => say(`Not removed: ${message(e)}`));
   }, [allLuts, say]);
 
-  const renameLut = useCallback((id: string, name: string) => {
+  /** Another name, or another group. */
+  const changeLut = useCallback((id: string, patch: { name?: string; kind?: LutKind }) => {
     const lut = allLuts.find((l) => l.id === id);
-    if (!lut || !name.trim()) return;
-    const next = { ...lut, name: name.trim() };
+    if (!lut) return;
+    const next = { ...lut, ...patch };
     setLuts((all) => all.map((l) => (l.id === id ? next : l)));
     keepLuts([next]);
-    db.saveLut(next).catch((e) => say(`Not renamed: ${message(e)}`));
+    db.saveLut(next).catch((e) => say(`Not changed: ${message(e)}`));
   }, [allLuts, say]);
+  const renameLut = useCallback((id: string, name: string) => { if (name.trim()) changeLut(id, { name: name.trim() }); }, [changeLut]);
 
   /** The text of a .cube file of a LUT, ready-made or own. */
   const lutFile = useCallback((id: string) => {
@@ -116,6 +134,7 @@ export function useColor({ engine, history, media, selected, selection, view, ch
   }, [allLuts]);
 
   const fileOf = useCallback((item: Item) => {
+    if (item.shape) throw new Error('This works for videos and pictures, not for a shape');
     const file = media.current.find((m) => m.id === item.media);
     if (!file?.url) throw new Error(`The file of "${item.name}" is missing`);
     return file;
@@ -132,7 +151,7 @@ export function useColor({ engine, history, media, selected, selection, view, ch
 
   const give = useCallback((grade: FullGrade, ids: string[], text: string) => {
     const p = history.current.now;
-    const fits = ids.filter((id) => { const i = itemById(p, id); return i && isVisual(i) && !isLocked(p, i); });
+    const fits = ids.filter((id) => { const i = itemById(p, id); return i && hasColors(i) && !isLocked(p, i); });
     if (!fits.length) return say(ids.length ? 'Sounds, effects and locked layers cannot take colors' : 'Select a video or picture first');
     change((q) => gradeClips(q, fits, grade));
     say(fits.length > 1 ? `${text} on ${fits.length} clips` : text, true);
@@ -178,20 +197,21 @@ export function useColor({ engine, history, media, selected, selection, view, ch
   const savePreset = useCallback((name: string) => keep('preset', name), [keep]);
 
   /** All colors of the clip at the playhead become one LUT of the library: wheels, curves, light, the filter and its LUT. */
-  const saveAsLut = useCallback(async (name: string) => {
+  const colorsAsLut = useCallback((name: string): Lut | undefined => {
     const own = source();
     if (!own) { say('Select a video or picture first'); return undefined; }
     const size = OWN_SIZE;
-    const from = document.createElement('canvas');
-    [from.width, from.height] = [size * size, size];
-    from.getContext('2d')!.putImageData(new ImageData(cubePicture(size), size * size, size), 0, 0);
-    const to = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
-    [to.canvas.width, to.canvas.height] = [size * size, size];
-    const at = posed(own, lookAt(own, engine.time));
     // Only what changes each color by itself fits in a LUT: no blur, no sharpening, no movement.
-    const plain: Item = { ...at, adjust: { ...at.adjust, blur: 0, sharpness: 0 }, effect: undefined, smear: undefined, person: undefined, loop: undefined, tIn: null, tOut: null, fadeIn: 0, fadeOut: 0, auto: undefined };
-    drawAlone(to, plain, from);
-    const lut = lutFromPicture(to.getImageData(0, 0, size * size, size).data, name);
+    const { wheels, ...rest } = posed(own, lookAt(own, engine.time));
+    const made = recolorTable(cubePicture(size), size * size, size, wheels, { ...rest, parts: undefined });
+    if (!made) { say('Not saved: the graphics card of this device cannot do it'); return undefined; }
+    return lutFromPicture(made, name);
+  }, [engine, say, source]);
+  /** The same as the text of a .cube file, without keeping it here. */
+  const colorsAsFile = useCallback((name: string) => { const lut = colorsAsLut(name); return lut && { name: `${name}.cube`, text: cubeText(lut) }; }, [colorsAsLut]);
+  const saveAsLut = useCallback(async (name: string) => {
+    const lut = colorsAsLut(name);
+    if (!lut) return undefined;
     try {
       await db.saveLut(lut);
       keepLuts([lut]);
@@ -199,7 +219,7 @@ export function useColor({ engine, history, media, selected, selection, view, ch
       say(`"${name}" is in your LUTs`, true);
       return lut;
     } catch (e) { say(`Not saved: ${message(e)}`); return undefined; }
-  }, [engine, say, source]);
+  }, [colorsAsLut, say]);
   const renameSaved = useCallback((id: string, name: string) => {
     const g = saved.find((s) => s.id === id);
     if (!g || !name.trim()) return;
@@ -242,8 +262,15 @@ export function useColor({ engine, history, media, selected, selection, view, ch
     ...autoColor(item, (now) => pixels(drawn({ ...item, ...now }, frame))),
   }), 'Exposure and color balance were set from this picture'), [measured]);
 
+  /** Only temperature and tint, from the pale parts of the picture. */
+  const autoBalance = useCallback(() => measured(async (item, frame) => {
+    const white = autoWhite(pixels(drawn(ungraded(item), frame)));
+    if (!white) throw new Error('There is nothing in this picture that can be measured');
+    return { ...noAuto(item, 'adjust.temperature', 'adjust.tint'), adjust: { ...item.adjust, ...white } };
+  }, 'The white balance was set from this picture'), [measured]);
+
   /** The look of another clip or of a still. It is written into the red, green and blue curves, so it can be changed by hand. */
-  const matchTo = useCallback((target: { clip: string } | { still: string }) => measured(async (item, frame) => {
+  const wanted = useCallback(async (target: Target): Promise<Stats> => {
     let want: Stats | undefined;
     if ('still' in target) want = saved.find((s) => s.id === target.still)?.look;
     else {
@@ -252,20 +279,45 @@ export function useColor({ engine, history, media, selected, selection, view, ch
       want = other && statsOf(pixels(drawn(posed(other, time), await frameOf(other, fileOf(other), time))));
     }
     if (!want) throw new Error('The other picture is gone');
+    return want;
+  }, [engine, fileOf, history, saved]);
+  const matched = useCallback((item: Item, frame: HTMLCanvasElement, want: Stats): Partial<Item> => {
     const write = (lines: Lines) => (['red', 'green', 'blue'] as const).reduce<Grade | undefined>((g, key, i) => withCurve(g, key, linePoints(...lines[i])), item.grade);
     let lines: Lines = [[1, 0], [1, 0], [1, 0]];
     // What comes after the curves changes the result a little, so it is measured again and corrected.
     for (let i = 0; i < 6; i++) lines = nearer(lines, statsOf(pixels(drawn({ ...item, grade: write(lines) }, frame))), want);
     return { ...noAuto(item, 'grade.curves.red', 'grade.curves.green', 'grade.curves.blue'), grade: write(lines) };
-  }, 'The colors are now like the other picture. The curves show the change.'), [engine, fileOf, history, measured, saved]);
+  }, []);
+  /** Every selected clip but the one that is matched to. One step for undo. */
+  const matchMany = useCallback(async (target: Target) => {
+    const p = history.current.now;
+    const all = selection.map((id) => itemById(p, id)).filter((i): i is Item => !!i && takesGrade(i) && !isLocked(p, i) && !('clip' in target && target.clip === i.id));
+    if (!all.length) return say('Select the clips that should change first');
+    setBusy(true);
+    try {
+      const want = await wanted(target);
+      const made: { from: Item; patch: Partial<Item> }[] = [];
+      const failed: string[] = [];
+      for (const from of all) {
+        const time = lookAt(from, engine.time);
+        try { made.push({ from, patch: matched(posed(from, time), await frameOf(from, fileOf(from), time), want) }); } catch { failed.push(from.name); }
+      }
+      // A clip that was changed in the meantime stays as it is.
+      change((q) => made.reduce((r, { from, patch }) => (itemById(r, from.id)?.grade === from.grade ? updateItem(r, from.id, patch) : r), q));
+      say(failed.length ? `Not matched: ${failed.join(', ')}` : `${made.length} clips have the colors of the other picture`, !failed.length);
+    } catch (e) { say(`The colors were not changed: ${message(e)}`); } finally { setBusy(false); }
+  }, [change, engine, fileOf, history, matched, say, selection, wanted]);
+  const matchTo = useCallback((target: Target) => (selection.length > 1 ? matchMany(target)
+    : measured(async (item, frame) => matched(item, frame, await wanted(target)), 'The colors are now like the other picture. The curves show the change.')), [matchMany, matched, measured, selection, wanted]);
 
   /* ---------- Ways to look ---------- */
 
   const [falseColors, setFalseColors] = useState(false);
   const [split, setSplit] = useState(false);
+  const [beside, setBeside] = useState(false); // both whole, not one picture with a line
   const [at, setAt] = useState(0.5); // the line
   const [still, setStill] = useState<string | null>(null); // it is left of the line
-  const [chosen, setChosen] = useState(false); // only what "one color only" has chosen
+  const [chosen, setChosen] = useState<false | 'color' | 'matte'>(false); // only what "one color only" has chosen
   const picture = saved.find((s) => s.id === still)?.picture;
   const [image, setImage] = useState<HTMLImageElement | undefined>();
   useEffect(() => {
@@ -278,19 +330,21 @@ export function useColor({ engine, history, media, selected, selection, view, ch
     return () => { gone = true; };
   }, [picture]);
   const here = view === 'color';
+  const effects = view === 'effects';
+  const kept = effects ? undefined : picture;
   useEffect(() => {
     engine.look({
-      falseColors: here && falseColors, chosen: chosen ? selected ?? undefined : undefined,
-      split: here && split && (!picture || image) ? { at, picture: image } : undefined,
+      falseColors: here && falseColors, chosen: chosen ? selected ?? undefined : undefined, matte: chosen === 'matte', part: part ?? undefined,
+      split: (here || effects) && split && (!kept || image) ? { at, picture: kept ? image : undefined, beside, effects } : undefined,
     });
-  }, [at, chosen, engine, falseColors, here, image, picture, selected, split]);
+  }, [at, beside, chosen, effects, engine, falseColors, here, image, part, selected, split, kept]);
   const compare = useCallback((id: string | null) => { setStill(id); setSplit(true); }, []);
 
   const luts = useMemo(() => allLuts.filter((l) => !l.removed), [allLuts]);
   return {
-    luts, addLuts, importLut, removeLut, renameLut, lutFile, saveAsLut, renameSaved, busy, auto, matchTo,
+    luts, addLuts, importLut, removeLut, renameLut, changeLut, favorites, toggleFavorite, colorsAsFile, lutFile, saveAsLut, renameSaved, busy, auto, autoBalance, matchTo,
     copyGrade, pasteGrade, hasCopy, applyGrade, useOnAll, useOnSelected,
     presets: saved.filter((s) => s.kind === 'preset'), savePreset, stills, saveStill, removeSaved,
-    falseColors, setFalseColors, split, setSplit: (on: boolean) => { setStill(null); setSplit(on); }, at, setAt, still, compare, chosen, setChosen,
+    falseColors, setFalseColors, split, setSplit: (on: boolean) => { setStill(null); setSplit(on); }, at, setAt, beside, setBeside, still, compare, chosen, setChosen,
   };
 }

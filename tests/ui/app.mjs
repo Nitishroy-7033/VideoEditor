@@ -36,6 +36,11 @@ export async function openApp(browser, { size = DESKTOP, files = [] } = {}) {
     /** Runs a function with the editor in the page. */
     ed: (fn, arg) => page.evaluate(`(${fn})(window.editor, ${JSON.stringify(arg)})`),
     /** Picks a choice of a <Select>, found by its label, by the id of the choice. The list is the app's own, so selectOption does not work on it. */
+    /** A new mask from the menu of the panel. */
+    async addMask(name) {
+      await page.getByRole('button', { name: 'Add a mask' }).click();
+      await page.getByRole('menuitem', { name, exact: true }).click();
+    },
     async pick(label, value) {
       await page.getByRole('combobox', { name: label, exact: true }).click();
       await page.locator(`[role=listbox] [data-value="${value}"]`).click();

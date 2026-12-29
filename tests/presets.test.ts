@@ -18,14 +18,14 @@ test('a clip look keeps colors, place and sound, but not the file, time or layer
 
 test('using a look changes only what it keeps, and keeps the other keyframes', () => {
   const p = makePreset(video({ opacity: 0.4, auto: { opacity: [{ time: 1, value: 1 } as P.Stop] } }), 'look', 'Soft');
-  const b = video({ media: 'm2', at: 10, auto: { 'effect.amount': [{ time: 0, value: 1 } as P.Stop], opacity: [{ time: 5, value: 0 } as P.Stop] } });
+  const b = video({ media: 'm2', at: 10, auto: { 'effects.e.amount': [{ time: 0, value: 1 } as P.Stop], opacity: [{ time: 5, value: 0 } as P.Stop] } });
   const out = usePreset(b, p);
   assert.equal(out.opacity, 0.4);
   assert.equal(out.media, 'm2');
   assert.equal(out.at, 10);
   assert.equal(out.id, b.id);
   assert.deepEqual(out.auto?.opacity, [{ time: 1, value: 1 }]);
-  assert.ok(out.auto?.['effect.amount']);
+  assert.ok(out.auto?.['effects.e.amount']);
 });
 
 test('a text style keeps the look of the words but not the words', () => {

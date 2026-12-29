@@ -89,6 +89,7 @@
   --space-32: 32px;
   --space-48: 48px;
   --space-64: 64px;      /* around a part of the website */
+  --window-gap: 8px;     /* between the panels of a screen. Settings > Appearance changes it */
 
   /* ---------- Heights of controls ---------- */
   --control-s: 24px;

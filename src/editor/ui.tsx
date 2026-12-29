@@ -303,16 +303,18 @@ export function NumInput({ value, min = -Infinity, max = Infinity, step = 1, lab
 }
 
 /** A slider. The blue part starts at zero, so it goes to both sides when the lowest value is below zero. */
-export function Range({ label, value, min = 0, max = 100, step = 1, onChange, onReset, tone, look, title }: {
+export function Range({ label, value, min = 0, max = 100, step = 1, onChange, onReset, tone, look, title, says }: {
   label: string; value: number; min?: number; max?: number; step?: number; onChange(v: number): void;
   /** Double-click. */
   onReset?(): void; tone?: 'temp' | 'tint' | 'hue'; look?: 'mini' | 'vertical'; title?: string;
+  /** What a screen reader says instead of the number. */
+  says?: string;
 }) {
   const at = (v: number) => (Math.max(0, Math.min(1, (v - min) / (max - min))) * 100);
   const [from, to] = [at(0), at(value)];
   return (
     <input
-      type="range" min={min} max={max} step={step} value={value} aria-label={label} title={title}
+      type="range" min={min} max={max} step={step} value={value} aria-label={label} aria-valuetext={says} title={title}
       className={`range ${tone ? `range--${tone}` : ''} ${look ? `range--${look}` : ''}`}
       style={{ ['--a' as string]: `${Math.min(from, to)}%`, ['--b' as string]: `${Math.max(from, to)}%` }}
       onChange={(e) => onChange(Number(e.target.value))} onDoubleClick={onReset}
@@ -340,18 +342,26 @@ export function RowReset({ label, onReset }: { label: string; onReset?: () => vo
   return onReset === undefined ? <span className="row__noreset" /> : <IconButton icon="reset" label={`Reset ${label}`} size={13} className="row__reset" onClick={onReset} />;
 }
 
-export function SliderRow({ label, value, min = -100, max = 100, step = 1, onChange, tone, keyed, normal }: {
+/** Another way to write the number of a slider, when it does not go up evenly, as kelvin. */
+export interface Scale { read(value: number): number; write(shown: number): number; min: number; max: number; step: number; unit: string }
+
+export function SliderRow({ label, value, min = -100, max = 100, step = 1, onChange, tone, keyed, normal, scale }: {
   label: string; value: number; min?: number; max?: number; step?: number; onChange(v: number): void; tone?: 'temp' | 'tint' | 'hue'; keyed?: Keyed;
   /** The value that the reset at the end of the row puts back. Without it the row has no reset. */
   normal?: number;
+  /** The box shows and takes these numbers, and the slider keeps its own. */
+  scale?: Scale;
 }) {
+  const box = scale
+    ? { value: scale.read(value), min: scale.min, max: scale.max, step: scale.step, onChange: (v: number) => onChange(scale.write(v)) }
+    : { value, min, max, step, onChange };
   return (
     <div className="srow">
       <span className="srow__label">
-        <ScrubText value={value} min={min} max={max} step={step} onChange={onChange}>{label}</ScrubText>
+        <ScrubText {...box}>{label}</ScrubText>
       </span>
-      <Range label={label} value={value} min={min} max={max} step={step} tone={tone} onChange={onChange} />
-      <NumInput className="srow__num" label={`${label} value`} value={value} min={min} max={max} step={step} onChange={onChange} />
+      <Range label={label} value={value} min={min} max={max} step={step} tone={tone} onChange={onChange} says={scale && `${box.value} ${scale.unit}`} />
+      <NumInput className="srow__num" label={`${label} value`} {...box} />
       {keyed ? <KeyButton label={label} keyed={keyed} /> : <span className="srow__nokey" />}
       <RowReset label={label} onReset={normal === undefined ? undefined : () => onChange(normal)} />
     </div>
@@ -394,9 +404,13 @@ export function SpanRow({ label, value: [low, high], min = 0, max = 100, onChang
 /**
  * A curve that is bent with points. Drag a point, double-click adds one. A double-click or a right-click on a point takes it away.
  * Everything goes from 0 to 1. `read` gives the height of the curve, so the drawing is exactly what is used.
+ * With `onChoose` one point is the chosen one, for controls next to the curve. `scale`: words under it, from left to right.
  */
-export function PointCurve({ label, points, read, tone = 'all', onMove, onAdd, onRemove }: {
-  label: string; points: readonly (readonly [number, number])[]; read(x: number): number; tone?: 'all' | 'red' | 'green' | 'blue' | 'hue';
+export function PointCurve({ label, points, read, tone = 'all', chosen, onChoose, name, scale, behind, onMove, onAdd, onRemove }: {
+  label: string; points: readonly (readonly [number, number])[]; read(x: number): number; tone?: 'all' | 'red' | 'green' | 'blue' | 'hue' | 'level' | 'sound';
+  chosen?: number; onChoose?(index: number): void; name?(index: number): string; scale?: readonly string[];
+  /** Something to see behind the curve, as how often each brightness is in the picture. */
+  behind?: ReactNode;
   onMove(index: number, x: number, y: number): void; onAdd(x: number, y: number): void; onRemove(index: number): void;
 }) {
   const area = useRef<HTMLDivElement>(null);
@@ -408,14 +422,15 @@ export function PointCurve({ label, points, read, tone = 'all', onMove, onAdd, o
   return (
     <div className={`curve curve--${tone}`} role="group" aria-label={label} onContextMenu={(e) => e.preventDefault()} onDoubleClick={(e) => onAdd(...spot(e))}>
       <div className="curve__area" ref={area}>
+        {behind && <div className="curve__behind" aria-hidden>{behind}</div>}
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
-          <path className="curve__none" d={tone === 'hue' ? 'M0 50H100' : 'M0 100L100 0'} />
+          <path className="curve__none" d={tone === 'hue' || tone === 'level' || tone === 'sound' ? 'M0 50H100' : 'M0 100L100 0'} />
           <path className="curve__line" d={line} />
         </svg>
         {points.map(([x, y], i) => (
-          <button key={i} type="button" className="curve__dot" style={{ left: `${x * 100}%`, top: `${(1 - y) * 100}%` }}
-            aria-label={`Point ${i + 1} of ${points.length}: ${Math.round(x * 100)}, ${Math.round(y * 100)}. Arrow keys move it, Delete takes it away`}
-            onPointerDown={(e) => { if (!e.button) e.currentTarget.setPointerCapture(e.pointerId); }}
+          <button key={i} type="button" className={`curve__dot ${i === chosen ? 'is-active' : ''}`} aria-pressed={onChoose && i === chosen} onFocus={() => onChoose?.(i)} style={{ left: `${x * 100}%`, top: `${(1 - y) * 100}%` }}
+            aria-label={`Point ${i + 1} of ${points.length}: ${name?.(i) ?? `${Math.round(x * 100)}, ${Math.round(y * 100)}`}. Arrow keys move it, Delete takes it away`}
+            onPointerDown={(e) => { if (!e.button) { e.currentTarget.setPointerCapture(e.pointerId); onChoose?.(i); } }}
             onPointerMove={(e) => { if (e.currentTarget.hasPointerCapture(e.pointerId)) onMove(i, ...spot(e)); }}
             onDoubleClick={(e) => { e.stopPropagation(); onRemove(i); }} onContextMenu={(e) => { e.preventDefault(); onRemove(i); }}
             onKeyDown={(e) => {
@@ -427,6 +442,7 @@ export function PointCurve({ label, points, read, tone = 'all', onMove, onAdd, o
             }} />
         ))}
       </div>
+      {scale && <div className="curve__scale" aria-hidden>{scale.map((s) => <span key={s}>{s}</span>)}</div>}
     </div>
   );
 }
@@ -556,6 +572,32 @@ export function NumField({ value, unit, caption, label, min, max, step, onChange
   );
 }
 
+/** A time as people write it, like 1:05.40. */
+export const clockOf = (s: number) => {
+  const n = Math.round(Math.max(0, s) * 100);
+  return `${Math.floor(n / 6000)}:${String(Math.floor(n / 100) % 60).padStart(2, '0')}.${String(n % 100).padStart(2, '0')}`;
+};
+/** Reads 65.4, 1:05.4 and 0:01:05,4. NaN when it is no time. */
+export const readClock = (text: string) => (/^\s*(\d+:){0,2}\d+([.,]\d*)?\s*$/.test(text) ? text.replace(',', '.').split(':').reduce((sum, part) => sum * 60 + Number(part), 0) : NaN);
+
+/** An exact time. It can be typed, and dragged like every number. */
+export function TimeField({ value, label, min = 0, max = Infinity, onChange }: { value: number; label: string; min?: number; max?: number; onChange(v: number): void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const scrub = useScrub({ value, min, max, step: 0.01, onChange });
+  const done = () => {
+    const v = draft === null ? NaN : readClock(draft);
+    if (Number.isFinite(v)) onChange(Math.max(min, Math.min(max, v)));
+    setDraft(null);
+  };
+  return (
+    <input
+      {...scrub} type="text" inputMode="decimal" className={`${scrub.className} timefield`} aria-label={label} title="Drag left or right to change it. Shift: faster, Alt: finer"
+      value={draft ?? clockOf(value)} onChange={(e) => setDraft(e.target.value)} onBlur={done}
+      onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+    />
+  );
+}
+
 /** The colors the picker offers below its numbers: a title and colors for each group. Asked for when the picker opens. */
 export const ColorChoices = createContext<() => (readonly [title: string, colors: readonly string[]])[]>(() => []);
 
@@ -620,6 +662,54 @@ export function GradientField({ value: g, label, onChange, keyed }: { value: Gra
       <Segmented label={`${label}, shape`} options={['line', 'circle'] as const} value={g.shape} onChange={(shape) => onChange({ ...g, shape })} render={(s) => (s === 'line' ? 'Line' : 'Circle')} />
       {g.shape === 'line' && <SliderRow label="Angle" min={0} max={360} value={g.angle} normal={90} onChange={(angle) => onChange({ ...g, angle })} />}
     </div>
+  );
+}
+
+/** One line of a `<SortList>`. `note` is a small word at its end, `menu` its `<MenuItem>`s. */
+export interface SortRow { id: string; name: string; icon?: ReactNode; note?: string; off?: boolean; menu?: ReactNode }
+/** A list that is worked through from the top: each line can be switched off, chosen, and dragged to another place by its grip. */
+export function SortList({ label, rows, chosen, onChoose, onOff, onMove }: {
+  label: string; rows: readonly SortRow[]; chosen: string | null; onChoose(id: string): void; onOff(id: string, off: boolean): void;
+  /** `to`: its new place in the list. */
+  onMove(id: string, to: number): void;
+}) {
+  const list = useRef<HTMLUListElement>(null);
+  const [drag, setDrag] = useState<{ id: string; from: number; to: number } | null>(null);
+  const placeAt = (y: number, from: number) => {
+    const tops = [...list.current!.children].map((c) => c.getBoundingClientRect());
+    return tops.filter((r, i) => i !== from && y > r.top + r.height / 2).length;
+  };
+  const keys = (e: KeyboardEvent, id: string, at: number) => {
+    const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    if (!by) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (rows[at + by]) onMove(id, at + by);
+  };
+  return (
+    <ul className={`sortlist ${drag ? 'is-dragging' : ''}`} aria-label={label} ref={list}>
+      {rows.map((r, i) => {
+        const edge = !drag || drag.to === drag.from || drag.id === r.id ? '' : i === drag.to ? (drag.to > drag.from ? 'is-after' : 'is-before') : '';
+        return (
+          <li key={r.id} className={`sortlist__row ${r.id === chosen ? 'is-active' : ''} ${r.off ? 'is-off' : ''} ${drag?.id === r.id ? 'is-moved' : ''} ${edge}`}>
+            <button type="button" className="sortlist__grip" aria-label={`Move ${r.name}`} title="Drag to another place, or use the arrow keys" disabled={rows.length < 2} onKeyDown={(e) => keys(e, r.id, i)}
+              onPointerDown={(e) => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); setDrag({ id: r.id, from: i, to: i }); }}
+              onPointerMove={(e) => { if (drag) { const to = placeAt(e.clientY, drag.from); if (to !== drag.to) setDrag({ ...drag, to }); } }}
+              onPointerUp={() => { if (drag && drag.to !== drag.from) onMove(drag.id, drag.to); setDrag(null); }}
+              onPointerCancel={() => setDrag(null)}>
+              <Icon name="grip" size={12} />
+            </button>
+            <IconButton icon={r.off ? 'eyeOff' : 'eye'} size={14} label={r.off ? `Switch on ${r.name}` : `Switch off ${r.name}`} onClick={() => onOff(r.id, !r.off)} />
+            <button type="button" className="sortlist__name" aria-pressed={r.id === chosen} onClick={() => onChoose(r.id)}>
+              {r.icon}
+              <span className="ellipsis">{r.name}</span>
+              {r.note && <small>{r.note}</small>}
+            </button>
+            {r.menu && <Pop label={`More for ${r.name}`} className="ibtn" arrow={false} button={<Icon name="more" size={14} />}>{r.menu}</Pop>}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -740,6 +830,96 @@ export function CurveBox({ label, value, onChange }: { label: string; value: Han
   );
 }
 
+const [GRAPH_W, GRAPH_H] = [300, 150];
+/**
+ * A value over the time, with its keyframes as points. Drag a point to change its time and value. The two points beside a chosen part have handles for its curve.
+ * `read` gives the value at a time, `curveOf` the handles after a point, or null when the value jumps there. With `speed` the line shows how fast the value changes.
+ */
+export function KeyGraph({ label, long, points, read, curveOf, chosen, head, speed, format, onChoose, onMove, onCurve, onSeek, disabled }: {
+  label: string; long: number; points: readonly { at: number; value: number }[]; read(at: number): number; curveOf(index: number): Handles | null;
+  chosen: number; head: number; speed?: boolean; format(v: number): string;
+  onChoose(index: number): void; onMove(index: number, at: number, value: number): void; onCurve(index: number, v: Handles): void; onSeek(at: number): void; disabled?: boolean;
+}) {
+  const box = useRef<SVGSVGElement>(null);
+  const held = useRef<{ low: number; high: number; dx: number; dy: number } | null>(null); // the scale stays while a point is dragged
+  const count = 200;
+  const step = long / count;
+  const line = Array.from({ length: count + 1 }, (_, i) => (speed ? (read(Math.min(long, (i + 0.5) * step)) - read(Math.max(0, (i - 0.5) * step))) / (Math.min(long, (i + 0.5) * step) - Math.max(0, (i - 0.5) * step)) : read(i * step)));
+  const all = speed ? [...line, 0] : [...line, ...points.map((p) => p.value)];
+  const [least, most] = [Math.min(...all), Math.max(...all)];
+  const pad = (most - least) * 0.15 || Math.abs(most) * 0.25 || 1;
+  const { low, high } = held.current ?? { low: least - pad, high: most + pad };
+  const X = (at: number) => (at / long) * GRAPH_W;
+  const Y = (v: number) => GRAPH_H - ((v - low) / (high - low)) * GRAPH_H;
+  const place = (e: { clientX: number; clientY: number }) => {
+    const at = new DOMPoint(e.clientX, e.clientY).matrixTransform(box.current!.getScreenCTM()!.inverse());
+    return { at: (at.x / GRAPH_W) * long, value: low + (1 - at.y / GRAPH_H) * (high - low) };
+  };
+  const drag = (from: { at: number; value: number }, start: () => void, move: (at: number, value: number) => void) => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.button) return;
+      e.stopPropagation();
+      start();
+      if (disabled) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      const p = place(e);
+      held.current = { low, high, dx: from.at - p.at, dy: from.value - p.value };
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      if (!held.current || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+      const p = place(e);
+      move(p.at + held.current.dx, p.value + held.current.dy);
+    },
+    onLostPointerCapture: () => { held.current = null; },
+  });
+  // The handles of the part before and after the chosen point.
+  const parts = speed ? [] : [chosen - 1, chosen].filter((i) => i >= 0 && i < points.length - 1 && chosen >= 0);
+  return (
+    <svg ref={box} className="keygraph" viewBox={`-6 -6 ${GRAPH_W + 12} ${GRAPH_H + 12}`} role="group" aria-label={label} onPointerDown={(e) => { if (!e.button) onSeek(Math.max(0, Math.min(long, place(e).at))); }}>
+      <rect width={GRAPH_W} height={GRAPH_H} />
+      {low < 0 && high > 0 && <path className="keygraph__zero" d={`M0 ${Y(0)}H${GRAPH_W}`} />}
+      <path className="keygraph__line" d={`M${line.map((v, i) => `${X(i * step).toFixed(2)} ${Y(v).toFixed(2)}`).join('L')}`} />
+      {head >= 0 && head <= long && <path className="keygraph__head" d={`M${X(head)} 0V${GRAPH_H}`} />}
+      {parts.map((i) => {
+        const [a, b, curve] = [points[i], points[i + 1], curveOf(i)];
+        if (!curve || b.at <= a.at) return null;
+        const [time, rise] = [b.at - a.at, b.value - a.value];
+        return ([0, 1] as const).map((n) => {
+          const from = n ? b : a;
+          const to = { at: a.at + curve[n * 2] * time, value: a.value + curve[n * 2 + 1] * rise };
+          const put = (at: number, value: number) => {
+            const next = [...curve] as Handles;
+            next[n * 2] = tidy(Math.max(0, Math.min(1, (at - a.at) / time)));
+            if (rise) next[n * 2 + 1] = tidy(Math.max(-0.3, Math.min(1.3, (value - a.value) / rise)));
+            onCurve(i, next);
+          };
+          return (
+            <g key={`${i}-${n}`}>
+              <path className="keygraph__arm" d={`M${X(from.at)} ${Y(from.value)}L${X(to.at)} ${Y(to.value)}`} />
+              <circle className="keygraph__handle" cx={X(to.at)} cy={Y(to.value)} r={4} role="button" aria-label={`${label}: ${n ? 'end' : 'start'} of the curve ${i + 1}`} {...drag(to, () => {}, put)} />
+            </g>
+          );
+        });
+      })}
+      {points.map((p, i) => {
+        const y = speed ? GRAPH_H : Y(p.value);
+        return (
+          <circle key={i} className={`keygraph__point ${i === chosen ? 'is-active' : ''}`} cx={X(p.at)} cy={y} r={5} tabIndex={0} role="slider" aria-label={`${label}: keyframe ${i + 1}`} aria-valuenow={p.value} aria-valuetext={format(p.value)}
+            {...drag({ at: p.at, value: speed ? 0 : p.value }, () => onChoose(i), (at, value) => onMove(i, at, speed ? p.value : value))} onFocus={() => onChoose(i)}
+            onKeyDown={(e) => {
+              const go = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
+              if (!go || disabled) return;
+              e.preventDefault();
+              e.stopPropagation(); // the arrows also move the playhead
+              onMove(i, p.at + go[0] / 30, p.value + (go[1] * (high - low)) / 50);
+            }}><title>{format(p.value)}</title></circle>
+        );
+      })}
+      {([[high, 10], [low, GRAPH_H - 3]] as const).map(([v, y]) => <text key={y} x={4} y={y}>{format(v)}{speed && '/s'}</text>)}
+    </svg>
+  );
+}
+
 /** Label and control. With `tools` the row also has the columns of the diamond and the reset, in line with the sliders. */
 export function Row({ label, children, tools, keyed, onReset }: { label: string; children: ReactNode; tools?: boolean; keyed?: Keyed; onReset?: () => void }) {
   const cols = tools || keyed || onReset;
@@ -756,6 +936,19 @@ export function Row({ label, children, tools, keyed, onReset }: { label: string;
 /** A choice with the button that uses it. */
 export function PickRow({ label, title, children }: { label: string; title?: string; children: ReactNode }) {
   return <div className="pickrow"><span className="srow__label" title={title}>{label}</span>{children}</div>;
+}
+
+/** The tools of a screen. They stand below each other in a tall panel and beside each other in a wide one. More than one can be open. */
+export function ToolRail({ label, tools, open, onChoose }: { label: string; tools: readonly (readonly [icon: string, id: string, name: string])[]; open: readonly string[]; onChoose(id: string): void }) {
+  return (
+    <div className="rail">
+      <div className="rail__list" role="toolbar" aria-label={label}>
+        {tools.map(([icon, id, name]) => (
+          <button key={id} type="button" className="rail__tool" aria-pressed={open.includes(id)} onClick={() => onChoose(id)}><Icon name={icon} size={18} /><span>{name}</span></button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 export function Tabs({ tabs, value, onChange }: { tabs: readonly (readonly [icon: string, id: string, name?: string])[]; value: string; onChange(v: string): void }) {

@@ -18,12 +18,42 @@ export interface SoundFx {
   echo?: number;
   gap?: number; // seconds from one echo to the next
   reverb?: number;
+  /* What a professional sets. Without a value: what is in REST of project.ts. */
+  back?: number; // percent of an echo that comes again
+  sides?: boolean; // the echo goes from side to side
+  room?: number; // how much of the echo of a room is taken away
+  roomFor?: number; // seconds until that echo is gone
+  hissHz?: number; // sharp S sounds are above this
+  limitTop?: number; // dB that nothing goes over
+  /** The compressor with the kind 'own': dB, ratio, dB, milliseconds, milliseconds, dB. */
+  pressAt?: number;
+  pressRatio?: number;
+  pressKnee?: number;
+  pressIn?: number;
+  pressOut?: number;
+  pressGain?: number;
+  gate?: number; // how much quieter the pauses get
+  gateKind?: 'gate' | 'expand'; // at once, or the more the quieter they are
+  gateAt?: number; // dB, louder sound goes through
+  gateIn?: number; // milliseconds
+  gateHold?: number;
+  gateOut?: number;
+  flanger?: number;
+  phaser?: number;
+  excite?: number; // new high tones, made of those that are there
+  width?: number; // -100 is mono, 100 is twice as wide
+  channels?: 'mono' | 'swap' | 'left' | 'right'; // the last two: this side on both
+  flip?: 'both' | 'left' | 'right'; // the wave of this side upside down
 }
-export type PressKind = 'voice' | 'music' | 'strong';
+export type PressKind = 'voice' | 'music' | 'strong' | 'own';
+/** Those that change the sound by themselves. The others only say how. */
+export const SOUND_AMOUNTS = ['room', 'hum', 'wind', 'hiss', 'press', 'limit', 'gate', 'chorus', 'flanger', 'phaser', 'excite', 'dirt', 'echo', 'reverb', 'width', 'channels', 'flip'] as const satisfies readonly (keyof SoundFx)[];
+
+/** How music gives way. `track`: only to the clips of this layer. `above`: dB that count as voice. The rest in seconds: down before a word, after it, and up again. */
+export interface DuckBy { track?: string; above: number; in: number; hold: number; out: number }
+export const DUCK: DuckBy = { above: -24, in: 0.3, hold: 0.4, out: 0.4 };
 
 export const ECHO_GAP = 0.3;
-/** Every echo is this much quieter than the one before. */
-export const ECHO_BACK = 0.4;
 export const REVERB_SECONDS = 1.8;
 
 /** Is this value anything else than 0 at some time of the clip? */
@@ -36,7 +66,7 @@ export function effectKeys(item: Item): Item['auto'] {
 
 /** How long a clip can be heard after its end, until its echo and reverb are 60 dB quieter. With keyframes: at most. */
 export function tailOf(item: Item): number {
-  return (isUsed(item, 'fx.echo') ? Math.max(...valuesOf(item, 'fx.gap')) * (1 + Math.ceil(Math.log(0.001) / Math.log(ECHO_BACK))) : 0) + (isUsed(item, 'fx.reverb') ? REVERB_SECONDS : 0);
+  return (isUsed(item, 'fx.echo') ? Math.max(...valuesOf(item, 'fx.gap')) * (1 + Math.ceil(Math.log(0.001) / Math.log(Math.max(...valuesOf(item, 'fx.back')) / 100))) : 0) + (isUsed(item, 'fx.reverb') ? REVERB_SECONDS : 0);
 }
 
 /** The shape of a fade from 0 to 1. Two of them over each other always have the same loudness together. */

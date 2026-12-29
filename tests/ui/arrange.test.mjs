@@ -156,7 +156,7 @@ describe('arrange', { concurrency: 2 }, () => {
     await app.ed((e) => e.change((p) => {
       const [green, photo] = p.items;
       const effect = p.tracks.find((t) => t.kind === 'effect').id;
-      return { ...p, ratio: '16:9', background: { kind: 'color', color: '#204060' }, items: [{ ...green, scale: 0.5 }, { ...photo, id: 'fx', type: 'effect', media: undefined, name: 'Negative', track: effect, at: 0, end: 3, effect: { kind: 'invert', amount: 100 } }] };
+      return { ...p, ratio: '16:9', background: { kind: 'color', color: '#204060' }, items: [{ ...green, scale: 0.5 }, { ...photo, id: 'fx', type: 'effect', media: undefined, name: 'Negative', track: effect, at: 0, end: 3, effects: [{ id: 'e', kind: 'invert', amount: 100 }] }] };
     }));
     const merge = async () => {
       await app.page.getByRole('button', { name: 'Merge into one clip' }).click();

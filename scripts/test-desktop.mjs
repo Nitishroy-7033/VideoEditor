@@ -17,7 +17,7 @@ const voice = join(FILES, 'voice.wav');
 const person = video.endsWith('face.mp4');
 
 const own = mkdtempSync(join(tmpdir(), 'video-editor-desktop-'));
-const app = await _electron.launch({ executablePath: electronPath, args: ['.', `--user-data-dir=${join(own, 'data')}`], cwd: ROOT, env: { ...process.env, VITE_DEV_SERVER_URL: '', ELECTRON_RUN_AS_NODE: undefined } });
+const app = await _electron.launch({ executablePath: electronPath, args: ['-r', './scripts/builtin-screen.cjs', '.', `--user-data-dir=${join(own, 'data')}`], cwd: ROOT, env: { ...process.env, VITE_DEV_SERVER_URL: '', ELECTRON_RUN_AS_NODE: undefined } });
 const step = async (name, run) => { const from = Date.now(); const more = await run(); console.log(`ok   ${name}${more ? `: ${more}` : ''} (${((Date.now() - from) / 1000).toFixed(1)} s)`); };
 const probe = (path) => {
   const { stdout } = spawnSync('ffprobe', ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', path], { encoding: 'utf8' });
@@ -61,6 +61,11 @@ try {
       }
     });
   }
+  await step('adds a sound of the starter pack', async () => {
+    await view('Audio');
+    await page.getByRole('button', { name: 'Add Doorbell', exact: true }).click();
+    await page.locator('.clip', { hasText: 'Doorbell' }).waitFor();
+  });
   await step('exports with sound effects', async () => {
     await view('Audio');
     if (existsSync(voice)) {
@@ -68,6 +73,7 @@ try {
       await page.getByRole('button', { name: /^Add .*voice/ }).first().click();
       await view('Audio');
       await page.locator('.clip', { hasText: 'voice' }).first().click();
+      await page.getByRole('radio', { name: 'Sound controls: Advanced' }).click();
       await page.getByRole('button', { name: 'Open Sound effects' }).click();
       await number('Reverb', 40);
       await number('Pitch', 3);

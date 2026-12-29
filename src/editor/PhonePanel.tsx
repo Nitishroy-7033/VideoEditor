@@ -69,15 +69,24 @@ function ShotList({ ed }: { ed: Editor }) {
 }
 
 function LiveCameras({ ed }: { ed: Editor }) {
-  const { phones, since, saving, recordLive, stopLive, turnLive, endLive } = ed.live;
-  const ready = phones.some((p) => p.on);
+  const { studio } = ed;
+  const { phones, turnLive, endLive } = ed.live;
+  const ready = phones.filter((p) => p.on).length;
+  const busy = !!studio.running || studio.starting || studio.saving;
+  const keeps = phones.some((p) => p.records);
   return (
     <Section title="Live cameras">
       {!phones.length && <p className="hint">In CreatorCam, open the settings, Video, and switch on "Live in OneClick". Several phones can film at the same time.</p>}
-      {phones.map((p) => <LiveCamera key={p.id} phone={p} busy={since !== null} onTurn={() => turnLive(p)} onEnd={() => endLive(p.id)} />)}
-      {since !== null ? <Button variant="danger" icon="stop" disabled={saving} onClick={() => void stopLive()}>{saving ? 'Adding the recording…' : <>Stop <Since at={since} /></>}</Button>
-        : !!phones.length && <Button variant="primary" icon="camera" disabled={!ready} onClick={recordLive}>{phones.length === 1 ? 'Record' : `Record ${phones.filter((p) => p.on).length} cameras`}</Button>}
-      {!!phones.length && <p className="hint">This records the picture as it arrives here. For the best quality, record on the phone and send the clip.</p>}
+      {phones.map((p) => <LiveCamera key={p.id} phone={p} busy={busy} onTurn={() => turnLive(p)} onEnd={() => endLive(p.id)} />)}
+      {!!phones.length && <Button variant="primary" icon="live" disabled={!ready || busy} onClick={() => void studio.start(true)}>{studio.saving ? 'Adding the recording…' : studio.running ? 'Recording' : ready === 1 ? 'Record' : `Record ${ready} cameras`}</Button>}
+      {!!phones.length && <p className="hint">{keeps ? 'Each phone also records in full quality and sends that afterwards. It takes the place of the live picture by itself.' : 'This records the picture as it arrives here. For the best quality, record on the phone and send the clip.'}</p>}
+      {!studio.open && <Button icon="layout" onClick={() => studio.setOpen(true)}>Open the live studio</Button>}
+      {!!studio.waiting && (
+        <>
+          <p className="note">{studio.waiting === 1 ? 'One clip waits' : `${studio.waiting} clips wait`} for the original of the phone. Keep CreatorCam open near the computer.</p>
+          <Button icon="check" onClick={studio.stopWaiting}>Keep the live quality</Button>
+        </>
+      )}
     </Section>
   );
 }
@@ -97,10 +106,4 @@ function LiveCamera({ phone, busy, onTurn, onEnd }: { phone: LivePhone; busy: bo
       </figcaption>
     </figure>
   );
-}
-
-function Since({ at }: { at: number }) {
-  const [, tick] = useState(0);
-  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 500); return () => clearInterval(t); }, []);
-  return <>{tc((Date.now() - at) / 1000, false)}</>;
 }

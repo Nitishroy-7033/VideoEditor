@@ -6,6 +6,7 @@ import type { Media } from '../model/media';
 import * as P from '../model/project';
 import type { Item, Project } from '../model/project';
 import type { Settings } from '../model/settings';
+import { withCredits } from '../model/sounds';
 
 interface Parts {
   engine: Engine;
@@ -72,6 +73,7 @@ export function useEditTools({ engine, history, media, selected, settings, worki
       return mergeClips(scene, media.current, { name, short: settings.exportShort, fps: settings.exportFps, color: p.background.color }, tell);
     }, async ({ file, clear }) => {
       const [id] = await importFiles([file]);
+      media.current = withCredits(media.current, id, own.map((i) => i.media));
       const made = media.current.find((m) => m.id === id);
       const { now } = history.current;
       if (!made || now.id !== p.id || own.some((i) => P.itemById(now, i.id) !== i)) return;

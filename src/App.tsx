@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from './components/Icon';
 import { DesktopEditor } from './editor/DesktopEditor';
 import { ExportDialog } from './editor/ExportDialog';
@@ -12,6 +12,7 @@ import { applyLook } from './editor/look';
 import { readBrand } from './editor/library';
 import { ColorChoices } from './editor/ui';
 import { onEachWindow } from './editor/windows';
+import { RecordView } from './features/record';
 import { colorsOf } from './model/project';
 import { actionFor, comboOf } from './model/settings';
 
@@ -35,6 +36,9 @@ const isTyping = (target: EventTarget | null) => {
   return el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT'
     || (el.tagName === 'INPUT' && !['range', 'checkbox', 'color', 'file'].includes((el as HTMLInputElement).type));
 };
+
+/** What the keys do in the record view. The others change things that are not seen there. */
+const IN_RECORD = new Set(['play', 'start', 'end', 'undo', 'redo', 'zoomIn', 'zoomOut', 'save']);
 
 export default function App() {
   const ed = useEditor();
@@ -60,6 +64,8 @@ export default function App() {
       if (isTyping(e.target)) return;
       const now = latest.current;
       if (now.exporting || now.adjusting || now.finding || now.home) return;
+      // A window over the page has the keyboard for itself. Else Esc does not close it, and Delete removes the clip behind it.
+      if ((e.target as Node | null)?.ownerDocument?.querySelector('dialog:modal')) return;
       const { settings } = now;
       const combo = comboOf(e);
       if (!combo) return;
@@ -67,6 +73,7 @@ export default function App() {
       if ((e.target as HTMLInputElement | null)?.type === 'range' && ['Left', 'Right', 'Up', 'Down', 'Home', 'End'].includes(combo.split('+').at(-1)!)) return;
       const runs = runsOf(now);
       const action = actionFor(settings.keys, combo);
+      if (now.recordView && !(action && IN_RECORD.has(action))) return;
       const run = combo === 'Escape' ? () => { now.setPicking(false); if (now.drawing) return now.setDrawing(null); now.setTool('select'); now.setSelected(null); } : action && runs[action];
       if (!run) return;
       e.preventDefault(); // also stops Space from pressing the button that has the focus
@@ -98,11 +105,14 @@ export default function App() {
       onDropCapture={() => setDropping(false)}
       onDrop={(e) => { if (isFiles(e) && !ed.home) { e.preventDefault(); void ed.importFiles([...e.dataTransfer.files]); } }}
     >
-      <SharpFilters />
       {starting && <Splash onDone={started} />}
-      <input ref={picker} type="file" accept="video/*,image/*,audio/*,.mkv,.srt,.vtt,.cube" multiple hidden
-        onChange={(e) => { void ed.importFiles([...(e.target.files ?? [])]); e.target.value = ''; }} />
-      {ed.loaded && (ed.home ? <HomePage ed={ed} phone={!isDesktop} /> : isDesktop ? <DesktopEditor ed={ed} onOpen={open} /> : <MobileEditor ed={ed} onOpen={open} />)}
+      <input ref={picker} type="file" accept="video/*,image/*,audio/*,.mkv,.srt,.vtt,.ass,.ssa,.cube" multiple hidden
+        onChange={(e) => {
+          // The library is not in sight on a phone, so the first files go straight to the timeline.
+          void ed.importFiles([...(e.target.files ?? [])], !isDesktop && !ed.project.items.length ? {} : undefined);
+          e.target.value = '';
+        }} />
+      {ed.loaded && (ed.home ? <HomePage ed={ed} phone={!isDesktop} /> : isDesktop && ed.recordView ? <Suspense fallback={null}><RecordView ed={ed} /></Suspense> : isDesktop ? <DesktopEditor ed={ed} onOpen={open} /> : <MobileEditor ed={ed} onOpen={open} />)}
       {dropping && <div className="dropnote">Drop to import</div>}
       {ed.exporting && <ExportDialog ed={ed} />}
       {ed.finding && <Finder ed={ed} />}
@@ -115,17 +125,5 @@ export default function App() {
       )}
     </div>
     </ColorChoices.Provider>
-  );
-}
-
-/** CSS has no filter for sharpness, so the canvas uses these ten SVG filters. */
-function SharpFilters() {
-  return (
-    <svg id="svg-filters" width="0" height="0" style={{ position: 'absolute' }} aria-hidden>
-      {Array.from({ length: 10 }, (_, i) => {
-        const s = (i + 1) * 0.15;
-        return <filter key={i} id={`sharp-${i + 1}`} colorInterpolationFilters="sRGB"><feConvolveMatrix order="3" preserveAlpha="true" kernelMatrix={`0 ${-s} 0 ${-s} ${1 + 4 * s} ${-s} 0 ${-s} 0`} /></filter>;
-      })}
-    </svg>
   );
 }

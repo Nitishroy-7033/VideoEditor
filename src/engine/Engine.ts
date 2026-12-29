@@ -1,9 +1,12 @@
 // Plays a project: one clock, one media element for each clip that is near the playhead, sound mixed with Web Audio.
 import { tailOf } from '../model/audio';
+import { plainSound } from '../model/enhance';
 import type { Media } from '../model/media';
 import { type Item, type Project, sceneSize, sourceAt, spansOf, speedAt, totalLength } from '../model/project';
 import { sameLook } from '../model/smooth';
+import { uneffected } from '../model/effects';
 import { onlyChosen, ungraded } from '../model/grade';
+import { lookInto, lookOut } from '../model/parts';
 import { inFalseColors } from './chroma';
 import { drawScene, itemsAt, type Fast } from './draw';
 import { MixMeter } from './meter';
@@ -32,9 +35,13 @@ export interface Looking {
   /** How bright each part is, in strong colors. */
   falseColors?: boolean;
   /** Left of this place (0 to 1) is the picture without color changes, or this other picture. */
-  split?: { at: number; picture?: HTMLImageElement };
+  split?: { at: number; picture?: HTMLImageElement; /** Both are shown whole, side by side. */ beside?: boolean; /** Before and after of the effects, not of the colors. */ effects?: boolean };
   /** Of this clip only the colors chosen in "One color only". */
   chosen?: string;
+  /** And only those of this part of its grade. */
+  part?: string;
+  /** They are white then, and everything else is black. */
+  matte?: boolean;
 }
 
 const AHEAD = 2; // seconds before its start that a clip is made ready
@@ -69,6 +76,7 @@ export class Engine {
   drawn = 0;
   /** This clip is shown with its real colors, to pick one of them. */
   private bare: string | null = null;
+  private bareEffects = false;
   /** How smooth it plays. It makes the picture smaller when the computer cannot keep up. */
   readonly pace = new Pace();
   /** Off: the picture always has the chosen quality. */
@@ -77,10 +85,13 @@ export class Engine {
   private short = 720;
   private bareChroma = false;
   private looking: Looking = {};
+  /** This clip is heard without the changes of its sound, to compare. Never in an export. */
+  private unchanged: string | null = null;
   /** The picture without the ways to look at it, for the scopes and the color picker. */
   private clean: CanvasRenderingContext2D | null = null;
   private looked = false; // the last picture on the screen had one of these ways
   private side: CanvasRenderingContext2D | null = null;
+  private pair: CanvasRenderingContext2D | null = null;
   private volume = 1;
   private last = 0;
   private waited = 0;
@@ -119,12 +130,19 @@ export class Engine {
   }
 
   /** `chroma`: a green screen is shown again too. */
-  setBare(id: string | null, chroma = false) {
-    if (id === this.bare && chroma === this.bareChroma) return;
+  setBare(id: string | null, chroma = false, effects = false) {
+    if (id === this.bare && chroma === this.bareChroma && effects === this.bareEffects) return;
+    this.bareEffects = effects;
     this.bare = id;
     this.bareChroma = chroma;
     this.request();
   }
+
+  hearPlain(id: string | null) { this.unchanged = id; this.request(); }
+
+  /** Shows what the green screen of this clip leaves, white on black. Only in the preview. */
+  private keyed: string | null = null;
+  showKey(id: string | null) { if (id === this.keyed) return; this.keyed = id; this.request(); }
 
   look(looking: Looking) {
     this.looking = looking;
@@ -200,11 +218,17 @@ export class Engine {
   toggle() { if (this.playing) this.pause(); else this.play(); }
 
   /** The color of the scene at this place, 0 to 1 in both directions. */
-  colorAt(x: number, y: number): [number, number, number] | null {
+  /** `around`: the middle of the pixels this far to each side, because one pixel of a video has noise. */
+  colorAt(x: number, y: number, around = 0): [number, number, number] | null {
     const from = this.shown?.getContext('2d');
     if (!from) return null;
     const { width, height } = from.canvas;
-    const [r, g, b] = from.getImageData(Math.floor(x * (width - 1)), Math.floor(y * (height - 1)), 1, 1).data;
+    const [px, py] = [Math.floor(x * (width - 1)), Math.floor(y * (height - 1))];
+    const [l, t] = [Math.max(0, px - around), Math.max(0, py - around)];
+    const { data } = from.getImageData(l, t, Math.min(width, px + around + 1) - l, Math.min(height, py + around + 1) - t);
+    const sum = [0, 0, 0];
+    for (let i = 0; i < data.length; i++) if (i % 4 < 3) sum[i % 4] += data[i];
+    const [r, g, b] = sum.map((s) => (s * 4) / data.length);
     return [r, g, b];
   }
 
@@ -306,7 +330,7 @@ export class Engine {
   private readyNow(): Ready | null {
     let found: Ready | null = null;
     // To judge colors the real picture has to be drawn.
-    const plain = this.playing && this.rate > 0 && !this.bare && !this.looking.falseColors && !this.looking.split && !this.looking.chosen;
+    const plain = this.playing && this.rate > 0 && !this.bare && !this.looking.falseColors && !this.looking.split && !this.looking.chosen && !this.keyed && !this.unchanged;
     for (const r of this.ready) {
       const { el } = r;
       const want = this.time - r.from;
@@ -348,7 +372,11 @@ export class Engine {
     el.preload = 'auto';
     const node: Node = { el, url, chain: null, wanted: -1, failed: false, track: item.track };
     el.addEventListener('loadeddata', () => this.request());
-    el.addEventListener('seeked', () => this.request());
+    el.addEventListener('seeked', () => {
+      this.request();
+      // On Android the picture comes a moment after this event.
+      el.requestVideoFrameCallback?.(() => this.request());
+    });
     el.addEventListener('error', () => { node.failed = true; this.request(); });
     el.src = url;
     this.connect(node);
@@ -436,24 +464,27 @@ export class Engine {
       this.drawn++;
       return;
     }
-    const { falseColors, split, chosen } = this.looking;
-    const only = chosen && p.items.find((i) => i.id === chosen)?.grade?.only;
+    const { falseColors, split, chosen, matte, part } = this.looking;
+    const looked = chosen ? p.items.find((i) => i.id === chosen) : undefined;
+    const only = !!looked && lookInto(looked, part ?? null).grade?.only;
     this.paint(ctx, p, size);
-    this.looked = !!(falseColors || split || only);
+    const { keyed } = this;
+    this.looked = !!(falseColors || split || only || keyed);
     if (this.looked) {
       this.clean ??= document.createElement('canvas').getContext('2d')!;
       const { canvas } = this.clean;
       if (canvas.width !== size[0] || canvas.height !== size[1]) [canvas.width, canvas.height] = size;
       this.clean.drawImage(ctx.canvas, 0, 0);
-      if (only) this.paint(ctx, { ...p, items: p.items.map((i) => (i.id === chosen ? onlyChosen(i) : i)) }, size, chosen);
+      if (only) this.paint(ctx, { ...p, items: p.items.map((i) => (i.id !== chosen ? i : part ? { ...lookOut(onlyChosen(lookInto(i, part))), lens: { id: part, own: {}, parts: [] } } : { ...onlyChosen(i), parts: undefined })) }, size, chosen, { small: true, blurs: this.playing ? BLURS : undefined, matte });
+      if (keyed) this.paint(ctx, p, size, undefined, { small: true, blurs: this.playing ? BLURS : undefined, key: keyed });
       const colors = falseColors && inFalseColors(ctx.canvas);
       if (colors) ctx.drawImage(colors, 0, 0, ...size);
     }
-    if (split) this.drawSplit(ctx, p, split, size, falseColors);
+    if (split && !(split.beside && this.bare)) this.drawSplit(ctx, p, split, size, falseColors);
     this.drawn++;
   }
 
-  private drawSplit(ctx: CanvasRenderingContext2D, p: Project, { at, picture }: NonNullable<Looking['split']>, [w, h]: [number, number], falseColors?: boolean) {
+  private drawSplit(ctx: CanvasRenderingContext2D, p: Project, { at, picture, beside, effects }: NonNullable<Looking['split']>, [w, h]: [number, number], falseColors?: boolean) {
     this.side ??= document.createElement('canvas').getContext('2d')!;
     const { side } = this;
     if (picture) {
@@ -463,7 +494,17 @@ export class Engine {
       const [pw, ph] = [picture.naturalWidth * s, picture.naturalHeight * s];
       side.fillRect(0, 0, w, h);
       side.drawImage(picture, (w - pw) / 2, (h - ph) / 2, pw, ph);
-    } else this.paint(side, { ...p, items: p.items.map(ungraded) }, [w, h]);
+    } else this.paint(side, { ...p, items: p.items.map(effects ? uneffected : ungraded) }, [w, h]);
+    if (beside) {
+      const now = (this.pair ??= document.createElement('canvas').getContext('2d')!);
+      [now.canvas.width, now.canvas.height] = [w, h];
+      now.drawImage(ctx.canvas, 0, 0);
+      ctx.reset();
+      ctx.fillRect(0, 0, w, h);
+      const old = (falseColors && inFalseColors(side.canvas)) || side.canvas;
+      for (const [i, one] of [old, now.canvas].entries()) ctx.drawImage(one, i * (w / 2) + 1, h / 4, w / 2 - 2, h / 2);
+      return;
+    }
     const x = Math.round(at * w);
     if (x < 1) return;
     ctx.drawImage((falseColors && inFalseColors(side.canvas)) || side.canvas, 0, 0, x, h, 0, 0, x, h);
@@ -480,7 +521,7 @@ export class Engine {
   private paint(ctx: CanvasRenderingContext2D, p: Project, [w, h]: [number, number], show?: string, fast: Fast = { small: true, blurs: this.playing ? BLURS : undefined }) {
     if (this.bare) {
       const id = this.bare;
-      p = { ...p, items: p.items.map((i) => (i.id === id ? { ...ungraded(i), chroma: this.bareChroma ? undefined : i.chroma } : i)) };
+      p = { ...p, items: p.items.map((i) => (i.id !== id ? i : this.bareEffects ? uneffected(i) : { ...ungraded(i), chroma: this.bareChroma ? undefined : i.chroma })) };
     }
     if (ctx.canvas.width !== w || ctx.canvas.height !== h) { ctx.canvas.width = w; ctx.canvas.height = h; }
     drawScene(ctx, p, this.shownTime(p), this.mediaOf, (item) => {
@@ -534,8 +575,9 @@ export class Engine {
 
       if (node.chain) {
         if (node.track !== item.track) { node.track = item.track; node.chain.to(this.bus(item.track).side); }
-        node.chain.set(item, time);
-        node.chain.turn(time < item.at ? 0 : loudness(p, item, time, this.mediaOf), !!(item.auto?.volume || item.auto?.duck));
+        const own = item.id === this.unchanged ? plainSound(item) : item;
+        node.chain.set(own, time);
+        node.chain.turn(time < item.at ? 0 : loudness(p, own, time, this.mediaOf), !!(own.auto?.volume || own.auto?.duck || own.duckBy));
       }
       el.muted = !node.chain;
 

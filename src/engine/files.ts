@@ -1,6 +1,7 @@
 // Reads pictures and sound out of a media file, frame by frame. Playback does not need this; export, freeze and reverse do.
 import { ALL_FORMATS, AudioBufferSink, BlobSource, CanvasSink, Input, type InputAudioTrack, type WrappedCanvas } from 'mediabunny';
 import type { Media } from '../model/media';
+import { jump } from './jump';
 
 export type Frame = HTMLCanvasElement | OffscreenCanvas | HTMLVideoElement;
 export interface PictureReader { at(time: number): Promise<Frame | null>; close(): void }
@@ -52,7 +53,7 @@ async function elementReader(media: Media): Promise<PictureReader> {
   return {
     async at(time) {
       const to = Math.min(Math.max(0, time), el.duration - 0.02);
-      if (Math.abs(el.currentTime - to) > 1e-3) { const there = wait('seeked'); el.currentTime = to; await there; }
+      if (Math.abs(el.currentTime - to) > 1e-3) await jump(el, to).catch(() => { throw new Error(`"${media.name}" cannot be read`); });
       return el;
     },
     close() { el.removeAttribute('src'); el.load(); },

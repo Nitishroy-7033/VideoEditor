@@ -19,9 +19,6 @@ export function addWindow(w: Window) {
   if (windows.has(w)) return;
   windows.add(w);
   for (const attach of watchers) cleanups.get(attach)!.set(w, attach(w));
-  // A canvas finds SVG filters only in its own document.
-  const filters = document.getElementById('svg-filters');
-  if (filters) w.document.body.append(w.document.importNode(filters, true));
 }
 
 export function removeWindow(w: Window) {

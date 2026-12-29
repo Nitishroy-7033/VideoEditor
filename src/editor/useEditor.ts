@@ -1,24 +1,36 @@
 // Connects the project, the engine and the screen. Desktop and phone layouts share this one state.
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { CAPTION_LOOKS, LOOPS, makeSound, SHAPES, SOUNDS, STICKERS, TEXT, type Template, NEW_COLORS } from '../data/catalog';
-import { boxOf, inPicture, itemsAt, onScene } from '../engine/draw';
+import { boxOf, inPicture, itemsAt } from '../engine/draw';
 import { Engine } from '../engine/Engine';
+import { keepName, startRecording, type Recorded, type Recording } from '../engine/recorder';
 import { filesOf } from '../model/arrange';
-import { addCaptions, captionsOf, cuesOf, cutText, parseSrt, spread, toSrt, type Cue } from '../model/captions';
+import { addCaptions, captionsOf, cuesOf, cutText, spread, toSrt, type Cue } from '../model/captions';
+import { isSubtitleFile, parseSubtitles } from '../model/subtitleFiles';
 import * as db from '../model/db';
-import { drawnMask, followKeys, followMask, pathKeys, steady } from '../model/follow';
+import { followEffect, followKeys, followMask, pathKeys, steady } from '../model/follow';
+import { readyShape } from '../model/shapes';
+import { copyEffects, effectOf, layerName, newEffect, pasteEffects, withEffect, type CopiedEffects } from '../model/effects';
+import { changeMask, copyMasks, drawnMask, maskOf, newMask, pasteMasks, type CopiedMasks, withLine, withMask } from '../model/masks';
+import { projectIn, projectOut } from '../model/parts';
+import { castLeft, LUMA, whiteFor, whitePoint } from '../model/light';
+import { recolorTable } from '../engine/chroma';
 import { PEAKS_PER_SECOND, readMedia, type Media, type MediaMeta } from '../model/media';
 import * as P from '../model/project';
 import { goToStep } from '../model/steps';
 import type { Item, Project } from '../model/project';
 import { clearRange, rangeOf, setRange, type What } from '../model/output';
 import { cleanSettings, DEFAULTS, type Settings } from '../model/settings';
-import { steadyPoint } from '../model/steady';
+import { joinTrail, newTrail, spotAt, trailOf, type Trail, type TrailSpot } from '../model/trails';
+import { cropped, inFile, placesOf } from './trailPlaces';
 import { getPlatform } from '../platform';
-import { onlyLike } from '../model/grade';
+import { type OpenSound, withCredits } from '../model/sounds';
+import { getSound } from './soundSearch';
+import { onlyLike, onlyWith, onlyWithout } from '../model/grade';
 import { useBackupTools } from './backupTools';
 import { useCameraTools } from './cameraTools';
 import { useLive } from './liveTools';
+import { useStudio } from './studioTools';
 import { useEditTools } from './editTools';
 import { useSmooth } from './useSmooth';
 import { stackedVideos } from '../model/smooth';
@@ -46,15 +58,22 @@ function readSettings(): Settings {
   } catch { return DEFAULTS; }
 }
 
+/** How large the preview is shown and how far it is moved, in pixels of the screen. `zoom` 1: one pixel of the video on one of the screen. Null: as large as it fits. */
+export interface Stage { zoom: number | null; x: number; y: number }
+export const WHOLE: Stage = { zoom: null, x: 0, y: 0 };
 /** What the next line or box in the picture is for: the edge of a mask, the way of a clip, or the thing that a clip or mask follows. */
-export type Drawing = { kind: 'mask' } | { kind: 'path' } | { kind: 'crop' } | { kind: 'follow'; what: 'clip' | 'mask'; grow: boolean };
+export type Drawing = { kind: 'mask'; brush?: { wide: number; soft: number; erase?: boolean } } | { kind: 'path' } | { kind: 'crop' } | { kind: 'corners' } | { kind: 'follow'; what: FollowWhat; grow: boolean; trail?: string };
 
 /** The screens of the desktop, each for one kind of work. */
-export const VIEWS = [['edit', 'Edit', 'scissors'], ['audio', 'Audio', 'sound'], ['color', 'Color', 'wheels'], ['effects', 'Effects', 'sparkles'], ['export', 'Export', 'export']] as const;
+export const VIEWS = [['edit', 'Edit', 'scissors'], ['audio', 'Audio', 'sound'], ['color', 'Color', 'wheels'], ['effects', 'Effects', 'sparkles'], ['subtitles', 'Subtitles', 'captions'], ['export', 'Export', 'export']] as const;
 export type View = (typeof VIEWS)[number][0];
 const VIEW = 'video-editor:view';
+/** The name of the layer that grades everything. */
+const PROJECT_LAYER = 'Whole project';
 
-export type Tab = 'clip' | 'file' | 'move' | 'cutout' | 'adjust' | 'text' | 'effect' | 'audio';
+/** What takes over the way of a followed thing. `trail`: nothing yet, it is only kept. */
+export type FollowWhat = 'clip' | 'mask' | 'effect' | 'trail';
+export type Tab = 'shape' | 'clip' | 'file' | 'move' | 'cutout' | 'adjust' | 'text' | 'effect' | 'audio';
 /** A place on the timeline where something was dropped. `track` is the layer under the pointer. */
 export interface Place { at: number; track?: string }
 
@@ -101,19 +120,44 @@ export function useEditor() {
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
   const [saved, setSaved] = useState<{ at: number; failed?: boolean } | null>(null);
   const [busy, setBusy] = useState(0);
+  /** "Sync clips" found a place, but is not sure. `go` moves the clips there. */
+  const [doubt, setDoubt] = useState<{ names: string; score: number; go(): void } | null>(null);
   const [settings, setSettingsState] = useState(readSettings);
   const [zoom, setZoom] = useState(60); // pixels for one second
   const [tool, setTool] = useState<'select' | 'cut' | TrimTool>('select');
   const [drawing, setDrawing] = useState<Drawing | null>(null);
-  const [picking, setPicking] = useState<false | 'neutral' | 'chroma' | 'only'>(false); // choosing a color in the picture
+  const [trailId, setTrailId] = useState<string | null>(null); // the followed way that shows over the picture
+  const [maskId, setMaskId] = useState<string | null>(null); // the chosen mask of the selected clip
+  const [effectId, setEffectId] = useState<string | null>(null); // and its chosen effect
+  const [copiedEffects, setCopiedEffects] = useState<CopiedEffects | null>(null);
+  /** What a click on an effect of the library does: it goes on the selected clip, or on a layer of its own. */
+  const [effectTo, setEffectTo] = useState<'clip' | 'layer'>('clip');
+  const [masking, setMasking] = useState(false); // the panel with the masks is open
+  const [outlines, setOutlines] = useState(true); // of the masks that are not chosen
+  const [copied, setCopied] = useState<CopiedMasks | null>(null);
+  const [stage, setStage] = useState<Stage>(WHOLE);
+  const [picking, setPicking] = useState<false | 'neutral' | 'white' | 'chroma' | 'only' | 'onlyMore' | 'onlyLess'>(false); // choosing a color in the picture
   const [recording, setRecording] = useState(false);
   const [projects, setProjects] = useState<db.Saved[]>([]);
   // The home page with all projects is open. The last project is loaded behind it, so going on with it is at once.
   const [home, setHome] = useState(() => settings.start === 'home');
+  /** The record view is open in place of the editor. See src/features/record. */
+  const [recordView, setRecordView] = useState(false);
   const clipboard = useRef<Item[]>([]);
   const recorder = useRef<{ stop(): Promise<void> | void } | null>(null);
 
-  const project = history.current.now;
+  /** The part of the grade that is worked on. Only on the Color screen: everywhere else the clip itself is meant. */
+  const [partOpen, setPartOpen] = useState<string | null>(null);
+  const nextDrawing = useRef<Drawing | null>(null);
+  /** `draw`: what is drawn first in this part. */
+  const openPart = useCallback((id: string | null, draw: Drawing | null = null) => { nextDrawing.current = draw; setPartOpen(id); }, []);
+  const part = view === 'color' ? partOpen : null;
+  const lens = useRef({ clip: selected, part });
+  lens.current = { clip: selected, part };
+  /** The project as the panels see it: with a part open, its clip has the values of the part. */
+  const inside = useMemo(() => ({ get current(): P.History { return { ...history.current, now: projectIn(history.current.now, lens.current.clip, lens.current.part) }; } }), []);
+
+  const project = projectIn(history.current.now, selected, part);
   const item = P.itemById(project, selected);
 
   const say = useCallback((text: string, ok = false) => setToast({ text, ok }), []);
@@ -167,7 +211,10 @@ export function useEditor() {
   /* ---------- Changes and undo ---------- */
 
   const change = useCallback((fn: (p: Project) => Project, group: string | null = null) => {
-    const next = P.step(history.current, fn(history.current.now), group);
+    const before = projectIn(history.current.now, lens.current.clip, lens.current.part);
+    const after = fn(before);
+    if (after === before) return;
+    const next = P.step(history.current, projectOut(after), group);
     if (next === history.current) return;
     history.current = next;
     touched();
@@ -196,7 +243,7 @@ export function useEditor() {
     change((p) => selection.reduce((q, id) => { const i = P.itemById(q, id); return i && fits(i) ? P.editItem(q, id, patch, engine.time) : q; }, p), group ? `all:${group}` : null);
   }, [change, engine, selection]);
 
-  const color = useColor({ engine, history, media, selected, selection, view, change, say });
+  const color = useColor({ engine, history: inside, media, selected, selection, view, change, say, part });
 
   /* ---------- Projects ---------- */
 
@@ -239,6 +286,9 @@ export function useEditor() {
     await listProjects();
   }, [listProjects, save, settings.ratio, show]);
 
+  /** Opens a project that was just made. It is stored with its first change. */
+  const openNew = useCallback(async (project: Project) => { if (timer.current) await save(); show(project, []); }, [save, show]);
+
   const duplicateProject = useCallback(async (id: string) => {
     if (timer.current) await save();
     const found = await db.loadProject(id);
@@ -249,15 +299,16 @@ export function useEditor() {
     await listProjects();
   }, [listProjects, save]);
 
-  const deleteProject = useCallback(async (id: string) => {
+  const deleteProject = useCallback(async (id: string, atHome = home) => {
     if (id === history.current.now.id) { clearTimeout(timer.current); timer.current = undefined; }
-    else await save(); // so that files of the open project count as used
+    // So that files of the open project count as used. An empty one that was never stored stays that way.
+    else if (timer.current || media.current.length || history.current.now.items.length) await save();
     await db.deleteProject(id);
     if (id === history.current.now.id) {
       const left = await db.listProjects();
       const [next] = left;
       // On the home page nothing else opens, and no empty project is stored in its place.
-      if (home) show(P.newProject(`Project ${left.length + 1}`, settings.ratio), []);
+      if (atHome) show(P.newProject(`Project ${left.length + 1}`, settings.ratio), []);
       else if (next) await openProject(next.id); else await newProject();
     }
     await listProjects();
@@ -355,13 +406,16 @@ export function useEditor() {
     if (captionsOf(history.current.now).length) change((p) => ({ ...p, items: p.items.map((i) => (i.caption && i.text ? { ...i, ...P.noAuto(i, 'y', 'text'), y, text: { ...TEXT, ...style, content: i.text.content } } : i)) }));
   }, [change]);
 
+  /** The files that are being stored, and how it went. */
+  const storing = useRef(new Map<string, Promise<boolean>>());
+  const stored = useCallback(async (id: string) => (await storing.current.get(id)) ?? false, []);
   /** With `place` the files go on the timeline. With `insert` there too, one behind the other, on the layer under the pointer. */
   const importFiles = useCallback(async (files: Iterable<File>, place?: { at?: number; track?: string; insert?: boolean } | null) => {
     const owner = history.current.now.id;
     const ids: string[] = [];
     let nextAt = place?.at;
     for (const file of files) {
-      if (/\.(srt|vtt)$/i.test(file.name)) { putCaptions(parseSrt(await file.text())); continue; }
+      if (isSubtitleFile(file.name)) { putCaptions(parseSubtitles(await file.text(), file.name)); continue; }
       if (/\.cube$/i.test(file.name)) { await color.importLut(file); continue; }
       setBusy((n) => n + 1);
       try {
@@ -370,7 +424,7 @@ export function useEditor() {
         media.current = [...media.current, m];
         ids.push(m.id);
         touched();
-        db.saveFile(m.id, file).catch((e) => say(`"${file.name}" works now but could not be stored: ${message(e)}`));
+        storing.current.set(m.id, db.saveFile(m.id, file).then(() => true, (e) => { say(`"${file.name}" works now but could not be stored: ${message(e)}`); return false; }));
         if (place?.insert) nextAt = addMedia(m.id, nextAt, place.track, {}, true) ?? nextAt;
         else if (place) addMedia(m.id, ids.length === 1 ? place.at : undefined, m.kind === 'audio' ? undefined : place.track);
       } catch (e) {
@@ -392,15 +446,10 @@ export function useEditor() {
   }, [change, say, touched]);
 
   // With `place` (a drop on the timeline) these go exactly there, and clips in the way move to the right.
-  const addShape = useCallback(async (index: number, color: string, place?: Place) => {
-    const { name, draw } = SHAPES[index];
-    const file = new File([draw(color)], `${name}.svg`, { type: 'image/svg+xml' });
-    if (name !== 'Background') {
-      await importFiles([file], place ? { ...place, insert: true } : { at: engine.time, track: topTrack(history.current.now) });
-      return;
-    }
-    // A background covers the whole scene, whatever its ratio.
-    const [id] = await importFiles([file]);
+  /** A background covers the whole scene, whatever its ratio. */
+  const addBackground = useCallback(async (color: string, place?: Place) => {
+    const { name, draw } = SHAPES[0];
+    const [id] = await importFiles([new File([draw(color)], `${name}.svg`, { type: 'image/svg+xml' })]);
     if (!id) return;
     if (place) addMedia(id, place.at, place.track, { fit: 'fill' }, true);
     else addMedia(id, engine.time, topTrack(history.current.now), { fit: 'fill' });
@@ -423,6 +472,24 @@ export function useEditor() {
     else await importFiles([makeSound(index)], place ? { ...place, insert: true } : {});
   }, [addMedia, importFiles]);
 
+  /** A sound of the starter pack or of the online search. False when it could not be loaded. */
+  const addOpenSound = useCallback(async (s: OpenSound, place?: Place) => {
+    const owner = history.current.now.id;
+    const time = engine.time;
+    let id = media.current.find((m) => m.sound === s.id && m.url && !m.removed)?.id;
+    if (!id) {
+      let file: File;
+      try { file = await getSound(s); } catch (e) { say(`"${s.name}" was not added. ${message(e)}.`); return false; }
+      if (history.current.now.id !== owner) return false; // another project was opened while it loaded
+      [id] = await importFiles([file]);
+      if (!id || history.current.now.id !== owner) return false;
+      media.current = media.current.map((m) => (m.id === id ? { ...m, sound: s.id, credits: [s.credit] } : m));
+      touched();
+    }
+    addMedia(id, place?.at ?? time, place?.track, {}, !!place);
+    return true;
+  }, [addMedia, engine, importFiles, say, touched]);
+
   /* ---------- Text, effects, templates ---------- */
 
   const put = useCallback((next: Item) => {
@@ -435,18 +502,69 @@ export function useEditor() {
     const text = { ...TEXT, font: settings.font, color: settings.textColor, ...style };
     return P.newItem({ type: 'text', name: 'Text', at: engine.time, end: settings.textLength, y, text, ...more });
   }, [engine, settings]);
-  const effectItem = useCallback((kind: string, name: string) =>
-    P.newItem({ type: 'effect', name, at: engine.time, end: settings.effectLength, effect: { kind, amount: 60 } }), [engine, settings]);
+  /** A shape of the library. Undefined for one that is a picture, like a background. */
+  const shapeItem = useCallback((name: string, color: string) => {
+    const shape = readyShape(name, color);
+    return shape && P.newItem({ type: 'image', name, at: engine.time, end: settings.stillLength, source: P.MAX_STILL, shape });
+  }, [engine, settings]);
+  /** Without a kind: an adjustment layer, which has no effect yet. */
+  const effectItem = useCallback((kind?: string) => {
+    const effects = kind ? [newEffect(kind)] : undefined;
+    return P.newItem({ type: 'effect', name: layerName(effects), at: engine.time, end: settings.effectLength, effects });
+  }, [engine, settings]);
 
   const addText = useCallback((style: Partial<P.TextStyle> = {}, y = 0.5, more: Partial<Item> = {}) => put(textItem(style, y, more)), [put, textItem]);
+  const addShape = useCallback((name: string, color: string) => {
+    const made = shapeItem(name, color);
+    if (made) put({ ...made, track: topTrack(history.current.now) ?? made.track });
+  }, [put, shapeItem]);
   const presets = usePresets({ engine, history, media, selected, selection, change, say, importFiles, addMedia, put });
   /** A file of the library shown in the preview instead of the video: while the mouse is on it (at a time), or played after a click. */
   const [peek, setPeek] = useState<Peek | null>(null);
 
-  const addEffect = useCallback((kind: string, name: string) => {
-    if (item?.effect) return edit({ effect: { ...P.posed(item, engine.time).effect!, kind }, name });
-    put(effectItem(kind, name));
-  }, [edit, effectItem, engine, item, put]);
+  /** One more effect for this clip or effect layer. */
+  const addEffectTo = useCallback((id: string, kind: string) => {
+    const [p, next] = [history.current.now, newEffect(kind)];
+    const found = P.itemById(p, id);
+    if (!found || found.type === 'audio') return;
+    if (P.isLocked(p, found)) return say('This layer is locked');
+    change((q) => P.updateItem(q, id, withEffect(P.itemById(q, id)!, next)));
+    setSelected(id);
+    requestAnimationFrame(() => setEffectId(next.id)); // after the choice of another clip took the old one away
+  }, [change, say]);
+  const addEffect = useCallback((kind?: string) => {
+    if (kind && effectTo === 'clip' && item && item.type !== 'audio') return addEffectTo(item.id, kind);
+    put(effectItem(kind));
+  }, [addEffectTo, effectItem, effectTo, item, put]);
+
+  /** The colors of a layer on top, as long as the project, change everything below it. There is one: the next time it is only selected, and made as long again. */
+  const gradeAll = useCallback(() => {
+    const p = history.current.now;
+    const end = P.totalLength(p);
+    const known = p.items.find((i) => i.type === 'effect' && i.name === PROJECT_LAYER);
+    if (known) {
+      if (known.at > 0 || P.endOf(known) < end) change((q) => P.updateItem(q, known.id, { at: 0, start: 0, end }));
+      return setSelected(known.id);
+    }
+    const next: Item = { ...effectItem(), name: PROJECT_LAYER, at: 0, start: 0, end };
+    change((q) => { // above every video, but below the titles
+      const track = P.newTrack('effect', q.tracks);
+      const at = Math.max(0, q.tracks.findIndex((t) => t.kind === 'video'));
+      return P.placeItem({ ...q, tracks: [...q.tracks.slice(0, at), track, ...q.tracks.slice(at)] }, { ...next, track: track.id });
+    });
+    setSelected(next.id);
+    say('This layer changes the colors of the whole project', true);
+  }, [change, effectItem, say]);
+
+  /** A change of the selected clip itself, also while one of the parts of its grade is open. */
+  const editClip = useCallback((fn: (item: Item) => Partial<Item>, group?: string) => {
+    const own = P.itemById(history.current.now, selected);
+    if (!own) return;
+    const next = P.step(history.current, P.updateItem(history.current.now, own.id, fn(own)), group ? `${own.id}:${group}` : null);
+    if (next === history.current) return;
+    history.current = next;
+    touched();
+  }, [selected, touched]);
 
   /** A clip dropped on the timeline: exactly at its time and layer. Clips in the way move to the right. */
   const dropItem = useCallback((next: Item) => {
@@ -484,7 +602,7 @@ export function useEditor() {
         const text = { ...TEXT, ...x.style };
         next = P.placeItem(next, P.newItem({ type: 'text', name: 'Text', at: from + x.at, end: x.length, y: x.y, text, tIn: x.tIn ? { kind: x.tIn, seconds: 0.6 } : null }));
       }
-      for (const x of t.effects) next = P.placeItem(next, P.newItem({ type: 'effect', name: x.kind, at: from + x.at, end: x.length, effect: { kind: x.kind, amount: x.amount } }));
+      for (const x of t.effects) next = P.placeItem(next, P.newItem({ type: 'effect', name: layerName([newEffect(x.kind)]), at: from + x.at, end: x.length, effects: [newEffect(x.kind, { amount: x.amount })] }));
       return next;
     });
     engine.seek(from + 0.8);
@@ -639,6 +757,7 @@ export function useEditor() {
       if (history.current.now.id !== owner) return;
       if (now?.media !== own.media || now?.start !== own.start || now?.end !== own.end) return say('The clip was changed in the meantime. Try again.');
       const [id] = await importFiles([made]);
+      media.current = withCredits(media.current, id, [file.id]);
       if (id) change((p) => P.reverseItem(p, own.id, id));
     } catch (e) {
       say(`Not reversed: ${message(e)}`);
@@ -671,9 +790,10 @@ export function useEditor() {
 
   const makeSmooth = useSmooth({ engine, history, media, selection, settings, working, setWorking, say });
 
-  const { answerLive, live } = useLive({ history, media, change, importFiles, say });
+  const { answerLive, live } = useLive({ say });
+  const { studio, openTake } = useStudio({ engine, history, media, loaded, proxies: settings.proxies, change, importFiles, stored, save, touched, live, say });
   const clipOf = useCallback((m: Media) => mediaItem(history.current.now, m, { now: 0, stillLength: settings.stillLength }), [settings.stillLength]);
-  const { openCamera, phoneLink } = useCameraTools({ history, media, change, importFiles, clipOf, answerLive, openProject, listProjects, onDetails, luts: color.luts, addLuts: color.addLuts, setHome, say });
+  const { openCamera, phoneLink } = useCameraTools({ history, media, change, importFiles, clipOf, answerLive, openTake, openProject, listProjects, onDetails, luts: color.luts, addLuts: color.addLuts, setHome, say });
   const backup = useBackupTools({ history, media, save, openProject, openCamera, listProjects, saveAs, touched, say });
 
   const snapshot = useCallback(async () => {
@@ -734,7 +854,7 @@ export function useEditor() {
 
   /** A keyframe for one value, like `volume` or `adjust.exposure`, at the playhead. */
   const toggleStop = useCallback((path: string) => {
-    const own = P.itemById(history.current.now, selected);
+    const own = P.itemById(inside.current.now, selected);
     const { time } = engine;
     if (!own || lockedNote(own.id)) return;
     if (time < own.at - 1e-3 || time > P.endOf(own) + 1e-3) return say('Put the playhead on the clip first');
@@ -792,7 +912,7 @@ export function useEditor() {
   /** The layer the voice over goes to while it records. Its takes are in `voiceTakes`. */
   const [voiceLive, setVoiceLive] = useState<{ track: string } | null>(null);
   /** One take for each stretch of playing: where it starts, its loudness (PEAKS_PER_SECOND a second) and, once done, its sound. */
-  const voiceTakes = useRef<{ at: number; peaks: number[]; sound?: Promise<Blob> }[]>([]);
+  const voiceTakes = useRef<{ at: number; peaks: number[]; sound?: Promise<Recorded | null> }[]>([]);
   const voiceHear = useRef(true);
 
   /** The mic button: opens the voice over panel. */
@@ -819,17 +939,12 @@ export function useEditor() {
     const samples = new Float32Array(meter.fftSize);
     const volume = settings.volume;
     voiceTakes.current = [];
-    let rec: MediaRecorder | null = null;
-    const endTake = () => { rec?.stop(); rec = null; };
+    let rec: Recording | null = null;
+    const take = P.newId();
+    const endTake = () => { if (rec) voiceTakes.current.at(-1)!.sound = rec.stop(); rec = null; };
     const newTake = () => {
-      const parts: Blob[] = [];
-      const take: (typeof voiceTakes.current)[number] = { at: engine.time, peaks: [] };
-      const r = new MediaRecorder(stream);
-      take.sound = new Promise((done) => { r.onstop = () => done(new Blob(parts, { type: r.mimeType || 'audio/webm' })); });
-      r.ondataavailable = (e) => parts.push(e.data);
-      r.start();
-      voiceTakes.current.push(take);
-      rec = r;
+      voiceTakes.current.push({ at: engine.time, peaks: [] });
+      rec = startRecording(stream, { project: history.current.now.id, take, track, name: 'Voice', at: engine.time, device: 'voice', kind: 'voice', made: Date.now() });
     };
     const tick = window.setInterval(() => {
       const take = voiceTakes.current.at(-1);
@@ -852,14 +967,20 @@ export function useEditor() {
         endTake();
         const takes = voiceTakes.current.filter((t) => t.peaks.length >= PEAKS_PER_SECOND / 5);
         const sounds = await Promise.all(takes.map((t) => t.sound!));
+        for (const t of voiceTakes.current) if (!takes.includes(t)) void t.sound?.then((s) => s?.forget());
         void sound.close();
         stream.getTracks().forEach((t) => t.stop());
         engine.setVolume(volume);
         setRecording(false);
         for (const [i, t] of takes.entries()) {
           const n = media.current.filter((m) => m.name.startsWith('Voice ')).length + 1;
-          const [id] = await importFiles([new File([sounds[i]], `Voice ${n}.webm`, { type: 'audio/webm' })]);
-          if (id) addMedia(id, t.at, track);
+          const own = sounds[i];
+          if (!own) continue;
+          const [id] = await importFiles([new File([own.blob], `Voice ${n}.webm`, { type: 'audio/webm' })]);
+          if (!id) { own.leave(); continue; }
+          addMedia(id, t.at, track);
+          // The recording on the disk goes only when the file and the project are stored.
+          void stored(id).then(async (ok) => { if (ok) { await save(); await own.forget(keepName(own.info, history.current.now.name)); } });
         }
         setVoiceLive(null);
         voiceTakes.current = [];
@@ -870,7 +991,7 @@ export function useEditor() {
     engine.setVolume(voiceHear.current ? volume : 0);
     if (engine.time >= P.totalLength(history.current.now)) engine.seek(0);
     engine.play();
-  }, [addMedia, change, engine, importFiles, say, settings.volume]);
+  }, [addMedia, change, engine, importFiles, save, say, settings.volume, stored]);
 
   const stopVoice = useCallback(() => { void recorder.current?.stop(); }, []);
   /** Hear the video or not. While recording it changes at once. */
@@ -919,40 +1040,104 @@ export function useEditor() {
     }
   }, [save, say]);
 
-  useEffect(() => engine.setBare(picking === 'chroma' || picking === 'only' ? selected : null, picking !== 'only'), [engine, picking, selected]);
+  useEffect(() => engine.setBare(picking ? selected : null, picking === 'chroma'), [engine, picking, selected]);
 
   /**
    * Green screen: the chosen color becomes see-through.
-   * One color only: colors like this one are chosen.
-   * White balance: the chosen place becomes neutral grey, by adding the opposite of its color.
+   * One color only: colors like this one are chosen, or are added to the chosen ones or taken away from them.
+   * White balance: the light that made the chosen place not grey is taken away. For white it also gets as bright as white is.
+   * The clip is shown without its colors while it waits, so the color of the file is found.
    */
   const pickColor = useCallback((x: number, y: number) => {
     setPicking(false);
-    const found = engine.colorAt(x, y);
-    const plain = P.itemById(history.current.now, selected);
+    let found = engine.colorAt(x, y, picking === 'neutral' || picking === 'white' ? 2 : 0);
+    const plain = P.itemById(inside.current.now, selected);
     if (!found || !plain) return;
     const item = P.posed(plain, engine.time);
+    const space = item.grade?.input;
+    if (space && picking !== 'chroma') { // the colors as the screen shows them, because all steps work with those
+      const seen = recolorTable(new Float32Array([...found.map((v) => v / 255), 1]), 1, 1, undefined, { grade: { input: space } });
+      if (seen) found = [0, 1, 2].map((i) => Math.round(seen[i] * 255)) as typeof found;
+    }
     const [r, g, b] = found;
+    if (picking === 'onlyMore' || picking === 'onlyLess') {
+      const only = item.grade?.only;
+      return only && edit({ grade: { ...item.grade, only: (picking === 'onlyMore' ? onlyWith : onlyWithout)(only, r, g, b) } });
+    }
     if (picking === 'only') return edit({ grade: { ...item.grade, only: onlyLike(r, g, b, item.grade?.only) } });
     if (picking === 'chroma') {
       const hex = `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`.toUpperCase();
       return edit({ chroma: { ...(item.chroma ?? CHROMA), color: hex } });
     }
-    const { temperature, tint } = item.adjust;
-    edit({ adjust: {
-      ...item.adjust,
-      temperature: Math.round(P.clamp(temperature + ((b - r) / 255) * 150, -100, 100)),
-      tint: Math.round(P.clamp(tint + ((g - (r + b) / 2) / 255) * 150, -100, 100)),
-    } });
+    // A part that is too bright has lost its color in the camera, and in a black one there is only noise.
+    if (Math.max(...found) > 252) return say('This place is too bright to measure. Pick one that is a little darker.');
+    if (Math.max(...found) < 12) return say('This place is too dark to measure. Pick one that is lighter.');
+    const { wheels } = item;
+    // Only what is in "Basic" counts, so a look on top of it stays a look.
+    const light = wheels && { ...wheels, ...Object.fromEntries((['low', 'mid', 'high'] as const).map((k) => [k, { x: 0, y: 0, light: wheels[k].light }])), all: undefined };
+    const now = picking === 'white'
+      ? whitePoint(found, (to) => {
+        const seen = recolorTable(new Float32Array([...found.map((v) => v / 255), 1]), 1, 1, light, { adjust: { ...item.adjust, ...to } });
+        return seen ? seen[0] * LUMA[0] + seen[1] * LUMA[1] + seen[2] * LUMA[2] : 0;
+      })
+      : whiteFor(found, { temperature: 0, tint: 0 });
+    edit({ adjust: { ...item.adjust, ...now } });
+    if (castLeft(found, now) > 0.06) say('This place has too much color to become grey. Pick something grey or white.');
   }, [edit, engine, picking, selected]);
 
   /* ---------- Drawing in the picture, and following ---------- */
 
-  useEffect(() => setDrawing(null), [selected]);
+  useEffect(() => { setPartOpen(null); setEffectId(null); setTrailId(null); }, [selected]);
+  useEffect(() => { setDrawing(nextDrawing.current); nextDrawing.current = null; setMaskId(P.itemById(inside.current.now, selected)?.masks?.[0]?.id ?? null); }, [inside, part, selected]);
 
   /** Moves the selected clip, or its mask, with something in a video. `box` are two corners in the scene; without them it is a face. */
-  const follow = useCallback(async (what: 'clip' | 'mask', grow: boolean, box?: [number, number][]) => {
+  /** Gives a kept way to the selected clip, its mask or its effect. */
+  const withWay = useCallback((p: Project, target: Item, video: Item, spots: readonly TrailSpot[], what: FollowWhat, grow: boolean, time: number, toFace = false): Partial<Item> | string => {
+    const file = media.current.find((m) => m.id === video.media);
+    if (!file) return 'The file of the video is missing';
+    const [W, H] = P.sceneSize(p.ratio);
+    const own = video.id === target.id;
+    const places = placesOf(video, file, spots, own, W, H);
+    const way = steady(places).filter((s) => s.time >= Math.max(target.at, video.at) - 1e-3 && s.time <= Math.min(P.endOf(target), P.endOf(video)) + 1e-3);
+    if (way.length < 2) return 'This track does not lie at the time of the clip';
+    const here = P.posed(target, time);
+    if (what === 'effect') return effectOf(target, effectId ?? target.effects?.[0]?.id ?? null) ? followEffect(target, effectId ?? target.effects![0].id, way) : 'Choose an effect first';
+    if (what === 'clip') return followKeys(here, way, time, grow);
+    const mask = maskOf(here, maskId);
+    if (!mask) return 'Choose a mask first';
+    let { masks } = here;
+    if (toFace) { // the mask goes to the face first, and gets its size
+      const shown = P.posed(video, time);
+      const near = way.reduce((a, b) => (Math.abs(b.time - time) < Math.abs(a.time - time) ? b : a));
+      const face = spotAt({ id: '', name: '', spots: [...spots] }, P.sourceAt(video, time - video.at)) ?? spots[0];
+      const place = own ? { w: W, h: H } : boxOf(shown, file, W, H)!;
+      const [, , cw, ch] = cropped(shown);
+      ({ masks } = changeMask(here, mask.id, { x: near.x, y: near.y, w: ((face[3] / cw) * place.w * 1.3) / W, h: ((face[4] / ch) * place.h * 1.6) / H }));
+    }
+    return { masks, ...followMask({ ...target, masks }, mask.id, way, time, grow) };
+  }, [effectId, maskId]);
+
+  /** Uses a way that was kept on a video. */
+  const applyTrail = useCallback((videoId: string, id: string, what: FollowWhat, grow: boolean) => {
     const p = history.current.now;
+    const [target, video] = [P.itemById(p, selected), P.itemById(p, videoId)];
+    const trail = trailOf(video, id);
+    if (!target || !video || !trail || lockedNote(target.id)) return;
+    const next = withWay(p, target, video, trail.spots, what, grow, Math.max(target.at, Math.min(P.endOf(target), engine.time)));
+    if (typeof next === 'string') return say(next);
+    change((q) => P.updateItem(q, target.id, next));
+    say(`It follows "${trail.name}" now`, true);
+  }, [change, engine, lockedNote, say, selected, withWay]);
+  const editTrail = useCallback((itemId: string, next: Trail, group?: string) => change((p) => P.updateItem(p, itemId, { trails: P.itemById(p, itemId)?.trails?.map((t) => (t.id === next.id ? next : t)) }), group), [change]);
+  const dropTrail = useCallback((itemId: string, id: string) => {
+    const left = P.itemById(history.current.now, itemId)?.trails?.filter((t) => t.id !== id);
+    change((p) => P.updateItem(p, itemId, { trails: left?.length ? left : undefined }));
+    setTrailId(left?.at(-1)?.id ?? null);
+  }, [change]);
+
+  /** `again`: the kept way that is followed once more from the playhead. */
+  const follow = useCallback(async (what: FollowWhat, grow: boolean, box?: [number, number][], again?: string) => {
+    const p = inside.current.now;
     const target = P.itemById(p, selected);
     if (!target || lockedNote(target.id)) return;
     if (working) return say('Wait until the other work is ready');
@@ -960,7 +1145,9 @@ export function useEditor() {
     if (time < target.at || time >= P.endOf(target)) return say('Move the playhead into the clip first');
     const [W, H] = P.sceneSize(p.ratio);
     const mediaOf = (id?: string) => media.current.find((m) => m.id === id);
-    const own = what === 'mask' && target.type === 'video';
+    const own = what !== 'clip' && target.type === 'video';
+    if (what === 'effect' && !effectOf(target, effectId ?? target.effects?.[0]?.id ?? null)) return say('Choose an effect first');
+    if (what === 'mask' && !maskOf(target, maskId)) return say('Choose a mask first');
     const middle = box && [(box[0][0] + box[1][0]) / 2, (box[0][1] + box[1][1]) / 2];
     const video = own ? target : itemsAt(p, time).reverse().map((d) => d.item).find((i) => {
       if (i.type !== 'video' || i.id === target.id || time < i.at || time >= P.endOf(i)) return false;
@@ -970,14 +1157,12 @@ export function useEditor() {
     const file = mediaOf(video?.media);
     if (!video || !file?.url) return say('There is no video here to follow');
     const shown = P.posed(video, time);
-    /** The left upper corner and the size of what is left after the crop. */
-    const cropped = ({ crop: { l, t, r, b } }: Item) => [l, t, Math.max(0.05, 1 - l - r), Math.max(0.05, 1 - t - b)];
-    const [l, t, cw, ch] = cropped(shown);
+    const [, , cw, ch] = cropped(shown);
     let area = null;
     if (box) {
       const place = boxOf(shown, file, W, H)!;
       const [x, y] = inPicture(shown, file, W, H, middle![0], middle![1]);
-      const [ax, ay] = steadyPoint(shown.steady, P.sourceAt(video, time - video.at), l + x * cw, t + y * ch, file.width / file.height, true);
+      const [ax, ay] = inFile(shown, file, P.sourceAt(video, time - video.at), x, y);
       area = { x: ax, y: ay, w: (Math.abs(box[1][0] - box[0][0]) * W * cw) / place.w, h: (Math.abs(box[1][1] - box[0][1]) * H * ch) / place.h };
     }
     const [from, to] = [Math.max(target.at, video.at), Math.min(P.endOf(target), P.endOf(video))];
@@ -988,48 +1173,64 @@ export function useEditor() {
     try {
       const { track } = await import('../engine/track');
       const found = await track(file, P.sourceAt(video, from - video.at), P.sourceAt(video, to - video.at) - 0.02, P.sourceAt(video, time - video.at), area, job.signal, show);
-      const now = P.itemById(history.current.now, target.id);
+      const now = P.itemById(inside.current.now, target.id);
       if (history.current.now.id !== p.id || !now) return;
       if (found.length < 3) return say('It could not be followed. Mark something with clear edges');
-      const spots = steady(found.map((f) => {
-        const at = video.at + P.intoAt(video, f.source);
-        const then = P.posed(video, at);
-        const [fx, fy] = steadyPoint(then.steady, f.source, f.x, f.y, file.width / file.height); // it is looked for in the shaky file
-        const [left, top, wide, high] = cropped(then);
-        const [x, y] = [(fx - left) / wide, (fy - top) / high];
-        const [sx, sy] = own ? [x, y] : onScene(then, file, W, H, x, y);
-        return { time: at, x: sx, y: sy, size: own ? f.w : f.w * then.scale };
-      }));
-      const here = P.posed(now, time);
-      if (what === 'mask' && here.mask && !box) { // a face is found, so the mask goes there first
-        const place = own ? { w: W, h: H } : boxOf(shown, file, W, H)!;
-        const face = found.reduce((a, f) => (Math.abs(f.source - P.sourceAt(video, time - video.at)) < Math.abs(a.source - P.sourceAt(video, time - video.at)) ? f : a));
-        const at = spots[found.indexOf(face)];
-        here.mask = { ...here.mask, x: at.x, y: at.y, w: ((face.w / cw) * place.w * 1.3) / W, h: ((face.h / ch) * place.h * 1.6) / H };
-      }
-      change((q) => P.updateItem(q, now.id, what === 'mask' ? { mask: here.mask, ...followMask({ ...now, mask: here.mask }, spots, time, grow) } : followKeys(here, spots, time, grow)));
-      const last = spots.at(-1)!.time;
-      say(last < to - 0.25 ? `Followed until ${tc(last)}. After that it was not found` : 'It follows now. Every keyframe can be changed', true);
+      const spots = found.map((f): TrailSpot => [f.source, f.x, f.y, f.w, f.h, f.sure]);
+      const next = what === 'trail' ? {} : withWay(p, now, video, spots, what, grow, time, what === 'mask' && !box);
+      if (typeof next === 'string') return say(next);
+      // The way is kept on the video, so it can be used for more than one thing and be put right.
+      const old = trailOf(P.itemById(history.current.now, video.id), again);
+      const trail = old ? joinTrail(old, spots, P.sourceAt(video, time - video.at)) : newTrail(P.newId(), video.trails, !box, spots);
+      change((q) => {
+        const kept = P.itemById(q, video.id);
+        const trails = old ? kept?.trails?.map((x) => (x.id === trail.id ? trail : x)) : [...(kept?.trails ?? []), trail];
+        return P.updateItem(P.updateItem(q, video.id, { trails }), now.id, next);
+      });
+      if (video.id === now.id) setTrailId(trail.id);
+      const last = video.at + P.intoAt(video, spots.at(-1)![0]);
+      say(last < to - 0.25 ? `Followed until ${tc(last)}. After that it was not found` : what === 'trail' ? `"${trail.name}" is kept with the video` : 'It follows now. Every keyframe can be changed', true);
     } catch (e) {
       if (!job.signal.aborted) say(`Not followed: ${message(e)}`);
     } finally {
       setWorking(null);
     }
-  }, [change, engine, lockedNote, say, selected, working]);
+  }, [change, effectId, engine, lockedNote, maskId, say, selected, withWay, working]);
 
-  /** What was drawn in the picture. The points are places in the scene, 0 to 1. */
-  const drawn = useCallback((points: [number, number][]) => {
-    setDrawing(null);
-    const plain = P.itemById(history.current.now, selected);
+  /** What was drawn in the picture. The points are places in the scene, 0 to 1. Those of a mask may have a handle for a curve. */
+  const drawn = useCallback((line: P.MaskPoint[]) => {
+    const points = line.map(([x, y]): [number, number] => [x, y]);
+    const brush = drawing?.kind === 'mask' ? drawing.brush : undefined;
+    if (!brush) setDrawing(null); // a brush goes on until it is put away
+    const plain = P.itemById(inside.current.now, selected);
     if (!plain || !drawing || lockedNote(plain.id)) return;
-    if (drawing.kind === 'follow') return void follow(drawing.what, drawing.grow, points);
+    if (drawing.kind === 'follow') return void follow(drawing.what, drawing.grow, points, drawing.trail);
     if (drawing.kind === 'path') return change((p) => P.updateItem(p, plain.id, pathKeys(plain, points)));
     const [W, H] = P.sceneSize(history.current.now.ratio);
     const now = P.posed(plain, engine.time);
     const file = media.current.find((m) => m.id === plain.media);
-    const line = drawnMask(points.map(([x, y]) => inPicture(now, file, W, H, x, y)));
-    edit({ ...P.noAuto(plain, 'mask'), mask: { feather: 0, invert: false, ...now.mask, shape: 'path', turn: 0, ...line } });
-  }, [change, drawing, edit, engine, follow, lockedNote, selected]);
+    if (brush) {
+      const chosen = maskOf(now, maskId);
+      const how = brush.erase ? 'sub' : 'add';
+      const old = chosen?.shape === 'brush' && chosen.how === how ? chosen : undefined;
+      const [w, h] = plain.type === 'effect' || !file ? [W, H] : [file.width * (1 - now.crop.l - now.crop.r), file.height * (1 - now.crop.t - now.crop.b)];
+      const still = !!old && !Object.keys(plain.auto ?? {}).some((k) => k.startsWith(`masks.${old.id}.`));
+      const shape = withLine(old, points.map(([x, y]) => (plain.type === 'effect' ? [x, y] : inPicture(now, file, W, H, x, y))), w / h, still);
+      if (old) return edit(changeMask(now, old.id, shape));
+      const made = newMask(plain.masks, { shape: 'brush', how, feather: brush.soft, wide: brush.wide, ...shape });
+      edit(withMask(now, made));
+      return setMaskId(made.id);
+    }
+    const shape = drawnMask(line.map(([x, y, hx, hy]): P.MaskPoint => {
+      const at = inPicture(now, file, W, H, x, y);
+      if (!hx && !hy) return at;
+      const handle = inPicture(now, file, W, H, x + (hx ?? 0), y + (hy ?? 0));
+      return [...at, handle[0] - at[0], handle[1] - at[1]];
+    }));
+    const mask = newMask(plain.masks, { shape: 'path', ...shape });
+    edit(withMask(now, mask));
+    setMaskId(mask.id);
+  }, [change, drawing, edit, engine, follow, inside, lockedNote, maskId, selected]);
 
   // An item that an undo took away cannot stay selected.
   useEffect(() => {
@@ -1041,14 +1242,28 @@ export function useEditor() {
   return {
     peek, setPeek,
     engine, project, media: media.current, library, loaded, total: P.totalLength(project),
-    selected, setSelected, selection, select, toggleSelected, item, change, edit, editAll,
+    selected, setSelected, selection, select, toggleSelected, item, change, edit, editAll, editClip, gradeAll,
     view, setView, exporting, setExporting, exportWhat, setExportWhat, markRange, dropRange, adjusting, setAdjusting, saveAs, cleanStorage, working, freeze, reverse, replace, snapshot, captionText, hearCaptions, cutToScript, captionLook, lookCaptions, saveCaptions, toggleKey,
     settle, undo, redo, goTo, history: history.current, finding, setFinding, setWorking,
     canUndo: history.current.past.length > 0, canRedo: history.current.future.length > 0,
     toast, setToast, say, saved, save, busy,
-    settings, setSettings, zoom, setZoom, tool, setTool, loop, setLoop, picking, setPicking, pickColor, drawing, setDrawing, drawn, follow,
-    projects, openProject, newProject, ...backup, phoneLink, live, ...sources, makeSmooth, duplicateProject, deleteProject, renameProject, home, setHome, goHome,
-    presets, importFiles, addMedia, removeMedia, addShape, addSticker, addSound, addText, addEffect, addTransition, applyTemplate,
+    doubt, setDoubt, now: () => history.current.now,
+    settings, setSettings, zoom, setZoom, tool, setTool, loop, setLoop, picking, setPicking, pickColor, drawing, setDrawing, drawn, follow, applyTrail, editTrail, dropTrail, trailId, setTrailId, maskId, setMaskId, part, openPart, masking, setMasking, outlines, setOutlines, stage, setStage,
+    effectId, setEffectId, effectTo, setEffectTo, addEffectTo,
+    hasEffects: !!copiedEffects, copyEffects: () => { const own = P.itemById(project, selected); if (own?.effects) { setCopiedEffects(copyEffects(own)); say('Effects copied', true); } },
+    /** On every selected clip, after the effects it has. */
+    pasteEffects: () => {
+      if (!copiedEffects) return;
+      const ids = selection.filter((id) => { const i = P.itemById(project, id); return i && i.type !== 'audio' && !P.isLocked(project, i); });
+      if (!ids.length) return void lockedNote(selected);
+      change((p) => ids.reduce((q, id) => P.updateItem(q, id, pasteEffects(P.itemById(q, id)!, copiedEffects)), p));
+      if (ids.length > 1) say(`Effects pasted on ${ids.length} clips`, true);
+    },
+    switchEffects: () => { const own = P.itemById(project, selected); if (own && !lockedNote(own.id)) edit({ effectsOff: own.effectsOff ? undefined : true }); },
+    hasMasks: !!copied, copyMasks: () => { const own = P.itemById(project, selected); if (own?.masks) { setCopied(copyMasks(own)); say('Masks copied', true); } },
+    pasteMasks: () => { const own = P.itemById(project, selected); if (!own || !copied || lockedNote(own.id)) return; const next = pasteMasks(own, copied); edit(next); setMaskId(next.masks?.[0]?.id ?? null); },
+    projects, openProject, newProject, ...backup, phoneLink, live, studio, ...sources, makeSmooth, duplicateProject, deleteProject, renameProject, home, setHome, goHome, recordView, setRecordView, openNew,
+    presets, importFiles, stored, fileOf: (id: string) => media.current.find((m) => m.id === id), addMedia, removeMedia, addBackground, addShape, shapeItem, addSticker, addSound, addOpenSound, addText, addEffect, addTransition, applyTemplate,
     textItem, effectItem, dropItem, dropTransition,
     color, split, splitOne, link, linked, remove, duplicate, copy, paste, detach, setSpeed, setRamp, toggleRamp, changeSpeed, toggleStop, marker, chapter, chapterNew, setChapterNew, record, recording, voiceAsk, setVoiceAsk, startVoice, stopVoice, hearVoice, voiceLive, voiceTakes, ...editTools,
   };

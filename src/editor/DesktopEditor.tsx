@@ -2,33 +2,38 @@
 import { createContext, Fragment, useContext, useEffect, useRef, useState } from 'react';
 import { AppLogo, Icon } from '../components/Icon';
 import type { UpdateState } from '../platform/desktop';
+import { noEffects } from '../model/effects';
 import { clipBeside, endOf, isVisual, totalLength, type ItemType } from '../model/project';
 import { keyOf, type Settings } from '../model/settings';
 import { DockArea, LayoutMenu, PAGE, useDock, type Dock } from './Dock';
 import {
-  BrandPanel, CaptionPanel, EffectLibrary, HelpPanel, MediaPanel, ProjectsPanel, ShapePanel, SoundLibrary, TemplatePanel, TextLibrary, TransitionLibrary,
+  BrandPanel, CaptionPanel, EffectLibrary, HelpPanel, MediaPanel, ProjectsPanel, ShapePanel, TemplatePanel, TextLibrary, TransitionLibrary,
 } from './library';
+import { SoundLibrary } from './soundLibrary';
 import { PresetLibrary } from './presetPanels';
 import { Inspector, tabsFor } from './panels';
-import { Preview, QualityMenu } from './Preview';
+import { Preview, QualityMenu, ZoomMenu } from './Preview';
 import { SettingsPage, settingsPageNext } from './SettingsPage';
 import { MAX_ZOOM, MIN_ZOOM, Timeline } from './Timeline';
-import { ColorWheels, CurvesPanel, LookTools } from './colorPanels';
+import { COLOR_TOOLS, ColorBar, ColorTool, ColorWheels, CurvesPanel, MatchMenu, type AdjustTool } from './colorPanels';
 import { ExportChip, ExportPanel, QueuePanel } from './exportPanels';
 import { ChaptersPanel } from './chapters';
 import { KeysPanel } from './keysPanel';
 import { Overview } from './Overview';
 import { StepsPanel } from './stepsPanel';
-import { Mixer, Scopes } from './screens';
+import { Scopes } from './scopes';
+import { Mixer } from './screens';
 import { Meters } from './meters';
 import { PhonePanel } from './PhonePanel';
-import { Button, IconButton, MenuItem, Pop, Range, ScrubTime, Tabs } from './ui';
+import { SubtitlesPanel } from './subtitlePanels';
+import { TranscriptPanel } from './transcript';
+import { Button, IconButton, MenuItem, Pop, Range, ScrubTime, Tabs, ToolRail } from './ui';
 import { tc, usePlaying, useTime, VIEWS, type Editor, type Tab, type View } from './useEditor';
 
 const LIBRARY = [['image', 'Media'], ['text', 'Text'], ['sparkles', 'Effects'], ['transitions', 'Transitions'], ['music', 'Audio'], ['captions', 'Captions'], ['shapes', 'Assets'], ['templates', 'Templates'], ['bookmark', 'Presets'], ['brand', 'Brand Kit'], ['phone', 'Phone'], ['folder', 'Projects']] as const;
 /** The library pages each screen shows as tabs. The first one is open at the start. All others are under "More". */
 const FIRST: Record<View, readonly string[]> = {
-  edit: ['Media', 'Text', 'Transitions', 'Captions'], audio: ['Audio', 'Media'], color: ['Presets', 'Media'], effects: ['Effects', 'Presets', 'Media', 'Assets'], export: ['Media'],
+  edit: ['Media', 'Text', 'Transitions', 'Captions'], audio: ['Audio', 'Media'], color: ['Presets', 'Media'], effects: ['Effects', 'Presets', 'Media', 'Assets'], subtitles: ['Media', 'Text'], export: ['Media'],
 };
 
 interface Shared {
@@ -159,13 +164,15 @@ function PreviewPanel() {
   const stage = useRef<HTMLDivElement>(null);
   return (
     <div className="stagecard" ref={stage}>
+      {ed.view === 'color' && <ColorBar ed={ed} />}
       <Preview ed={ed} onOpen={onOpen} onEditText={() => show('text', 'text')} />
       <div className="transport">
-        <div className="transport__side"><Timecode ed={ed} />{ed.view === 'color' && <LookTools ed={ed} />}</div>
+        <div className="transport__side"><Timecode ed={ed} /></div>
         <IconButton icon="skipBack" label="Go to start" size={15} onClick={() => ed.engine.seek(0)} />
         <PlayButton ed={ed} variant="soft" />
         <IconButton icon="skipFwd" label="Go to end" size={15} onClick={() => ed.engine.seek(totalLength(ed.project))} />
         <div className="transport__side transport__side--end">
+          <ZoomMenu ed={ed} />
           <QualityMenu ed={ed} />
           <IconButton icon="rotate" label={ed.loop ? 'Loop is on' : 'Loop'} active={ed.loop} onClick={() => ed.setLoop(!ed.loop)} />
           <IconButton icon="crop" label="Crop and place the clip" onClick={() => {
@@ -186,11 +193,11 @@ export function toggleFullscreen(el: HTMLElement | null) {
   void (el.ownerDocument.fullscreenElement ? el.ownerDocument.exitFullscreen() : el.requestFullscreen());
 }
 
-type Tool = 'split' | 'copy' | 'delete' | 'marker' | 'chapter' | 'key' | 'link' | 'mute' | 'detach' | 'clips' | 'record' | 'copyGrade' | 'pasteGrade' | 'in' | 'out';
+type Tool = 'split' | 'copy' | 'delete' | 'marker' | 'chapter' | 'key' | 'link' | 'mute' | 'detach' | 'clips' | 'record' | 'studio' | 'copyGrade' | 'pasteGrade' | 'copyEffects' | 'pasteEffects' | 'offEffects' | 'noEffects' | 'in' | 'out';
 /** The buttons over the timeline of each screen, in this order. Everything else is under "More tools". */
 const TOOLS: Record<View, readonly Tool[]> = {
-  edit: ['split', 'copy', 'delete', 'marker', 'chapter', 'key', 'record'], audio: ['split', 'copy', 'delete', 'marker', 'chapter', 'mute', 'detach', 'record'],
-  color: ['copyGrade', 'pasteGrade', 'clips', 'split', 'marker'], effects: ['key', 'clips', 'split', 'copy', 'delete'], export: ['in', 'out', 'marker', 'chapter', 'clips'],
+  edit: ['split', 'copy', 'delete', 'marker', 'chapter', 'key', 'record', 'studio'], audio: ['split', 'copy', 'delete', 'marker', 'chapter', 'mute', 'detach', 'record', 'studio'],
+  color: ['copyGrade', 'pasteGrade', 'clips', 'split', 'marker'], effects: ['copyEffects', 'pasteEffects', 'offEffects', 'noEffects', 'key', 'clips', 'split', 'copy', 'delete'], subtitles: ['split', 'copy', 'delete', 'link', 'in', 'out', 'marker'], export: ['in', 'out', 'marker', 'chapter', 'clips'],
 };
 
 function TimelineTool({ ed, tool }: { ed: Editor; tool: Tool }) {
@@ -218,8 +225,13 @@ function TimelineTool({ ed, tool }: { ed: Editor; tool: Tool }) {
     );
     case 'copyGrade': return <IconButton icon="copyGrade" label="Copy the colors (Ctrl + Alt + C)" variant="soft" size={15} disabled={!item} onClick={ed.color.copyGrade} />;
     case 'pasteGrade': return <IconButton icon="pasteGrade" label="Paste the colors (Ctrl + Alt + V)" variant="soft" size={15} disabled={!item || !ed.color.hasCopy} onClick={ed.color.pasteGrade} />;
+    case 'copyEffects': return <IconButton icon="copyGrade" label="Copy the effects" variant="soft" size={15} disabled={!item?.effects} onClick={ed.copyEffects} />;
+    case 'pasteEffects': return <IconButton icon="pasteGrade" label="Paste the effects" variant="soft" size={15} disabled={!item || item.type === 'audio' || !ed.hasEffects} onClick={ed.pasteEffects} />;
+    case 'offEffects': return <IconButton icon={item?.effectsOff ? 'eyeOff' : 'eye'} label={item?.effectsOff ? 'Switch the effects on' : 'Switch the effects off'} variant="soft" size={15} active={!!item?.effectsOff} disabled={!item?.effects} onClick={ed.switchEffects} />;
+    case 'noEffects': return <IconButton icon="reset" label="Take all effects away" variant="soft" size={15} disabled={!item?.effects} onClick={() => ed.edit(noEffects(item!))} />;
     case 'in': return <IconButton icon="rangeIn" label="Export from here (I)" variant="soft" size={15} disabled={!ed.total} onClick={() => ed.markRange('from')} />;
     case 'out': return <IconButton icon="rangeOut" label="Export up to here (O)" variant="soft" size={15} disabled={!ed.total} onClick={() => ed.markRange('to')} />;
+    case 'studio': return <IconButton icon="live" label="Live studio: record cameras and microphones (Shift + C)" variant="soft" size={15} active={ed.studio.open} className={ed.studio.running ? 'is-recording' : ''} disabled={!!ed.studio.running} onClick={() => ed.studio.setOpen(!ed.studio.open)} />;
     case 'record': return (
       <>
         <IconButton icon="mic" label={ed.recording ? 'Stop recording' : 'Record voice'} variant="soft" className={ed.recording ? 'is-recording' : ''} size={15} onClick={ed.recording ? ed.stopVoice : ed.record} />
@@ -284,9 +296,20 @@ function TimelinePanel() {
 
 const MixerPanel = () => <Mixer ed={useShared().ed} />;
 const MetersPanel = () => <Meters ed={useShared().ed} />;
+const colorTool = (tool: AdjustTool) => function ColorToolPanel() {
+  const { ed } = useShared();
+  const many = tool === 'basic' && ed.selection.length > 1;
+  return <div className="inspector"><div className="inspector__scroll">{many ? <><div className="pad"><MatchMenu ed={ed} /></div><Inspector ed={ed} tab="adjust" /></> : <ColorTool ed={ed} tool={tool} />}</div></div>;
+};
+function ToolsPanel() {
+  const { dock } = useShared();
+  return <ToolRail label="Color tools" tools={COLOR_TOOLS} open={dock.inFront} onChoose={dock.show} />;
+}
 const WheelsPanel = () => <ColorWheels ed={useShared().ed} />;
 const Curves = () => <CurvesPanel ed={useShared().ed} />;
 const ScopesPanel = () => <Scopes ed={useShared().ed} />;
+const TranscriptScreen = () => <TranscriptPanel ed={useShared().ed} />;
+const SubtitlesScreen = () => <SubtitlesPanel ed={useShared().ed} />;
 const ExportScreen = () => <ExportPanel ed={useShared().ed} />;
 const QueueScreen = () => <QueuePanel />;
 const ChaptersScreen = () => <ChaptersPanel ed={useShared().ed} />;
@@ -294,7 +317,7 @@ const ChaptersScreen = () => <ChaptersPanel ed={useShared().ed} />;
 const KeysScreen = () => <KeysPanel ed={useShared().ed} />;
 const HistoryScreen = () => <StepsPanel ed={useShared().ed} />;
 
-const PANELS = { library: LibraryPanel, preview: PreviewPanel, inspector: InspectorPanel, timeline: TimelinePanel, page: PagePanel, mixer: MixerPanel, meters: MetersPanel, wheels: WheelsPanel, curves: Curves, scopes: ScopesPanel, export: ExportScreen, queue: QueueScreen, chapters: ChaptersScreen, keys: KeysScreen, history: HistoryScreen };
+const PANELS = { library: LibraryPanel, preview: PreviewPanel, inspector: InspectorPanel, timeline: TimelinePanel, page: PagePanel, mixer: MixerPanel, meters: MetersPanel, tools: ToolsPanel, basic: colorTool('basic'), hsl: colorTool('hsl'), toning: colorTool('toning'), luts: colorTool('luts'), film: colorTool('film'), parts: colorTool('parts'), wheels: WheelsPanel, curves: Curves, scopes: ScopesPanel, transcript: TranscriptScreen, subtitles: SubtitlesScreen, export: ExportScreen, queue: QueueScreen, chapters: ChaptersScreen, keys: KeysScreen, history: HistoryScreen };
 
 /** Changes the whole work area for one kind of work. */
 function ViewSwitch({ ed }: { ed: Editor }) {
@@ -336,6 +359,7 @@ function TopBar({ ed, dock, onOpen, go }: { ed: Editor; dock: Dock; onOpen(): vo
       </div>
       <ViewSwitch ed={ed} />
       <div className="topbar__side topbar__side--end">
+      <button type="button" className="topbar__btn topbar__btn--line" title="Record your screen, cameras and microphones into this project" disabled={!!ed.studio.running || ed.studio.saving} onClick={() => { ed.engine.pause(); ed.setRecordView(true); }}><Icon name="live" size={14} /> <span>Record</span></button>
       <LayoutMenu dock={dock} />
       <button type="button" className="topbar__btn topbar__btn--line" title="Shortcuts" onClick={() => { settingsPageNext('Shortcuts'); ed.setAdjusting(true); }}><Icon name="keyboard" size={14} /> <span>Shortcut</span></button>
       <IconButton icon="settings" label="Settings" size={15} onClick={() => ed.setAdjusting(true)} />

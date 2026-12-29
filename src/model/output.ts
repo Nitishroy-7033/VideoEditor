@@ -3,7 +3,10 @@ import { clamp, endOf, isVisual, itemBefore, sceneSize, SHORTEST, totalLength, r
 
 export type Kind = 'mp4' | 'mov' | 'mkv' | 'webm';
 export type Codec = 'avc' | 'hevc' | 'vp9' | 'av1';
-export type SoundCodec = 'aac' | 'opus' | 'pcm-s16';
+export type SoundCodec = 'aac' | 'mp3' | 'opus' | 'pcm-s16';
+/** How a scene is put into another shape. */
+export type FrameWay = 'crop' | 'smart' | 'manual' | 'fit' | 'blur' | 'color';
+export type Profile = 'auto' | 'high' | 'main' | 'base';
 export type Encoder = 'auto' | 'graphics' | 'processor';
 
 export interface Output {
@@ -26,24 +29,41 @@ export interface Output {
   lufs: 0 | -14 | -16 | -23;
   /** No background: what no clip covers is see-through. */
   clear: boolean;
+  /** The shape of this video, like 9:16. Empty: the one of the project. */
+  ratio: string;
+  frame: FrameWay;
+  frameColor: string;
+  /** For the own place: the middle of what is seen and how near, in percent. */
+  frameX: number;
+  frameY: number;
+  frameZoom: number;
+  /** Without any sound. */
+  silent: boolean;
+  /** Only for H.264: what old devices can play. */
+  profile: Profile;
+  /** The encoder takes less time and makes a slightly worse picture. */
+  fast: boolean;
+  /** Subtitle files beside the video, one for each language. Empty: none. */
+  subs: '' | 'srt' | 'vtt' | 'ass';
 }
 
 export const NORMAL: Output = {
   preset: 'custom', kind: 'mp4', codec: 'avc', short: 1080, fps: 30, quality: 'good', bits: 0, constant: false, keySeconds: 2, encoder: 'auto',
   sound: 'aac', soundBits: 192, rate: 48000, mono: false, lufs: 0, clear: false,
+  ratio: '', frame: 'smart', frameColor: '#000000', frameX: 50, frameY: 50, frameZoom: 100, silent: false, profile: 'auto', fast: false, subs: '',
 };
 
 /** What each kind of file can hold. The first codec is the normal one. */
 export const KINDS: Record<Kind, { name: string; type: string; codecs: readonly Codec[]; sounds: readonly SoundCodec[] }> = {
-  mp4: { name: 'MP4', type: 'video/mp4', codecs: ['avc', 'hevc', 'vp9', 'av1'], sounds: ['aac', 'opus'] },
-  mov: { name: 'MOV', type: 'video/quicktime', codecs: ['avc', 'hevc'], sounds: ['aac', 'pcm-s16'] },
-  mkv: { name: 'MKV', type: 'video/x-matroska', codecs: ['avc', 'hevc', 'vp9', 'av1'], sounds: ['aac', 'opus', 'pcm-s16'] },
+  mp4: { name: 'MP4', type: 'video/mp4', codecs: ['avc', 'hevc', 'vp9', 'av1'], sounds: ['aac', 'mp3', 'opus'] },
+  mov: { name: 'MOV', type: 'video/quicktime', codecs: ['avc', 'hevc'], sounds: ['aac', 'mp3', 'pcm-s16'] },
+  mkv: { name: 'MKV', type: 'video/x-matroska', codecs: ['avc', 'hevc', 'vp9', 'av1'], sounds: ['aac', 'mp3', 'opus', 'pcm-s16'] },
   webm: { name: 'WebM', type: 'video/webm', codecs: ['vp9', 'av1'], sounds: ['opus'] },
 };
 export const CODEC_NAME: Record<Codec, string> = { avc: 'H.264', hevc: 'H.265', vp9: 'VP9', av1: 'AV1' };
-export const SOUND_NAME: Record<SoundCodec, string> = { aac: 'AAC', opus: 'Opus', 'pcm-s16': 'PCM, no loss' };
+export const SOUND_NAME: Record<SoundCodec, string> = { aac: 'AAC', mp3: 'MP3', opus: 'Opus', 'pcm-s16': 'PCM, no loss' };
 /** The encoder for AAC on most computers takes no more than 192. */
-export const SOUND_BITS: Record<SoundCodec, readonly number[]> = { aac: [96, 128, 160, 192], opus: [64, 96, 128, 160, 192, 256, 320], 'pcm-s16': [] };
+export const SOUND_BITS: Record<SoundCodec, readonly number[]> = { aac: [96, 128, 160, 192], mp3: [128, 160, 192, 256, 320], opus: [64, 96, 128, 160, 192, 256, 320], 'pcm-s16': [] };
 export const LUFS = [0, -14, -16, -23] as const;
 export const SHORTS = [144, 4320] as const;
 export const RATES = [1, 120] as const;
@@ -65,8 +85,11 @@ export const PRESETS: readonly Preset[] = [
   { id: 'reel', name: 'Reel', full: 'Instagram Reel', ratios: ['9:16'], set: WEB },
   { id: 'story', name: 'Story', full: 'Instagram Story', ratios: ['9:16'], most: 60, set: WEB },
   { id: 'tiktok', name: 'TikTok', full: 'TikTok', ratios: ['9:16'], set: WEB },
+  { id: 'feed', name: 'Feed', full: 'Instagram Feed', ratios: ['4:5', '1:1'], set: WEB },
+  { id: 'x', name: 'X', full: 'X', ratios: ['16:9', '1:1'], most: 140, set: WEB },
   { id: 'facebook', name: 'Facebook', full: 'Facebook', ratios: ['4:5', '1:1', '16:9', '9:16'], set: WEB },
   { id: 'linkedin', name: 'LinkedIn', full: 'LinkedIn', ratios: ['16:9', '1:1', '4:5'], set: WEB },
+  { id: 'youtube4k', name: 'YouTube 4K', full: 'YouTube 4K', ratios: ['16:9'], set: { ...WEB, short: 2160, quality: 'best' } },
   { id: 'custom', name: 'Custom', full: 'Custom', ratios: [], set: {} },
 ];
 
@@ -86,11 +109,23 @@ export function cleanOutput(raw: unknown): Partial<Output> {
   const lists: Record<string, readonly unknown[]> = {
     preset: PRESETS.map((x) => x.id), kind: Object.keys(KINDS), codec: Object.keys(CODEC_NAME), encoder: ['auto', 'graphics', 'processor'],
     sound: Object.keys(SOUND_NAME), soundBits: SOUND_BITS.opus, rate: [44100, 48000], lufs: LUFS, constant: [true, false], mono: [true, false], clear: [true, false],
+    frame: ['crop', 'smart', 'manual', 'fit', 'blur', 'color'], silent: [true, false], profile: ['auto', 'high', 'main', 'base'], fast: [true, false], subs: ['', 'srt', 'vtt', 'ass'],
   };
   const out: Record<string, unknown> = {};
   for (const [key, list] of Object.entries(lists)) if (list.includes(from[key])) out[key] = from[key];
-  for (const [key, low, high] of [['bits', 0, 400], ['keySeconds', 0.5, 10]] as const) if (Number.isFinite(from[key])) out[key] = clamp(from[key] as number, low, high);
+  for (const [key, low, high] of [['bits', 0, 400], ['keySeconds', 0.5, 10], ['frameX', 0, 100], ['frameY', 0, 100], ['frameZoom', 100, 400]] as const) if (Number.isFinite(from[key])) out[key] = clamp(from[key] as number, low, high);
+  if (typeof from.ratio === 'string' && (!from.ratio || /^\d+(\.\d+)?:\d+(\.\d+)?$/.test(from.ratio))) out.ratio = from.ratio;
+  if (typeof from.frameColor === 'string' && /^#[0-9a-f]{6}$/i.test(from.frameColor)) out.frameColor = from.frameColor;
   return out as Partial<Output>;
+}
+
+/** The code of an H.264 profile for this size, as `avc1.640028`. The level is the lowest one that allows the size and the bits. */
+export function avcCode(profile: Profile, w: number, h: number, fps: number, bits: number): string | undefined {
+  if (profile === 'auto') return undefined;
+  const blocks = Math.ceil(w / 16) * Math.ceil(h / 16);
+  const LEVELS = [[30, 1620, 40500, 10], [31, 3600, 108000, 14], [32, 5120, 216000, 20], [40, 8192, 245760, 20], [42, 8704, 522240, 50], [50, 22080, 589824, 135], [51, 36864, 983040, 240], [52, 36864, 2073600, 240], [62, 139264, 16711680, 800]] as const;
+  const level = LEVELS.find(([, most, second, mega]) => blocks <= most && blocks * fps <= second && bits <= mega * 1e6)?.[0] ?? 62;
+  return `avc1.${{ high: '6400', main: '4D00', base: '42E0' }[profile]}${level.toString(16).padStart(2, '0').toUpperCase()}`;
 }
 
 /** Codec and sound that this kind of file can hold. What was chosen stays stored, so it is back with the other kind. */
@@ -124,7 +159,7 @@ export function videoBits(ratio: string, o: Output, own = o.bits): number {
   const [w, h] = sceneSize(ratio, o.short);
   return Math.round(w * h * 30 * (o.fps / 30) ** 0.7 * { small: 0.05, good: 0.1, best: 0.2 }[o.quality] * NEED[o.codec]);
 }
-export const soundBits = (o: Output) => (o.sound === 'pcm-s16' ? o.rate * 16 * (o.mono ? 1 : 2) : o.soundBits * 1000);
+export const soundBits = (o: Output) => (o.silent ? 0 : o.sound === 'pcm-s16' ? o.rate * 16 * (o.mono ? 1 : 2) : o.soundBits * 1000);
 /** About as many bytes as the file can get. */
 export const fileSize = (ratio: string, o: Output, seconds: number) => ((videoBits(ratio, o) + soundBits(o)) / 8) * seconds;
 

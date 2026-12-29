@@ -4,15 +4,31 @@ import { clamp } from './project.ts';
 export type Point = [x: number, y: number]; // both 0 to 1
 export const VALUE_CURVES = ['all', 'red', 'green', 'blue'] as const;
 export const HUE_CURVES = ['hueHue', 'hueSat', 'hueLight'] as const;
-export type CurveKey = (typeof VALUE_CURVES)[number] | (typeof HUE_CURVES)[number];
+/** Over the brightness or the strength of a color, and what they change: how strong it is, or its hue. In the middle nothing changes. */
+export const LEVEL_CURVES = ['lumSat', 'satSat', 'lumHue'] as const;
+export const ALL_CURVES = [...VALUE_CURVES, ...HUE_CURVES, ...LEVEL_CURVES] as const;
+export type CurveKey = (typeof ALL_CURVES)[number];
 /** A curve that changes nothing is not there. */
 export type Curves = Partial<Record<CurveKey, Point[]>>;
 
 export const isHueCurve = (key: CurveKey) => (HUE_CURVES as readonly string[]).includes(key);
+export const isLevelCurve = (key: CurveKey) => (LEVEL_CURVES as readonly string[]).includes(key);
 const STRAIGHT: Point[] = [[0, 0], [1, 1]];
 /** One point for each main color, so each can be moved without the others. */
 const LEVEL: Point[] = [0, 1, 2, 3, 4, 5].map((i) => [i / 6, 0.5]);
-export const startCurve = (key: CurveKey): Point[] => (isHueCurve(key) ? LEVEL : STRAIGHT);
+const FLAT: Point[] = [[0, 0.5], [0.5, 0.5], [1, 0.5]];
+export const startCurve = (key: CurveKey): Point[] => (isHueCurve(key) ? LEVEL : isLevelCurve(key) ? FLAT : STRAIGHT);
+/** Ready shapes for a curve. Each can be bent further. */
+export const curveShapes = (key: CurveKey): readonly (readonly [name: string, points: Point[]])[] => (isHueCurve(key) ? [] : isLevelCurve(key) ? LEVEL_SHAPES[key as (typeof LEVEL_CURVES)[number]] : SHAPES);
+const SHAPES: [string, Point[]][] = [
+  ['Soft contrast', [[0, 0], [0.25, 0.21], [0.75, 0.79], [1, 1]]], ['Strong contrast', [[0, 0], [0.25, 0.15], [0.75, 0.85], [1, 1]]], ['Less contrast', [[0, 0.06], [0.25, 0.3], [0.75, 0.7], [1, 0.94]]],
+  ['Faded film', [[0, 0.1], [0.2, 0.2], [0.75, 0.79], [1, 0.95]]], ['Lighter', [[0, 0], [0.45, 0.57], [1, 1]]], ['Darker', [[0, 0], [0.55, 0.43], [1, 1]]], ['Negative', [[0, 1], [1, 0]]],
+];
+const LEVEL_SHAPES: Record<(typeof LEVEL_CURVES)[number], [string, Point[]][]> = {
+  lumSat: [['Clean blacks and whites', [[0, 0], [0.2, 0.5], [0.8, 0.5], [1, 0]]], ['Clean shadows', [[0, 0], [0.3, 0.5], [1, 0.5]]], ['Rich shadows', [[0, 0.5], [0.25, 0.68], [0.6, 0.5], [1, 0.5]]]],
+  satSat: [['Lift pale colors', [[0, 0.5], [0.25, 0.68], [0.7, 0.5], [1, 0.5]]], ['Tame strong colors', [[0, 0.5], [0.5, 0.5], [1, 0.3]]]],
+  lumHue: [['Warm light, cool shadows', [[0, 0.42], [0.5, 0.5], [1, 0.58]]]],
+};
 /** As it was at the start. A point that was added stays, also when it lies on the line. */
 export const isIdle = (key: CurveKey, points: Point[]) => {
   const start = startCurve(key);

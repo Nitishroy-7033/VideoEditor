@@ -14,7 +14,7 @@ const FILES = join(tmpdir(), 'video-editor-tests');
 if (!existsSync(join(FILES, 'scenes.mp4'))) { console.error('Run npm run test:ui first, it makes the test files'); process.exit(1); }
 const own = mkdtempSync(join(tmpdir(), 'video-editor-phone-'));
 const data = join(own, 'data');
-const app = await _electron.launch({ executablePath: electronPath, args: ['.', `--user-data-dir=${data}`], cwd: ROOT, env: { ...process.env, VITE_DEV_SERVER_URL: '', ELECTRON_RUN_AS_NODE: undefined } });
+const app = await _electron.launch({ executablePath: electronPath, args: ['-r', './scripts/builtin-screen.cjs', '.', `--user-data-dir=${data}`], cwd: ROOT, env: { ...process.env, VITE_DEV_SERVER_URL: '', ELECTRON_RUN_AS_NODE: undefined } });
 let chrome;
 const shot = (page, name) => page.screenshot({ path: join(ROOT, 'test-results', `${name}.png`) });
 try {
@@ -107,14 +107,14 @@ try {
   const record = page.getByRole('button', { name: 'Record 2 cameras' });
   await record.waitFor({ timeout: 15000 });
   await page.waitForFunction(() => [...document.querySelectorAll('.livecam video')].filter((v) => v.videoWidth > 0 && v.currentTime > 0).length === 2, null, { timeout: 15000 });
-  assert.deepEqual(await camera.evaluate(() => window.heard.map(([n, c]) => [n, c.onAir]).sort()), [[0, true], [1, true]]);
+  assert.deepEqual(await camera.evaluate(() => window.heard.filter(([, c]) => "onAir" in c).map(([n, c]) => [n, c.onAir]).sort()), [[0, true], [1, true]]);
   await record.click();
   await page.waitForTimeout(1000);
   await page.locator('.livecam').first().scrollIntoViewIfNeeded();
   await shot(page, 'phone-live');
   await page.waitForTimeout(6000);
   await page.getByRole('button', { name: /^Stop/ }).click();
-  await page.getByText('Recorded 2 cameras, in step').waitFor({ timeout: 40000 });
+  await page.getByText(/^Recorded 2 .*in step/).waitFor({ timeout: 40000 });
   const boxes = await page.locator('.clip', { hasText: /^Phone [AB]/ }).evaluateAll((all) => all.map((c) => { const r = c.getBoundingClientRect(); return [r.left, r.top, r.width]; }));
   assert.equal(boxes.length, 2);
   assert.ok(Math.abs(boxes[0][0] - boxes[1][0]) < 60 && boxes[0][1] !== boxes[1][1] && boxes[0][2] > 20, `one over the other: ${JSON.stringify(boxes)}`);

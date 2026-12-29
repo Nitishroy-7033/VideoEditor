@@ -1,5 +1,5 @@
 // Parts of a clip kept with a name, to use again in any project: its look, its text style, its effects, or the whole clip.
-import { newId, type Item, type Stop } from './project.ts';
+import { newId, upgradeEffect, upgradeMask, type Item, type Stop } from './project.ts';
 
 export type PresetKind = 'look' | 'text' | 'effects' | 'clip';
 
@@ -19,12 +19,12 @@ export interface Preset {
 /** What a look is: how the clip looks and sounds, but not which file, where or how long. */
 const LOOK: (keyof Item)[] = [
   'adjust', 'wheels', 'grade', 'filter', 'filterAmount', 'frame', 'crop', 'cropRatio', 'blend', 'opacity', 'flipX', 'flipY',
-  'scale', 'x', 'y', 'turn', 'ax', 'ay', 'fit', 'chroma', 'mask', 'person', 'smear', 'loop', 'tIn', 'tOut',
-  'volume', 'fadeIn', 'fadeOut', 'eq', 'denoise', 'duck', 'pitch', 'fx',
+  'scale', 'scaleX', 'scaleY', 'x', 'y', 'turn', 'skewX', 'skewY', 'ax', 'ay', 'fit', 'chroma', 'masks', 'effects', 'effectsOff', 'person', 'smear', 'loop', 'tIn', 'tOut',
+  'volume', 'fadeIn', 'fadeOut', 'eq', 'denoise', 'duck', 'duckBy', 'pitch', 'fx',
 ];
 /** What a sound can take of a look. */
-const SOUND: string[] = ['volume', 'fadeIn', 'fadeOut', 'eq', 'denoise', 'duck', 'pitch', 'fx'];
-const EFFECTS: (keyof Item)[] = ['filter', 'filterAmount', 'effect', 'smear', 'loop', 'tIn', 'tOut', 'person'];
+const SOUND: string[] = ['volume', 'fadeIn', 'fadeOut', 'eq', 'denoise', 'duck', 'duckBy', 'pitch', 'fx'];
+const EFFECTS: (keyof Item)[] = ['filter', 'filterAmount', 'effects', 'effectsOff', 'smear', 'loop', 'tIn', 'tOut', 'person'];
 /** Never part of a preset: they tie a clip to one place of one project. */
 const OWN: (keyof Item)[] = ['id', 'track', 'at', 'link', 'merged', 'forward', 'caption', 'words'];
 
@@ -74,14 +74,14 @@ export function fits(p: Preset, item: Item): boolean {
 /** The clip with the preset. Keyframes of what the preset sets are replaced, all others stay. */
 export function usePreset(item: Item, p: Preset): Item {
   if (!fits(p, item)) return item;
-  const { auto, text, effect, ...rest } = p.part;
-  const keys = Object.keys(p.part);
-  // A sound takes only what belongs to sound, and only effects clips take the kind of effect.
+  const part = upgradeEffect(upgradeMask(p.part));
+  const { auto, text, ...rest } = part;
+  const keys = Object.keys(part);
+  // A sound takes only what belongs to sound.
   const own = item.type === 'audio' ? Object.fromEntries(Object.entries(rest).filter(([k]) => SOUND.includes(k))) : rest;
   const kept = Object.fromEntries(Object.entries(item.auto ?? {}).filter(([path]) => !keys.includes(path.split('.')[0])));
   const next: Item = { ...item, ...structuredClone(own) };
   if (text && item.text) next.text = { ...structuredClone(text), content: item.text.content };
-  if (effect && item.type === 'effect') next.effect = structuredClone(effect);
   const all = { ...kept, ...(item.type === 'audio' ? {} : structuredClone(auto ?? {})) };
   next.auto = Object.keys(all).length ? all : undefined;
   return next;

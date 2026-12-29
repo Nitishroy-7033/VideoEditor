@@ -8,7 +8,12 @@ contextBridge.exposeInMainWorld('desktop', {
   saveWrite: (id, data, position) => ipcRenderer.invoke('save-write', id, data, position),
   saveEnd: (id, keep) => ipcRenderer.invoke('save-end', id, keep),
   saveBeside: (id, text) => ipcRenderer.invoke('save-beside', id, text),
+  saveAlso: (id, ending, text) => ipcRenderer.invoke('save-also', id, ending, text),
+  saveRead: (id, position, length) => ipcRenderer.invoke('save-read', id, position, length),
+  saveFree: (id) => ipcRenderer.invoke('save-free', id),
   reveal: (id) => ipcRenderer.send('save-reveal', id),
+  recentList: () => ipcRenderer.invoke('recent-list'),
+  recentShow: (at) => ipcRenderer.send('recent-show', at),
   zoom: (factor) => webFrame.setZoomFactor(factor),
   windowDo: (what) => ipcRenderer.send('window-do', what),
   linkOpen: (fresh) => ipcRenderer.invoke('link-open', fresh === true),
@@ -25,6 +30,54 @@ contextBridge.exposeInMainWorld('desktop', {
     const handler = (_e, v) => cb(v);
     ipcRenderer.on('link', handler);
     return () => ipcRenderer.removeListener('link', handler);
+  },
+  recOpen: (info) => ipcRenderer.invoke('rec-open', info),
+  recAdd: (id, data) => ipcRenderer.invoke('rec-add', id, data),
+  recEnd: (id) => ipcRenderer.invoke('rec-end', id),
+  recRead: (id, at, length) => ipcRenderer.invoke('rec-read', id, at, length),
+  recForget: (id, keepAs) => ipcRenderer.invoke('rec-forget', id, keepAs),
+  foldersList: () => ipcRenderer.invoke('folders-list'),
+  foldersChoose: (kind) => ipcRenderer.invoke('folders-choose', kind),
+  foldersForget: (kind) => ipcRenderer.invoke('folders-forget', kind),
+  foldersOpen: (kind) => ipcRenderer.invoke('folders-open', kind),
+  recLeft: () => ipcRenderer.invoke('rec-left'),
+  recFree: () => ipcRenderer.invoke('rec-free'),
+  soundGet: (url) => ipcRenderer.invoke('sound-get', url),
+  screenList: () => ipcRenderer.invoke('screen-list'),
+  screenPick: (id, sound) => ipcRenderer.invoke('screen-pick', id, sound === true),
+  screenPictures: () => ipcRenderer.invoke('screen-pictures'),
+  recordWeb: (address) => ipcRenderer.invoke('record-web', String(address)),
+  recordView: (state) => ipcRenderer.send('record-view', state),
+  onRecordKey: (cb) => {
+    const handler = (_e, what) => cb(what);
+    ipcRenderer.on('record-key', handler);
+    return () => ipcRenderer.removeListener('record-key', handler);
+  },
+  systemFacts: () => ipcRenderer.invoke('system-facts'),
+  capturePrograms: () => ipcRenderer.invoke('capture-programs'),
+  captureStart: (what) => ipcRenderer.invoke('capture-start', what),
+  captureDo: (id, what) => ipcRenderer.send('capture-do', id, what),
+  captureNow: () => ipcRenderer.invoke('capture-now'),
+  onCapture: (cb) => {
+    const handler = (_e, ...all) => cb(...all);
+    ipcRenderer.on('capture', handler);
+    return () => ipcRenderer.removeListener('capture', handler);
+  },
+  liveList: () => ipcRenderer.invoke('live-list'),
+  liveSave: (platform) => ipcRenderer.invoke('live-save', platform),
+  liveRemove: (id) => ipcRenderer.invoke('live-remove', id),
+  liveCheck: () => ipcRenderer.invoke('live-check'),
+  livePage: (kind) => ipcRenderer.send('live-page', kind),
+  liveStart: (ids, facts) => ipcRenderer.invoke('live-start', ids, facts),
+  liveHead: (kind, data) => ipcRenderer.send('live-head', kind, data),
+  liveSend: (kind, whole, time, data) => ipcRenderer.send('live-send', kind, whole, time, data),
+  liveBits: (bits) => ipcRenderer.send('live-bits', bits),
+  liveAgain: (id) => ipcRenderer.send('live-again', id),
+  liveStop: (ids) => ipcRenderer.invoke('live-stop', ids),
+  onLive: (cb) => {
+    const handler = (_e, what) => cb(what);
+    ipcRenderer.on('live', handler);
+    return () => ipcRenderer.removeListener('live', handler);
   },
   updateDo: (what) => ipcRenderer.send('update-do', what),
   onUpdate: (cb) => {

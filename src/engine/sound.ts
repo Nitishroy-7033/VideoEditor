@@ -1,7 +1,7 @@
 // How a clip sounds. Playback and export both use this, so they sound the same.
 import { PEAKS_PER_SECOND, type MediaMeta } from '../model/media.ts';
-import { effectKeys, fadeShape, isUsed } from '../model/audio.ts';
-import { clamp, endOf, intoAt, lengthOf, posed, sourceAt, trackLevel, valueAt, valuesOf, type Item, type Project } from '../model/project.ts';
+import { DUCK, effectKeys, fadeShape, isUsed } from '../model/audio.ts';
+import { clamp, endOf, intoAt, lengthOf, noAuto, posed, sourceAt, trackLevel, valueAt, valuesOf, type Item, type Project } from '../model/project.ts';
 import { glide, isLoaded, isReady, line, loadEffects, put, STAGES, type Put, type Stage, type StageKind } from './effects.ts';
 
 type MediaOf = (id?: string) => MediaMeta | undefined;
@@ -19,14 +19,56 @@ function heard(item: Item, media: MediaMeta | undefined, time: number): boolean 
   return false;
 }
 
+/** With its own values: 1 from the start of a sound until `hold` after it. It is down already when the first word comes. */
+function near(item: Item, media: MediaMeta | undefined, time: number, by: typeof DUCK): number {
+  if (!media?.peaks.length) return 0;
+  const most = 10 ** (by.above / 20);
+  let best = 0;
+  const step = 1 / PEAKS_PER_SECOND;
+  // Always the same moments, so the way down and up is a straight line.
+  const [first, last] = [Math.max(Math.ceil((time - by.hold - by.out - item.at) / step), 0), Math.min(Math.floor((time + by.in - item.at) / step), Math.floor(lengthOf(item) / step))];
+  for (let i = first; i <= last; i++) {
+    const at = item.at + i * step;
+    const k = at > time ? 1 - (at - time) / Math.max(by.in, step) : time <= at + by.hold ? 1 : 1 - (time - at - by.hold) / Math.max(by.out, step);
+    if (k > best && media.peaks[Math.floor(sourceAt(item, i * step) * PEAKS_PER_SECOND)] * valueAt(item, 'volume', at) > most) best = k;
+  }
+  return best;
+}
+
 /** 0 when no other clip is heard, 1 when one is, and in between for a soft change. */
 function talk(p: Project, item: Item, time: number, mediaOf: MediaOf): number {
-  const others = p.items.filter((o) => o.id !== item.id && (o.type === 'audio' || o.type === 'video') && !isUsed(o, 'duck') && isUsed(o, 'volume')
-    && time < endOf(o) + 1 && time > o.at - 1 && trackLevel(p, o.track) > 0);
+  const by = item.duckBy && { ...DUCK, ...item.duckBy };
+  const [before, after] = by ? [by.hold + by.out, by.in] : [1, 1];
+  const track = by?.track && p.tracks.some((t) => t.id === by.track) ? by.track : null; // a look from another project names a layer that is not here
+  const others = p.items.filter((o) => o.id !== item.id && (!track || o.track === track) && (o.type === 'audio' || o.type === 'video') && !isUsed(o, 'duck') && isUsed(o, 'volume')
+    && time < endOf(o) + before && time > o.at - after && trackLevel(p, o.track) > 0);
   if (!others.length) return 0;
+  if (by) return Math.max(...others.map((o) => near(o, mediaOf(o.media), time, by)));
   let n = 0;
   for (let i = -3; i <= 3; i++) if (others.some((o) => heard(o, mediaOf(o.media), time + i * 0.1))) n++;
   return n / 7;
+}
+
+/** How much of its volume a clip keeps while it gives way to others. 1 is all of it. */
+export function giveWay(p: Project, item: Item, time: number, mediaOf: MediaOf): number {
+  const duck = clamp(valueAt(item, 'duck', time), 0, 100);
+  return duck ? 1 - (duck / 100) * talk(p, item, time, mediaOf) : 1;
+}
+
+/** "Give way" as keyframes of the volume, so each of them can be changed. Only as many as the line needs. */
+export function wayAsKeys(p: Project, item: Item, mediaOf: MediaOf): Item {
+  const count = Math.max(1, Math.round(lengthOf(item) * PEAKS_PER_SECOND));
+  const all = Array.from({ length: count + 1 }, (_, i) => { const at = (i / count) * lengthOf(item); return { at, value: valueAt(item, 'volume', item.at + at) * giveWay(p, item, item.at + at, mediaOf) }; });
+  const keep = new Set([0, count]);
+  const parts: [number, number][] = [[0, count]];
+  for (let part = parts.pop(); part; part = parts.pop()) {
+    const [a, b] = part;
+    let [far, most] = [-1, 0.02];
+    for (let i = a + 1; i < b; i++) { const off = Math.abs(all[i].value - (all[a].value + ((all[b].value - all[a].value) * (i - a)) / (b - a))); if (off > most) { most = off; far = i; } }
+    if (far > 0) { keep.add(far); parts.push([a, far], [far, b]); }
+  }
+  const { auto } = noAuto(item, 'duck');
+  return { ...item, duck: undefined, duckBy: undefined, auto: { ...auto, volume: all.filter((_, i) => keep.has(i)).map((s) => ({ ...s, value: Math.round(s.value * 1000) / 1000, ease: 'linear' as const })) } };
 }
 
 export function loudness(p: Project, item: Item, time: number, mediaOf: MediaOf): number {
@@ -37,9 +79,7 @@ export function loudness(p: Project, item: Item, time: number, mediaOf: MediaOf)
   let v = valueAt(item, 'volume', time) * layer;
   if (item.fadeIn > 0) v *= fadeShape(into / item.fadeIn);
   if (item.fadeOut > 0) v *= fadeShape(left / item.fadeOut);
-  const duck = clamp(valueAt(item, 'duck', time), 0, 100);
-  if (duck && v) v *= 1 - (duck / 100) * talk(p, item, time, mediaOf);
-  return v;
+  return v && v * giveWay(p, item, time, mediaOf);
 }
 
 /** Moves the sound of a layer to the left or right. */

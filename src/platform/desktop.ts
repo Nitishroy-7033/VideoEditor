@@ -2,6 +2,8 @@
 import type { PlatformAdapter, SaveFile } from './types';
 
 /** A newer version on GitHub, and how far it is. */
+export type FolderKind = 'recordings' | 'exports';
+
 export interface UpdateState { state: 'none' | 'available' | 'downloading' | 'ready' | 'failed'; version?: string; percent?: number }
 
 /** What happens on the way from the phone. `done` and `total` are bytes. */
@@ -10,6 +12,11 @@ export type LinkEvent =
   | { kind: 'begin' | 'progress'; id: string; title: string; done: number; total: number }
   | { kind: 'ready' | 'cut'; id: string; title: string };
 
+/** A place that a live stream is sent to. Its key stays in the main process. */
+export interface LivePlatform { id: string; kind: 'youtube' | 'instagram' | 'facebook' | 'twitch' | 'other'; name: string; server: string; on: boolean; /** It has a key. */ ready: boolean; /** The key is there again after the app was closed. */ kept: boolean }
+export type LiveState = 'connecting' | 'live' | 'again' | 'failed';
+export interface LiveLook { id: string; state: LiveState; /** Bytes that wait. */ waiting: number; /** Bytes sent in the last second. */ out: number; dropped: number }
+
 interface DesktopBridge {
   saveOpen(name: string): Promise<number | null>;
   saveFolder(names: string[]): Promise<number[] | null>;
@@ -17,7 +24,15 @@ interface DesktopBridge {
   saveEnd(id: number, keep: boolean): Promise<string>;
   /** Writes a text file next to the finished file. Gives its place. */
   saveBeside(id: number, text: string): Promise<string>;
+  /** The same with another ending, for subtitles. */
+  saveAlso(id: number, ending: string, text: string): Promise<string>;
+  /** Reads what was written so far. */
+  saveRead(id: number, position: number, length: number): Promise<Uint8Array>;
+  /** Free bytes where the file is written. */
+  saveFree(id: number): Promise<number>;
   reveal(id: number): void;
+  recentList(): Promise<{ name: string; at: number }[]>;
+  recentShow(at: number): void;
   zoom(factor: number): void;
   windowDo(what: 'minimize' | 'large' | 'close'): void;
   onLarge(cb: (large: boolean) => void): () => void;
@@ -31,7 +46,64 @@ interface DesktopBridge {
   /** Answers what the phone asks for. */
   onLinkAsk(answer: (what: string) => unknown): () => void;
   onLink(cb: (e: LinkEvent) => void): () => void;
+  /** A recording that goes to the disk while it runs. `info` is given back by `recLeft` when nobody took it. */
+  recOpen(info: string): Promise<string>;
+  recAdd(id: string, data: Uint8Array): Promise<void>;
+  /** Gives the bytes it has. */
+  recEnd(id: string): Promise<number>;
+  recRead(id: string, at: number, length: number): Promise<Uint8Array>;
+  /** `keepAs`: the file goes to the folder for recordings under this name, when one was chosen. */
+  recForget(id: string, keepAs?: string): Promise<void>;
+  /** Folders chosen once for recordings and exports. A chosen folder is used without a dialog. */
+  foldersList(): Promise<Record<FolderKind, { path: string; there: boolean } | null>>;
+  foldersChoose(kind: FolderKind): Promise<boolean>;
+  foldersForget(kind: FolderKind): Promise<void>;
+  foldersOpen(kind: FolderKind): Promise<boolean>;
+  recLeft(): Promise<{ id: string; info: string; size: number }[]>;
+  /** Free bytes on the disk. */
+  recFree(): Promise<number>;
+  screenList(): Promise<{ id: string; name: string }[]>;
+  /** The next `getDisplayMedia` gives this screen or window. `sound`: with the sound of the computer. */
+  screenPick(id: string, sound: boolean): Promise<void>;
+  /** Small pictures of the screens and windows, as addresses of data. */
+  screenPictures(): Promise<{ id: string; picture: string }[]>;
+  /** Opens a page of the web in its own window, to be recorded. Null: it cannot be opened. */
+  recordWeb(address: string): Promise<{ id: string; name: string } | null>;
+  /** While the record view is open its keys work in every program. `hide`: the app is not seen in a recording. */
+  recordView(state: { open: boolean; hide: boolean }): void;
+  onRecordKey(cb: (what: 'record' | 'pause') => void): () => void;
+  /** The programs that have sound now. */
+  /** What this computer is and how busy it is now. `card`: the pixels a second that the graphics card writes. Takes about three seconds. */
+  systemFacts?(): Promise<{ card: number | null; processor: string; cores: number; memory: number; busy: number; battery: boolean; screens: { width: number; height: number }[] }>;
+  capturePrograms(): Promise<{ exe: string; name: string }[]>;
+  /** Starts the helper: the sound of one program, or a screen as H.264. Null: not on this computer. */
+  captureStart(what: { kind: 'program'; exe: string } | { kind: 'screen'; id: string; fps: number; bits: number; short: number; pointer: boolean }): Promise<number | null>;
+  /** `key`: the next picture is a whole one. */
+  captureDo(id: number, what: 'key' | 'stop'): void;
+  /** The clock of the helper, in milliseconds. */
+  captureNow(): Promise<number>;
+  /** `kind`: 0 over, 1 facts, 2 picture, 3 sound, 4 error. */
+  onCapture(cb: (id: number, kind: number, key: boolean, time: number, data: Uint8Array | null) => void): () => void;
+  liveList(): Promise<LivePlatform[]>;
+  /** Without an `id` it is a new one. A key is only given, never read. */
+  liveSave(platform: Partial<Pick<LivePlatform, 'id' | 'kind' | 'name' | 'server' | 'on'>> & { key?: string }): Promise<LivePlatform | { bad: 'server' | 'key' }>;
+  liveRemove(id: string): Promise<void>;
+  /** Megabits a second that this internet can send. Null: not known. */
+  liveCheck(): Promise<number | null>;
+  /** Opens the page of the platform on which the key is found. */
+  livePage(kind: LivePlatform['kind']): void;
+  /** False when none of them has a key, or a stream runs already. */
+  liveStart(ids: string[], facts: { width: number; height: number; fps: number; bits: number; sound: number }): Promise<boolean>;
+  liveHead(kind: 'video' | 'audio', data: Uint8Array): void;
+  /** `time` in milliseconds. */
+  liveSend(kind: 'video' | 'audio', whole: boolean, time: number, data: Uint8Array): void;
+  liveBits(bits: number): void;
+  liveAgain(id: string): void;
+  liveStop(ids: string[]): Promise<void>;
+  onLive(cb: (what: { id: string; state: LiveState; why: string } | { look: LiveLook[] }) => void): () => void;
   onUpdate(cb: (state: UpdateState) => void): () => void;
+  /** Only from the sites of the online search. */
+  soundGet(url: string): Promise<{ type: string; data: Uint8Array<ArrayBuffer> }>;
 }
 
 declare global {
@@ -47,10 +119,18 @@ const fileOf = (bridge: DesktopBridge, id: number): SaveFile => ({
   cancel: async () => { await bridge.saveEnd(id, false); },
   reveal: () => bridge.reveal(id),
   beside: (text) => bridge.saveBeside(id, text),
+  also: (ending, text) => bridge.saveAlso(id, ending, text),
+  read: (position, length) => plain(bridge.saveRead(id, position, length), 'The finished file cannot be read'),
+  free: () => bridge.saveFree(id),
 });
 
 export const desktopAdapter = (bridge: DesktopBridge): PlatformAdapter => ({
   name: 'desktop',
+  free: () => bridge.recFree(),
+  async getSound(url) {
+    const { type, data } = await plain(bridge.soundGet(url), 'The file could not be loaded. Look at your internet connection');
+    return new Blob([data], { type });
+  },
   async save(name) {
     const id = await plain(bridge.saveOpen(name), 'Nothing can be saved in this folder');
     return id === null ? null : fileOf(bridge, id);

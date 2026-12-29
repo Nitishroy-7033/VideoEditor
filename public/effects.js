@@ -105,7 +105,10 @@ registerProcessor('pitch', class extends Effect {
 
 /** Turns the high part down while it is a large part of the sound, like in an S. */
 registerProcessor('hiss', class extends Effect {
-  static get parameterDescriptors() { return [{ name: 'amount', defaultValue: 0.5, minValue: 0, maxValue: 1, automationRate: 'k-rate' }]; }
+  static get parameterDescriptors() { return [
+    { name: 'amount', defaultValue: 0.5, minValue: 0, maxValue: 1, automationRate: 'k-rate' },
+    { name: 'hz', defaultValue: 5000, minValue: 1000, maxValue: 12000, automationRate: 'k-rate' },
+  ]; }
 
   constructor() {
     super();
@@ -113,15 +116,21 @@ registerProcessor('hiss', class extends Effect {
     this.high = 0;
     this.all = 0;
     this.gain = 1;
-    // High pass at 5 kHz.
-    const w = (2 * Math.PI * 5000) / sampleRate;
+  }
+
+  /** High pass at this frequency. */
+  from(hz) {
+    if (hz === this.hz) return;
+    this.hz = hz;
+    const w = (2 * Math.PI * hz) / sampleRate;
     const n = 1 + Math.sin(w) / Math.SQRT2;
     this.b = (1 + Math.cos(w)) / 2 / n;
     this.a1 = (-2 * Math.cos(w)) / n;
     this.a2 = (1 - Math.sin(w) / Math.SQRT2) / n;
   }
 
-  process([input], [output], { amount: [amount] }) {
+  process([input], [output], { amount: [amount], hz: [hz] }) {
+    this.from(hz);
     const size = output[0].length;
     const [fast, slow] = [1 - Math.exp(-1 / (0.002 * sampleRate)), 1 - Math.exp(-1 / (0.03 * sampleRate))];
     for (let i = 0; i < size; i++) {
@@ -150,11 +159,79 @@ registerProcessor('hiss', class extends Effect {
   }
 });
 
-/** Makes the sound louder, but never lets it over -1 dB. It hears 3 ms ahead, so a loud moment is turned down before it comes. */
+const decibel = (v) => 20 * Math.log10(v + 1e-9);
+const values = (all) => Object.entries(all).map(([name, [defaultValue, minValue, maxValue]]) => ({ name, defaultValue, minValue, maxValue, automationRate: 'k-rate' }));
+/** How far a value goes to its goal with each sample, to be nearly there after this time. */
+const pace = (seconds) => 1 - Math.exp(-1 / (Math.max(seconds, 1e-4) * sampleRate));
+
+/** Both sides are turned up and down together, by how loud the louder one is. `next` gives the change in decibel. */
+class Turner extends Effect {
+  constructor() {
+    super();
+    this.high = 0; // how loud it is now
+    this.db = 0;
+  }
+
+  run([input], [output], fall, next, blend) {
+    const drop = 1 - pace(fall);
+    const size = output[0].length;
+    for (let i = 0; i < size; i++) {
+      let top = 0;
+      for (const data of input) top = Math.max(top, Math.abs(data[i]));
+      this.high = Math.max(top, this.high * drop);
+      const gain = blend(10 ** (next(decibel(this.high)) / 20), (i + 1) / size);
+      for (let c = 0; c < output.length; c++) { const src = input[c] ?? input[0]; output[c][i] = src ? src[i] * gain : 0; }
+    }
+    return !this.gone;
+  }
+}
+
+/** A compressor with its own values. What is louder than `at` only gets louder by 1/ratio. `mix`: how much of it is heard next to the sound as it was. */
+registerProcessor('press', class extends Turner {
+  static get parameterDescriptors() { return values({ mix: [1, 0, 1], at: [-24, -80, 0], ratio: [4, 1, 50], knee: [6, 0, 40], in: [0.005, 0, 1], out: [0.15, 0, 5], gain: [0, -24, 36] }); }
+
+  process(input, output, p) {
+    const [at, ratio, knee, gain, mix] = [p.at[0], p.ratio[0], p.knee[0], p.gain[0], p.mix[0]];
+    const [down, up] = [pace(p.in[0]), pace(p.out[0])];
+    const from = this.last ?? { gain, mix };
+    this.last = { gain, mix };
+    return this.run(input, output, 0.02, (level) => {
+      const over = level - at;
+      const part = over <= -knee / 2 ? 0 : over >= knee / 2 ? over : (over + knee / 2) ** 2 / (2 * knee);
+      const want = -part * (1 - 1 / ratio);
+      this.db += (want - this.db) * (want < this.db ? down : up);
+      return this.db;
+    }, (turned, k) => {
+      const m = from.mix + (mix - from.mix) * k;
+      return 1 - m + m * turned * 10 ** ((from.gain + (gain - from.gain) * k) / 20);
+    });
+  }
+});
+
+/** Makes the pauses quieter. `slope` 0: all of them by `floor`. 1: the quieter they are, the more. */
+registerProcessor('gate', class extends Turner {
+  static get parameterDescriptors() { return values({ floor: [0, -80, 0], slope: [0, 0, 1], at: [-45, -90, 0], in: [0.002, 0, 1], hold: [0.1, 0, 2], out: [0.15, 0, 5] }); }
+
+  process(input, output, p) {
+    const [floor, slope, at] = [p.floor[0], p.slope[0], p.at[0]];
+    const [up, down] = [pace(p.in[0]), pace(p.out[0])];
+    const hold = p.hold[0] * sampleRate;
+    return this.run(input, output, 0.01, (level) => {
+      // Once open it closes 3 dB lower. Else it would flutter at the edge.
+      if (level >= at - (this.open ? 3 : 0)) { this.open = true; this.wait = hold; } else if (!(--this.wait > 0)) this.open = false;
+      const want = this.open ? 0 : slope ? Math.max(floor, Math.min(0, level - at)) : floor;
+      this.db += (want - this.db) * (want > this.db ? up : down);
+      return this.db;
+    }, (gain) => gain);
+  }
+});
+
+/** Makes the sound louder, but never lets it over `top`, normally -1 dB. It hears 3 ms ahead, so a loud moment is turned down before it comes. */
 registerProcessor('limit', class extends Effect {
   static get parameterDescriptors() { return [
     { name: 'drive', defaultValue: 1, minValue: 1, maxValue: 16, automationRate: 'k-rate' },
     // 1 with keyframes: then the first 5% of the amount bring the limiter in, so it is like not there at 0.
+    { name: 'top', defaultValue: -1, minValue: -24, maxValue: 0, automationRate: 'k-rate' },
     { name: 'moves', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' },
   ]; }
 
@@ -169,13 +246,13 @@ registerProcessor('limit', class extends Effect {
     this.gain = 1;
   }
 
-  process([input], [output], { drive: [drive], moves: [moves] }) {
+  process([input], [output], { drive: [drive], moves: [moves], top: [most] }) {
     const { size, need, soft } = this;
     const now = { drive, part: moves ? Math.min(1, Math.log10(drive) * (20 / 18 / 0.05)) : 1 };
     const { drive: drive0, part: part0 } = this.last ?? now; // from there in a straight line, because steps would be heard
     this.last = now;
     const back = 1 - Math.exp(-1 / (0.08 * sampleRate));
-    const top = 10 ** (-1 / 20);
+    const top = 10 ** (most / 20);
     for (let i = 0; i < output[0].length; i++) {
       const k = (i + 1) / output[0].length;
       const by = drive0 + (drive - drive0) * k;

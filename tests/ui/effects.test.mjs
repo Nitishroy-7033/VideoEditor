@@ -124,39 +124,44 @@ describe('effects', { concurrency: 3 }, () => {
     await two.ed((e) => e.change((p) => ({ ...p, ratio: '1:1' })));
     await two.view('Effects');
     await two.seek(0);
-    await two.ed((e) => e.addEffect('pixel', 'Pixelate'));
-    await two.pick('Place of the effect', 'circle');
+    await two.ed((e) => e.setEffectTo('layer'));
+    await two.ed((e) => e.addEffect('pixel'));
+    await two.addMask('Circle');
     await two.seek(1);
     await button(two, 'A face').click();
-    await two.page.waitForFunction(() => window.editor.item?.auto?.['mask.x']?.length > 1, null, { timeout: 60000 });
-    const xs = await two.ed((e) => e.item.auto['mask.x'].map((s) => s.value));
+    const path = await two.ed((e) => `masks.${e.item.masks[0].id}`);
+    await two.page.waitForFunction((p) => window.editor.item?.auto?.[`${p}.x`]?.length > 1, path, { timeout: 60000 });
+    const xs = await two.ed((e, p) => e.item.auto[`${p}.x`].map((s) => s.value), path);
     assert.ok(near(xs[0] - xs.at(-1), (60 * 1.9) / 360, 0.05), `the face goes left by ${xs[0] - xs.at(-1)}`);
-    const place = await two.ed((e) => [e.item.auto['mask.x'][0].value, e.item.auto['mask.y'][0].value]);
+    const place = await two.ed((e, p) => [e.item.auto[`${p}.x`][0].value, e.item.auto[`${p}.y`][0].value], path);
     assert.ok(near(place[0], 0.77, 0.1) && near(place[1], 0.3, 0.12), `the mask went to the face: ${place}`);
     await two.shot('follow-face');
     await two.healthy();
     await two.page.context().close();
   });
 
-  test('a mask is drawn with a line and corner by corner', async () => {
+  test('a mask is drawn with a free line and corner by corner', async () => {
     const app = await openApp(browser, { files: ['green.mp4'] });
     await app.ed((e) => { e.change((p) => ({ ...p, background: { ...p.background, color: '#0000FF' } })); e.setSelected(e.project.items[0].id); });
     await app.view('Effects');
     await app.page.getByRole('tab', { name: 'Cutout' }).click();
-    await button(app, 'Draw a shape in the picture').click();
+    await button(app, 'Draw a mask').click();
+    await app.page.keyboard.down('Alt');
     await drag(app, [[0.1, 0.1], [0.5, 0.1], [0.5, 0.9], [0.1, 0.9], [0.1, 0.15]]);
-    await app.page.waitForFunction(() => window.editor.item.mask?.shape === 'path');
+    await app.page.keyboard.up('Alt');
+    await app.page.waitForFunction(() => window.editor.item.masks?.[0].shape === 'path');
     assert.ok(alike(await app.color(0.2, 0.5), [0, 177, 64]), 'inside stays');
     assert.ok(alike(await app.color(0.8, 0.5), [0, 0, 255]), 'outside is gone');
-    await button(app, 'Draw a shape in the picture').click();
+    await app.ed((e) => e.edit({ masks: undefined }));
+    await button(app, 'Draw a mask').click();
     await app.page.locator('.scene__draw').waitFor();
     const r = await app.page.locator('.scene').boundingBox();
     for (const [x, y] of [[0.6, 0.2], [0.95, 0.2], [0.95, 0.9], [0.6, 0.9], [0.6, 0.2]]) await app.page.mouse.click(r.x + x * r.width, r.y + y * r.height);
-    await app.page.waitForFunction(() => window.editor.item.mask.points.length === 4);
+    await app.page.waitForFunction(() => window.editor.item.masks?.[0].points.length === 4);
     assert.ok(alike(await app.color(0.8, 0.5), [0, 177, 64]), 'the new shape shows');
     assert.ok(alike(await app.color(0.2, 0.5), [0, 0, 255]));
     assert.ok(alike(await app.color(0.56, 0.5), [0, 0, 255]));
-    await app.ed((e) => e.edit({ mask: { ...e.item.mask, grow: 60 } }));
+    await app.ed((e) => e.edit({ masks: [{ ...e.item.masks[0], grow: 60 }] }));
     await app.page.waitForTimeout(300);
     assert.ok(!alike(await app.color(0.56, 0.5), [0, 0, 255]), 'the edge moved out');
     await app.shot('mask-drawn');
@@ -204,7 +209,7 @@ describe('effects', { concurrency: 3 }, () => {
     const plain = await look();
     for (const [id, name] of [['flare', 'Lens flare'], ['fisheye', 'Fisheye'], ['lens', 'Color fringe']]) {
       await app.page.getByRole('button', { name, exact: true }).click();
-      await app.ed((e) => e.edit({ effect: { ...e.item.effect, amount: 100 } }));
+      await app.ed((e) => e.edit({ effects: [{ ...e.item.effects.at(-1), amount: 100 }] })); // only the new one
       await app.seek(1.02);
       assert.notEqual(await look(), plain, name);
       await app.shot(`effect-${id}`);
@@ -219,11 +224,13 @@ describe('effects', { concurrency: 3 }, () => {
     await app.ed((e) => e.setSelected(e.project.items[0].id));
     await app.page.waitForTimeout(300);
     await app.page.getByRole('button', { name: 'Cutout' }).click();
-    await app.pick('Mask shape', 'circle');
+    await app.addMask('Circle');
     await app.page.waitForTimeout(300);
     await app.shot('phone-cutout');
-    await button(app, 'Draw a shape in the picture').click();
+    await button(app, 'Draw a mask').click();
     await app.shot('phone-draw');
+    await drag(app, [[0.1, 0.1], [0.5, 0.1], [0.5, 0.9], [0.1, 0.9], [0.1, 0.15]]);
+    await app.page.waitForFunction(() => window.editor.item.masks.length === 2);
     await app.healthy();
     await app.page.context().close();
   });

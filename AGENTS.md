@@ -2,6 +2,17 @@
 
 Video editor: one React UI for desktop (Electron) and Android (Capacitor). How it works: `docs/editor-plan.md`.
 
+## Every new feature has its own folder
+
+A new feature goes to `src/features/<name>/`: its screen, state, pure logic and helpers together. Example: `src/features/record/`.
+
+- `index.ts` is its only door. Code outside the feature imports from there, never from a file inside.
+- A feature may use the shared code: `src/model`, `src/engine`, `src/platform`, `src/data`, `src/design`, `src/components`, `src/editor/ui.tsx`. It does not import from inside another feature.
+- Existing files only get the few lines that connect it. Do not grow `useEditor.ts` with the logic of a feature.
+- Its part in Electron is its own file in `electron/`, connected in `main.cjs`. Its tests are `tests/<name>*.test.ts`.
+- Styles stay in the files that `DESIGN.md` names, under a heading with the name of the feature.
+- Code that exists stays where it is. Move it only when a feature takes it over, or when the user asks.
+
 ## Every change of the screen follows the design system
 
 Read `DESIGN.md` **before** you write or change any `.tsx` or `.css`. In short:

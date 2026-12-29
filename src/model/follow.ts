@@ -1,4 +1,5 @@
 // Turns the way of a tracked thing into keyframes. They are normal keyframes, so everything can be changed afterwards.
+import { maskOf } from './masks.ts';
 import { clamp, endOf, type Item, type Stop } from './project.ts';
 
 /** Where the thing is at a time of the project. x and y are 0 to 1 of the scene, `size` is 1 at the start. */
@@ -43,24 +44,22 @@ export function followKeys(item: Item, spots: Spot[], now: number, grow: boolean
   } };
 }
 
-/** The same for the mask of the clip. The spots are places in its own picture here. */
-export function followMask(item: Item, spots: Spot[], now: number, grow: boolean): Partial<Item> {
-  if (!item.mask) return {};
+/** The same for one mask of the clip. The spots are places in its own picture here. */
+export function followMask(item: Item, id: string, spots: Spot[], now: number, grow: boolean): Partial<Item> {
+  const mask = maskOf(item, id);
+  if (!mask) return {};
+  const path = `masks.${id}`;
   const here = spots.reduce((a, b) => (Math.abs(b.time - now) < Math.abs(a.time - now) ? b : a));
-  const { x, y, w, h } = item.mask;
+  const { x, y, w, h } = mask;
   const few = fewer(spots);
   const stops = (value: (s: Spot) => number) => stopsOf(few, item.at, value);
-  return { auto: { ...item.auto, 'mask.x': stops((s) => x + s.x - here.x), 'mask.y': stops((s) => y + s.y - here.y), ...(grow && { 'mask.w': stops((s) => (w * s.size) / here.size), 'mask.h': stops((s) => (h * s.size) / here.size) }) } };
+  return { auto: { ...item.auto, [`${path}.x`]: stops((s) => x + s.x - here.x), [`${path}.y`]: stops((s) => y + s.y - here.y), ...(grow && { [`${path}.w`]: stops((s) => (w * s.size) / here.size), [`${path}.h`]: stops((s) => (h * s.size) / here.size) }) } };
 }
 
-/** A drawn line as a mask: its box, and the points inside this box from -1 to 1. */
-export function drawnMask(points: [number, number][]): { x: number; y: number; w: number; h: number; points: [number, number][] } {
-  const xs = points.map((p) => p[0]);
-  const ys = points.map((p) => p[1]);
-  const [l, r, t, b] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const [w, h] = [Math.max(0.01, r - l), Math.max(0.01, b - t)];
-  const [x, y] = [(l + r) / 2, (t + b) / 2];
-  return { x, y, w, h, points: points.map(([px, py]) => [((px - x) / w) * 2, ((py - y) / h) * 2]) };
+/** The place of an effect, as of a flare or a twirl, goes to the thing itself. */
+export function followEffect(item: Item, id: string, spots: Spot[]): Partial<Item> {
+  const few = fewer(spots);
+  return { auto: { ...item.auto, [`effects.${id}.x`]: stopsOf(few, item.at, (s) => clamp(s.x, 0, 1)), [`effects.${id}.y`]: stopsOf(few, item.at, (s) => clamp(s.y, 0, 1)) } };
 }
 
 /** A way drawn in the scene as keyframes over the whole clip, at an even speed. */

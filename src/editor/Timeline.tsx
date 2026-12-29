@@ -3,14 +3,19 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { Icon } from '../components/Icon';
 import { PEAKS_PER_SECOND, type Media } from '../model/media';
 import { addTrack, chapterTime, clamp, closeGapAt, closeGaps, copyTrack, endOf, HIGHEST, insertItems, isLocked, removeChapter, updateChapter, isOnly, type Item, itemById, keyTimes, kindFor, lengthOf, LOWEST, moveTrack, onlyTrack, removeTrack, sourceAt, spansOf, totalLength, type Track, type TrackKind, trimLinked, updateTrack, withLinks } from '../model/project';
+import { filmed } from '../model/speakers';
 import { rangeOf, setRange } from '../model/output';
 import { canSlip, rippleTrim, rollEdit, slideItem, slipItem } from '../model/trims';
 import { token } from './look';
 import { mediaItem, onTime, type Editor } from './useEditor';
 import { VolumeLine } from './VolumeLine';
-import { IconButton, Menu, MenuItem, Pop } from './ui';
+import { IconButton, Menu, MenuItem, Pop, Range } from './ui';
 import { copyChapters } from './chapters';
-import { SyncDialog, VoiceDialog } from './audioPanels';
+import { SyncDialog, SyncDoubt, VoiceDialog } from './audioPanels';
+import { SourceMenu } from './LiveStudio';
+import { SpeakerDialog } from './speakerCut';
+import { passed, type Clock } from '../features/record';
+import type { LivePart } from './studioTools';
 
 // Pixels for each second. Far in, one frame is wider than the window; far out, hours fit in it.
 export const MIN_ZOOM = 0.05;
@@ -45,6 +50,8 @@ export interface Carry {
   item?: Item;
   /** A transition goes on the clip under the pointer, at the nearer end. */
   transition?: string;
+  /** An effect goes on the clip under the pointer. Without one it becomes a layer: `item`. */
+  effect?: string;
   /** Puts it there. `track` is the layer under the pointer. */
   drop?(at: number, track?: string): void;
 }
@@ -76,7 +83,7 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
 
   const going = ghost ? movers(ghost.id) : [];
   const comingMedia = coming?.media ? ed.library.find((m) => m.id === coming.media) : undefined;
-  const carriedItem = coming?.carry ? carried.carry?.item : undefined;
+  const carriedItem = coming?.carry && !coming.clip ? carried.carry?.item : undefined;
   const comingItem = coming && comingMedia ? { ...mediaItem(project, comingMedia, { at: coming.at, track: coming.track, now: engine.time, stillLength: settings.stillLength }), id: COMING }
     : coming && carriedItem ? { ...carriedItem, at: coming.at, track: coming.track ?? '', id: COMING } : null;
   const comingClip = coming?.clip ? itemById(project, coming.clip) : undefined;
@@ -84,8 +91,10 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
   const shown = ghost ? insertItems(project, placed(ghost)) : comingItem ? insertItems(project, [comingItem]) : project;
   /** Where the dragged clip starts, shown in the ruler. */
   const dropAt = (ghost || comingItem ? itemById(shown, ghost ? ghost.id : COMING)?.at : undefined) ?? coming?.at;
+  const { running } = ed.studio;
+  const [liveEnd, setLiveEnd] = useState(0); // how far the recording that runs has come
   // It grows while a clip is dragged to the end, so there is always more room.
-  const span = Math.max(ed.total + 5, totalLength(shown) + 5, (view.width - head) / zoom);
+  const span = Math.max(ed.total + 5, running ? liveEnd + 10 : 0, totalLength(shown) + 5, (view.width - head) / zoom);
   const width = span * zoom;
 
   const look = useCallback(() => {
@@ -101,6 +110,25 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
     watch.observe(scroller.current!);
     return () => watch.disconnect();
   }, [look]);
+
+  // The recording that runs is followed, as long as its end is in sight.
+  useEffect(() => {
+    if (!running) return setLiveEnd(0);
+    let before = running.at;
+    const el = scroller.current;
+    const wide = () => (el ? el.clientWidth - head : 0);
+    if (el && (before * zoom < el.scrollLeft || before * zoom > el.scrollLeft + wide() - 60)) requestAnimationFrame(() => { el.scrollLeft = before * zoom - wide() * 0.15; });
+    const tick = () => {
+      const end = running.at + passed(running.clock, performance.now());
+      setLiveEnd(end);
+      const right = el ? el.scrollLeft + wide() - 30 : 0;
+      if (el && before * zoom <= right && end * zoom > right && !drag.current) requestAnimationFrame(() => { el.scrollLeft = end * zoom - wide() * 0.6; });
+      before = end;
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [head, running, zoom]);
 
   // The playhead moves without React. While playing, the timeline follows it.
   const showHead = useCallback(() => {
@@ -367,6 +395,12 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
       const side = time < clip.at + lengthOf(clip) / 2 ? 'tIn' : 'tOut';
       return { at: side === 'tIn' ? clip.at : endOf(clip), track: lane, carry: true, clip: clip.id, side };
     }
+    if (carry?.effect) {
+      const time = timeAt(e.clientX);
+      const lane = laneAt(e.clientY);
+      const clip = project.items.find((i) => i.track === lane && i.type !== 'audio' && i.at <= time && endOf(i) > time);
+      if (clip) return { at: clip.at, track: lane, carry: true, clip: clip.id };
+    }
     const item = carry?.item;
     const length = m ? (m.kind === 'image' ? settings.stillLength : m.duration) : item ? lengthOf(item) : 0;
     const at = snap(timeAt(e.clientX), null, length);
@@ -402,7 +436,8 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
     if (carry?.transition) {
       if (place.clip && place.side) ed.dropTransition(place.clip, carry.transition, place.side);
       else ed.say('Drop a transition on a video, picture or text clip');
-    } else if (carry) carry.drop?.(place.at, place.track);
+    } else if (carry?.effect && place.clip) ed.addEffectTo(place.clip, carry.effect);
+    else if (carry) carry.drop?.(place.at, place.track);
     else if (id) ed.addMedia(id, place.at, place.track, {}, true);
     else void ed.importFiles(files, { at: place.at, track: place.track, insert: true });
   }
@@ -508,8 +543,10 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
                   media={i.media ? files.get(i.media) : undefined} selected={chosen.has(i.id)} alone={ed.selection.length === 1 && chosen.has(i.id)} locked={track.locked} mobile={variant === 'mobile'} sound={ed.view === 'audio' && variant === 'desktop' ? ed : undefined}
                   acts={acts} />
               ))}
+              {running && ed.studio.parts.filter((x) => x.track === track.id).map((x) => <LiveClip key={x.id} part={x} run={running} zoom={zoom} view={view} height={track.height ?? (settings.rowHeight || 40)} />)}
               {ed.voiceLive?.track === track.id && <LiveVoice takes={ed.voiceTakes} zoom={zoom} />}
               {coming && !comingItem && !coming.clip && coming.track === track.id && <span className="tl__drop" style={{ left: coming.at * zoom }} />}
+              {comingClip && !coming?.side && comingClip.track === track.id && <span className="tl__droptrans" style={{ left: comingClip.at * zoom, width: lengthOf(comingClip) * zoom }} />}
               {comingClip && coming?.side && comingClip.track === track.id && (() => {
                 const seconds = comingClip[coming.side]?.seconds ?? Math.min(settings.transition, lengthOf(comingClip) / 2);
                 const from = coming.side === 'tIn' ? comingClip.at : endOf(comingClip) - seconds;
@@ -585,6 +622,8 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
         );
       })()}
       {syncing && <SyncDialog ed={ed} onClose={() => setSyncing(false)} />}
+      {ed.studio.asking && <SpeakerDialog ed={ed} onClose={() => ed.studio.setAsking(false)} />}
+      {ed.doubt && <SyncDoubt ed={ed} doubt={ed.doubt} />}
       {ed.voiceAsk && <VoiceDialog ed={ed} onClose={() => ed.setVoiceAsk(false)} />}
     </div>
   );
@@ -639,6 +678,10 @@ function ClipMenu({ ed, time, onSync }: { ed: Editor; time: number; onSync(): vo
 function Head({ ed, track, index, variant, onResize, onMenu }: { ed: Editor; track: Track; index: number; variant: 'desktop' | 'mobile'; onResize(e: React.PointerEvent): void; onMenu(e: React.MouseEvent): void }) {
   const own = ed.project.items.filter((i) => i.track === track.id);
   const only = isOnly(ed.project, track.id);
+  const [linking, setLinking] = useState<{ at: DOMRect; page: Document } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const { source } = track;
+  const there = source && ed.studio.sources.some((s) => s.id === source.device && s.state !== 'failed');
   const set = (patch: Partial<Track>) => ed.change((p) => updateTrack(p, track.id, patch));
   const sound = track.kind === 'audio' || track.kind === 'video';
   const toggle = (key: 'locked' | 'hidden' | 'muted', icon: string, on: string, off: string) => (
@@ -648,7 +691,7 @@ function Head({ ed, track, index, variant, onResize, onMenu }: { ed: Editor; tra
     </button>
   );
   return (
-    <div className="tl__head" onContextMenu={onMenu}>
+    <div className="tl__head" ref={box} onContextMenu={onMenu}>
       {variant === 'desktop' && (
         <>
           {toggle('locked', track.locked ? 'lock' : 'unlock', 'Lock', 'Unlock')}
@@ -656,7 +699,7 @@ function Head({ ed, track, index, variant, onResize, onMenu }: { ed: Editor; tra
           {sound ? toggle('muted', track.muted ? 'mute' : 'volume', 'Mute', 'Unmute') : <span className="ibtn" />}
         </>
       )}
-      <Pop label={`Options for ${track.name}`} className="ibtn" arrow={false} button={<Icon name={KIND_ICON[track.kind]} size={variant === 'desktop' ? 14 : 18} />}>
+      <Pop label={`Options for ${track.name}`} className="ibtn" arrow={false} button={<><Icon name={KIND_ICON[track.kind]} size={variant === 'desktop' ? 14 : 18} />{source && <i className={`tl__source ${there ? 'is-there' : ''}`} title={`Records from ${source.name}${there ? '' : ', not connected'}`} />}</>}>
         <input className="pop__name" aria-label="Name of the layer" defaultValue={track.name} maxLength={40}
           onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); }}
           onBlur={(e) => { const name = e.target.value.trim(); if (name && name !== track.name) set({ name }); }} />
@@ -670,6 +713,8 @@ function Head({ ed, track, index, variant, onResize, onMenu }: { ed: Editor; tra
         <div className="pop__row" role="group" aria-label="Height">
           {HEIGHTS.map(([name, height]) => <button key={name} type="button" className={track.height === height ? 'is-active' : ''} onClick={() => set({ height })}>{name}</button>)}
         </div>
+        {sound && !track.cut && <MenuItem icon="live" disabled={!!ed.studio.running} onClick={() => setLinking({ at: box.current!.getBoundingClientRect(), page: box.current!.ownerDocument })}>{source ? `Records from ${source.name}…` : 'Record from a device…'}</MenuItem>}
+        {(track.cut || track.source?.picture) && <MenuItem icon="split" disabled={!!ed.studio.running || !!ed.working || filmed(ed.project).length < 2} onClick={() => ed.studio.setAsking(true)}>Cut by who speaks…</MenuItem>}
         <MenuItem icon={only ? 'eye' : 'eyeOff'} disabled={ed.project.tracks.length < 2} onClick={() => ed.change((p) => onlyTrack(p, track.id))}>{only ? 'Show all layers' : 'Show only this layer'}</MenuItem>
         <MenuItem icon="cursor" disabled={!own.length} onClick={() => ed.select(own.map((i) => i.id))}>Select all clips</MenuItem>
         <MenuItem icon="shrink" disabled={!own.length || track.locked} onClick={() => ed.change((p) => closeGaps(p, track.id))}>Close all gaps</MenuItem>
@@ -679,6 +724,11 @@ function Head({ ed, track, index, variant, onResize, onMenu }: { ed: Editor; tra
         <MenuItem icon="down" disabled={index === ed.project.tracks.length - 1} onClick={() => ed.change((p) => moveTrack(p, track.id, 1))}>Move down</MenuItem>
         <MenuItem icon="trash" disabled={track.locked} onClick={() => ed.change((p) => removeTrack(p, track.id))}>Delete layer</MenuItem>
       </Pop>
+      {linking && <SourceMenu ed={ed} track={track} {...linking} onClose={() => setLinking(null)} />}
+      {variant === 'desktop' && sound && ed.view === 'audio' && (
+        <span className="tl__gain"><Range label={`Layer volume: ${track.name}`} title="Volume of the layer. Double-click for normal" max={2} step={0.01} value={track.volume ?? 1}
+          onChange={(volume) => ed.change((p) => updateTrack(p, track.id, { volume }), `${track.id}:volume`)} onReset={() => set({ volume: undefined })} /></span>
+      )}
       {variant === 'desktop' && <span className="tl__name" title={track.name}>{track.name}</span>}
       <span className="tl__resize" title="Drag to change the height, double-click for the normal height" data-resize={track.name}
         onPointerDown={onResize} onDoubleClick={() => set({ height: undefined })} />
@@ -707,10 +757,10 @@ const Clip = memo(function Clip({ item, at, zoom, view, moving, media, selected,
       style={{ left, width }} data-item={item.id} title={name} onPointerDown={(e) => acts.down(e, item, locked)} onClick={(e) => { e.stopPropagation(); if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') acts.tap(item); }}
     >
       {picture && to > from && <Film item={item} media={media} zoom={zoom} from={from} to={to} height={height} />}
-      {(item.type === 'audio' || item.type === 'video') && to > from && !!media?.peaks.length && <Wave item={item} peaks={media.peaks} zoom={zoom} from={from} to={to} />}
+      {(item.type === 'audio' || item.type === 'video') && to > from && !!media?.peaks.length && <Wave item={item} peaks={media.peaks} sides={media.sides} zoom={zoom} from={from} to={to} />}
       {item.type === 'text' || item.type === 'effect' ? (
         <span className="clip__label"><span className="clip__ico"><Icon name={KIND_ICON[item.type]} size={12} /></span><span className="clip__text">{name}</span></span>
-      ) : (!mobile || item.type === 'audio') && <span className="clip__tag">{name}{item.ramp ? ' · ramp' : item.speed !== 1 && ` · ${Math.round(item.speed * 100) / 100}×`}</span>}
+      ) : (!mobile || item.type === 'audio') && <span className="clip__tag">{name}{item.ramp ? ' · ramp' : Math.abs(item.speed - 1) > 0.001 && ` · ${Math.round(item.speed * 100) / 100}×`}</span>}
       {item.link && <span className="clip__link" title="Linked"><Icon name="link" size={11} /></span>}
       {item.tIn && <span className="clip__fade" style={{ width: Math.min(width, item.tIn.seconds * zoom) }} />}
       {item.tOut && <span className="clip__fade clip__fade--out" style={{ width: Math.min(width, item.tOut.seconds * zoom) }} />}
@@ -740,6 +790,55 @@ function Film({ item, media, zoom, from, to, height }: { item: Item; media?: Med
     tiles.push(<img key={i} src={media.frames[n]} alt="" draggable={false} style={{ left: i * TILE, width: TILE }} />);
   }
   return <span className="clip__film">{tiles}</span>;
+}
+
+const SHOTS = 120; // pictures of a clip that is recorded. When there are more, every second one goes
+/** A device while it is recorded: the clip grows, and pictures of it come in. */
+function LiveClip({ part, run, zoom, view, height }: { part: LivePart; run: { at: number; clock: Clock }; zoom: number; view: { left: number; width: number }; height: number }) {
+  const [, tick] = useState(0);
+  const film = useRef<{ shots: string[]; every: number; shape: number }>({ shots: [], every: 1, shape: 16 / 9 });
+  const over = part.long !== undefined;
+  useEffect(() => {
+    if (over) return;
+    const timer = setInterval(() => tick((n) => n + 1), 200);
+    return () => clearInterval(timer);
+  }, [over]);
+  const { stream, picture, at } = part;
+  useEffect(() => {
+    if (!picture || over) return;
+    const el = document.createElement('video');
+    el.muted = true;
+    el.srcObject = stream;
+    void el.play().catch(() => {});
+    const canvas = document.createElement('canvas');
+    const timer = setInterval(() => {
+      const f = film.current;
+      const now = run.at + passed(run.clock, performance.now()) - at;
+      if (!el.videoWidth || now < f.shots.length * f.every) return;
+      f.shape = el.videoWidth / el.videoHeight;
+      canvas.height = 72;
+      canvas.width = Math.round(72 * f.shape);
+      canvas.getContext('2d')!.drawImage(el, 0, 0, canvas.width, canvas.height);
+      const shot = canvas.toDataURL('image/webp', 0.6);
+      while (f.shots.length * f.every <= now) f.shots.push(shot);
+      if (f.shots.length > SHOTS) { f.shots = f.shots.filter((_, i) => i % 2 === 0); f.every *= 2; }
+    }, 250);
+    return () => { clearInterval(timer); el.srcObject = null; };
+  }, [stream, picture, over, run, at]);
+  const long = part.long ?? Math.max(0, run.at + passed(run.clock, performance.now()) - at);
+  const width = Math.max(2, long * zoom);
+  const { shots, every, shape } = film.current;
+  const wide = Math.round(clamp(height * shape, 40, 240));
+  const from = clamp(view.left - 100 - at * zoom, 0, width);
+  const to = clamp(view.left + view.width + 300 - at * zoom, 0, width);
+  const tiles = [];
+  if (shots.length) for (let i = Math.floor(from / wide); i * wide < to; i++) tiles.push(<img key={i} src={shots[Math.min(shots.length - 1, Math.floor((((i + 0.5) * wide) / zoom) / every))]} alt="" draggable={false} style={{ left: i * wide, width: wide }} />);
+  return (
+    <span className={`clip clip--${picture ? 'video' : 'audio'} clip--live`} style={{ left: at * zoom, width }} aria-label={`${part.name}, ${over ? 'recorded' : 'recording'}`}>
+      {!!tiles.length && <span className="clip__film">{tiles}</span>}
+      <span className="clip__live">{!over && <i />}{part.name}</span>
+    </span>
+  );
 }
 
 /** The voice over while it is recorded: each take grows from where it started, with its wave, as the sound comes in. */
@@ -780,7 +879,8 @@ function LiveTake({ at, peaks, count, zoom, last }: { at: number; peaks: number[
   );
 }
 
-function Wave({ item, peaks, zoom, from, to }: { item: Item; peaks: number[]; zoom: number; from: number; to: number }) {
+/** `sides`: a stereo sound gets a line for the left side and one for the right side below it. */
+function Wave({ item, peaks, sides, zoom, from, to }: { item: Item; peaks: number[]; sides?: [number[], number[]]; zoom: number; from: number; to: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const width = Math.ceil(to - from);
   const { start, speed, volume, type, ramp } = item;
@@ -793,12 +893,16 @@ function Wave({ item, peaks, zoom, from, to }: { item: Item; peaks: number[]; zo
     for (let x = 0; x < width; x += 3) {
       const a = Math.floor(sourceAt(item, (from + x) / zoom) * PEAKS_PER_SECOND);
       const perBar = sourceAt(item, (from + x + 3) / zoom) * PEAKS_PER_SECOND - a;
-      let top = 0;
-      for (let i = a; i < a + Math.max(1, perBar); i++) top = Math.max(top, peaks[i] ?? 0);
-      const h = Math.max(1, Math.min(1, top * volume) * 32);
-      ctx.fillRect(x, 16 - h / 2, 2, h);
+      const lines = sides ?? [peaks];
+      const high = 32 / lines.length;
+      lines.forEach((line, n) => {
+        let top = 0;
+        for (let i = a; i < a + Math.max(1, perBar); i++) top = Math.max(top, line[i] ?? 0);
+        const h = Math.max(1, Math.min(1, top * volume) * (sides ? high - 1 : high));
+        ctx.fillRect(x, high * (n + 0.5) - h / 2, 2, h);
+      });
     }
-  }, [width, from, peaks, zoom, start, speed, volume, type, ramp]);
+  }, [width, from, peaks, sides, zoom, start, speed, volume, type, ramp]);
   return <canvas ref={ref} className="clip__wave" style={{ left: from, width }} />;
 }
 

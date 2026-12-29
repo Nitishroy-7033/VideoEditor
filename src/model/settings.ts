@@ -40,13 +40,18 @@ export interface Settings {
   autoQuality: boolean;
   /** Shows how many pictures a second the preview plays. */
   frameMeter: boolean;
-  guides: 'none' | 'thirds' | 'center' | 'safe';
+  guides: 'none' | 'thirds' | 'center' | 'safe' | 'shorts' | 'reels' | 'tiktok';
   previewSnap: boolean;
   /** Rulers at the preview, and the own guide lines of the project. */
   rulers: boolean;
   time: 'frames' | 'tenths' | 'seconds';
   frameStep: number;
   secondStep: number;
+  /** The sound panel: only what is needed every day, or everything. */
+  soundMode: 'basic' | 'advanced';
+  /** Built-in sounds by name: marked with a star, and the last ones that were used. */
+  starSounds: string[];
+  lastSounds: string[];
   /* New clips and projects */
   stillLength: number;
   textLength: number;
@@ -77,7 +82,7 @@ export interface Settings {
 export const DEFAULTS: Settings = {
   version: 2, accent: '#E0B65A', tone: 'dark', gap: 8, round: 100, size: 100, motion: true,
   snap: true, snapPixels: 8, edgeSpeed: 1, rowHeight: 0, follow: 'page', wheel: 'scroll', film: true, waves: true, proxies: true, closeGap: false, chapterLane: false, overview: true,
-  volume: 1, loop: false, previewShort: 720, autoQuality: true, frameMeter: false, guides: 'none', previewSnap: true, rulers: false, time: 'frames', frameStep: 1, secondStep: 1,
+  volume: 1, loop: false, previewShort: 720, autoQuality: true, frameMeter: false, guides: 'none', previewSnap: true, rulers: false, time: 'frames', frameStep: 1, secondStep: 1, soundMode: 'basic', starSounds: [], lastSounds: [],
   stillLength: 4, textLength: 4, effectLength: 4, transition: 0.6, font: 'Segoe UI', textColor: '#FFFFFF', ratio: '16:9', fitRatio: true, start: 'home',
   exportShort: 1080, exportFps: 30, exportQuality: 'good', exportName: 'project', exportShow: false, chapterFile: true, output: {},
   noteSeconds: 5, keys: {},
@@ -86,9 +91,9 @@ export const DEFAULTS: Settings = {
 /** The values that can be chosen, or the lowest and the highest number. */
 export const CHOICES = {
   tone: ['dark', 'grey', 'black', 'blue', 'light'], size: [80, 90, 100, 110, 125, 150], rowHeight: [26, 0, 52], follow: ['page', 'center', 'off'],
-  wheel: ['scroll', 'sideways', 'zoom'], previewShort: [360, 480, 720, 1080], guides: ['none', 'thirds', 'center', 'safe'], time: ['frames', 'tenths', 'seconds'],
+  wheel: ['scroll', 'sideways', 'zoom'], previewShort: [360, 480, 720, 1080], guides: ['none', 'thirds', 'center', 'safe', 'shorts', 'reels', 'tiktok'], time: ['frames', 'tenths', 'seconds'],
   start: ['home', 'last', 'new'], ratio: ['16:9', '9:16', '1:1', '4:5', '4:3', '3:2', '21:9'],
-  exportQuality: ['small', 'good', 'best'], exportName: ['project', 'date'],
+  exportQuality: ['small', 'good', 'best'], exportName: ['project', 'date'], soundMode: ['basic', 'advanced'],
 } as const;
 export const RANGES = {
   gap: [0, 16], round: [0, 200], snapPixels: [2, 30], edgeSpeed: [0.25, 3], volume: [0, 1], frameStep: [1, 30], secondStep: [0.5, 30],
@@ -107,7 +112,8 @@ export function cleanSettings(raw: unknown): Settings {
     if (key === 'keys' || key === 'output' || key === 'version' || (key === 'accent' && wasNormal) || typeof v !== typeof normal) continue;
     const range = (RANGES as unknown as Record<string, [number, number]>)[key];
     const choices = (CHOICES as unknown as Record<string, unknown[]>)[key];
-    if (range) { if (Number.isFinite(v)) out[key] = Math.max(range[0], Math.min(range[1], v as number)); }
+    if (Array.isArray(normal)) { if (Array.isArray(v)) out[key] = v.filter((x) => typeof x === 'string' && x.length < 60).slice(0, 200); }
+    else if (range) { if (Number.isFinite(v)) out[key] = Math.max(range[0], Math.min(range[1], v as number)); }
     else if (choices) { if (choices.includes(v)) out[key] = v; }
     else if (key === 'accent' || key === 'textColor') { if (/^#[0-9a-f]{6}$/i.test(v as string)) out[key] = v; }
     else if (key === 'font') { if (/^[\w -]{1,60}$/.test(v as string)) out[key] = v; }
@@ -158,7 +164,8 @@ export const ACTIONS = [
   { id: 'viewAudio', group: 'View', name: 'Audio screen', key: 'Alt+2' },
   { id: 'viewColor', group: 'View', name: 'Color screen', key: 'Alt+3' },
   { id: 'viewEffects', group: 'View', name: 'Effects screen', key: 'Alt+4' },
-  { id: 'viewExport', group: 'View', name: 'Export screen', key: 'Alt+5' },
+  { id: 'viewSubtitles', group: 'View', name: 'Subtitles screen', key: 'Alt+5' },
+  { id: 'viewExport', group: 'View', name: 'Export screen', key: 'Alt+6' },
   { id: 'select', group: 'View', name: 'Select tool', key: 'V' },
   { id: 'cut', group: 'View', name: 'Cut tool', key: 'C' },
   { id: 'ripple', group: 'View', name: 'Ripple trim tool', key: 'B' },
@@ -168,7 +175,18 @@ export const ACTIONS = [
   { id: 'snap', group: 'View', name: 'Snapping on or off', key: 'N' },
   { id: 'zoomIn', group: 'View', name: 'Zoom in the timeline', key: '+' },
   { id: 'zoomOut', group: 'View', name: 'Zoom out the timeline', key: '-' },
+  { id: 'fitPreview', group: 'View', name: 'Show the whole preview again', key: '0' },
   { id: 'rulers', group: 'View', name: 'Rulers and guide lines on or off', key: 'Shift+R' },
+  { id: 'studio', group: 'View', name: 'Live studio', key: 'Shift+C' },
+  { id: 'camera1', group: 'Cameras', name: 'Show camera 1', key: '1' },
+  { id: 'camera2', group: 'Cameras', name: 'Show camera 2', key: '2' },
+  { id: 'camera3', group: 'Cameras', name: 'Show camera 3', key: '3' },
+  { id: 'camera4', group: 'Cameras', name: 'Show camera 4', key: '4' },
+  { id: 'camera5', group: 'Cameras', name: 'Show camera 5', key: '5' },
+  { id: 'camera6', group: 'Cameras', name: 'Show camera 6', key: '6' },
+  { id: 'camera7', group: 'Cameras', name: 'Show camera 7', key: '7' },
+  { id: 'camera8', group: 'Cameras', name: 'Show camera 8', key: '8' },
+  { id: 'camera9', group: 'Cameras', name: 'Show camera 9', key: '9' },
   { id: 'save', group: 'Project', name: 'Save now', key: 'Ctrl+S' },
   { id: 'export', group: 'Project', name: 'Export', key: 'Ctrl+E' },
   { id: 'settings', group: 'Project', name: 'Settings', key: 'Ctrl+,' },

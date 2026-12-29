@@ -22,7 +22,10 @@ test('the said word follows the clip through cut, trim and a changed text', () =
   p = P.trimItem(p, item.id, 'l', 3.5);
   assert.equal(wordAt(captionsOf(p)[0], 0), 1); // at 3.5 s "two" is said
   const [cut, second] = P.splitItem(p, item.id, 5)!;
-  assert.equal(wordAt(P.itemById(cut, second)!, 0.1), 3);
+  // Each half keeps only the words that are said in it.
+  assert.deepEqual([item.id, second].map((id) => P.itemById(cut, id)!.text!.content), ['one two three', 'four']);
+  assert.equal(wordAt(P.itemById(cut, second)!, 0.1), 0);
+  assert.equal(wordAt(P.itemById(cut, item.id)!, 0.6), 2);
   // Another number of words: the known times do not fit any more, so they are spread evenly.
   const other = P.updateItem(p, item.id, { text: { ...style, content: 'a b' } });
   const last = captionsOf(other)[0];

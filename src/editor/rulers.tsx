@@ -39,24 +39,24 @@ export function useGuidePull(ed: Editor, scene: RefObject<HTMLElement | null>, s
 type Puller = ReturnType<typeof useGuidePull>;
 
 const STEPS = [10, 20, 50, 100, 200, 500, 1000];
-function Scale({ way, length, pixels }: { way: Way; length: number; pixels: number }) {
+function Scale({ way, length, pixels, by }: { way: Way; length: number; pixels: number; by: number }) {
   const marks = useMemo(() => {
     const step = STEPS.find((s) => (s * length) / pixels >= 44) ?? 2000;
     return Array.from({ length: Math.floor((pixels / step) * 5) + 1 }, (_, i) => [(i * step) / 5, i % 5 === 0] as const);
   }, [length, pixels]);
   return (
-    <span className="ruler__scale" style={way === 'x' ? { width: length } : { height: length }} aria-hidden>
+    <span className="ruler__scale" style={way === 'x' ? { width: length, left: by } : { height: length, top: by }} aria-hidden>
       {marks.map(([at, large]) => <i key={at} className={large ? 'is-large' : ''} style={{ [way === 'x' ? 'left' : 'top']: `${(at / pixels) * 100}%` }}>{large && <b>{at}</b>}</i>)}
     </span>
   );
 }
 
-/** The upper ruler counts from left to right and gives lying lines, the left one gives standing lines. */
-export function Rulers({ w, h, scale, grip }: { w: number; h: number; scale: [number, number]; grip: Puller['grip'] }) {
+/** `x` and `y`: how far the scene is moved away from the middle. The upper ruler counts from left to right and gives lying lines, the left one gives standing lines. */
+export function Rulers({ w, h, x, y, scale, grip }: { w: number; h: number; x: number; y: number; scale: [number, number]; grip: Puller['grip'] }) {
   return (
     <>
-      <div className="ruler ruler--top" title="Pull down for a guide line" {...grip('y', null)}><Scale way="x" length={w} pixels={scale[0]} /></div>
-      <div className="ruler ruler--left" title="Pull to the right for a guide line" {...grip('x', null)}><Scale way="y" length={h} pixels={scale[1]} /></div>
+      <div className="ruler ruler--top" title="Pull down for a guide line" {...grip('y', null)}><Scale way="x" length={w} pixels={scale[0]} by={x} /></div>
+      <div className="ruler ruler--left" title="Pull to the right for a guide line" {...grip('x', null)}><Scale way="y" length={h} pixels={scale[1]} by={y} /></div>
       <span className="ruler__corner" />
     </>
   );

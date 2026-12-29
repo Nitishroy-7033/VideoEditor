@@ -1,7 +1,7 @@
 // Parts of the panels for the structure of a video: own ratio, anchor point, corners, layouts, one clip of many, scenes, steady picture.
 import { useState } from 'react';
 import { boxOf } from '../engine/draw';
-import { cellsOf, layoutItems, layoutsFor, placed, setAnchor, toCorner, type Layout } from '../model/arrange';
+import { cellsOf, layoutItems, layoutsFor, PLAIN_SHAPE, placed, setAnchor, toCorner, type Layout } from '../model/arrange';
 import { endOf, isLocked, noAuto, posed, RATIOS, ratioValue, sceneSize, type Item } from '../model/project';
 import { Button, IconButton, IconRow, NumField, Row, Section, SliderRow, SwitchRow } from './ui';
 import { between, keyedOf, type Editor } from './useEditor';
@@ -73,13 +73,13 @@ export function PlaceRow({ ed, item }: { ed: Editor; item: Item }) {
 /** What changes in a clip when its anchor point moves. `item` as it is stored, because every keyframe moves with the point. Its crop, fit and text are taken as they are now. */
 function anchored(ed: Editor, item: Item, x: number, y: number): Partial<Item> {
   const [W, H] = sceneSize(ed.project.ratio);
-  const box = boxOf({ ...posed(item, ed.engine.time), scale: 1 }, ed.media.find((m) => m.id === item.media), W, H);
+  const box = boxOf({ ...posed(item, ed.engine.time), scale: 1, scaleX: undefined, scaleY: undefined }, ed.media.find((m) => m.id === item.media), W, H);
   return box ? setAnchor(item, x, y, [box.w, box.h, W, H]) : {};
 }
 
 /** "Reset" of the place: its keyframes and the anchor point go too. */
 export const resetPlace = (ed: Editor, item: Item) => ed.edit({
-  ...noAuto(item, 'x', 'y', 'scale', 'turn', 'flipX', 'flipY', 'fit'), x: 0.5, y: 0.5, scale: 1, turn: 0, flipX: false, flipY: false, fit: 'fit', ax: undefined, ay: undefined,
+  ...noAuto(item, 'x', 'y', 'scale', 'scaleX', 'scaleY', 'turn', 'skewX', 'skewY', 'flipX', 'flipY', 'fit'), ...PLAIN_SHAPE, x: 0.5, y: 0.5, scale: 1, turn: 0, flipX: false, flipY: false, fit: 'fit', ax: undefined, ay: undefined,
 });
 
 export function AnchorSection({ ed, item }: { ed: Editor; item: Item }) {

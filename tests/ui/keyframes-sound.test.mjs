@@ -135,8 +135,8 @@ test('every effect: 0 is like no effect, no clicks, and all resets take the keyf
   await app.view('Audio');
   await choose(app);
   const plain = samples(await save(app), RATE);
-  for (const name of ['Even volume', 'Equalizer', 'Sound effects']) await section(app, name);
-  const LABELS = { denoise: 'Noise', 'fx.hum': 'Hum', 'fx.wind': 'Wind', 'fx.hiss': 'Sharp S', 'fx.press': 'Compressor', 'fx.limit': 'Limiter', duck: 'Give way', 'eq.low': 'Bass', 'eq.mid': 'Middle', 'eq.high': 'Treble', pitch: 'Pitch', 'fx.reverb': 'Reverb', 'fx.echo': 'Echo', 'fx.chorus': 'Chorus', 'fx.dirt': 'Distortion' };
+  for (const name of ['Even volume', 'Equalizer', 'Gate', 'Left and right', 'Sound effects']) await section(app, name);
+  const LABELS = { denoise: 'Noise', 'fx.hum': 'Hum', 'fx.wind': 'Wind', 'fx.hiss': 'Sharp S', 'fx.press': 'Compressor', 'fx.limit': 'Limiter', duck: 'Give way', 'eq.low': 'Bass', 'eq.mid': 'Middle', 'eq.high': 'Treble', pitch: 'Pitch', 'fx.reverb': 'Reverb', 'fx.echo': 'Echo', 'fx.chorus': 'Chorus', 'fx.dirt': 'Distortion', 'fx.gate': 'Quieter', 'fx.width': 'Width', 'fx.flanger': 'Flanger', 'fx.phaser': 'Phaser', 'fx.excite': 'Exciter', 'fx.room': 'Room echo' };
   await app.seek(0);
   for (const [path, label] of Object.entries(LABELS)) { await diamond(app, label); assert.deepEqual(await stops(app, path), [[0, 0]], label); }
   // Each of them is 0 until 6 s and then comes in until 11 s.
@@ -171,7 +171,7 @@ test('every effect: 0 is like no effect, no clicks, and all resets take the keyf
     assert.ok(path === 'fx.dirt' || bend(data, 5.5, 10.9) < own * 4.5, `${path}: a click of ${bend(data, 5.5, 10.9)}, the tone has ${own}`);
   }
   await app.ed((e, auto) => e.change((q) => ({ ...q, items: q.items.map((i) => ({ ...i, auto })) })), all);
-  for (const name of ['Clean', 'Even volume', 'Equalizer', 'Sound effects']) await app.page.locator('.sect', { has: app.page.getByRole('heading', { name, exact: true }) }).getByRole('button', { name: 'Reset' }).click();
+  for (const name of ['Clean', 'Even volume', 'Equalizer', 'Gate', 'Left and right', 'Sound effects']) await app.page.getByRole('button', { name: `Reset ${name}`, exact: true }).click();
   assert.equal(await app.ed((e) => e.project.items[0].auto), undefined);
   assert.equal(await app.page.getByRole('slider', { name: 'Echo gap s' }).count(), 0);
   const again = samples(await save(app), RATE);

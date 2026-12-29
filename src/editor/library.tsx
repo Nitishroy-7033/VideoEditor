@@ -1,7 +1,7 @@
 // What can be put into a project: files, texts, effects, transitions, projects, templates, brand, shapes and sounds.
-import { useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
-import { BACKGROUNDS, CAPTION_LOOKS, EFFECTS, EMOJI, FONTS, LANGUAGES, NEW_COLORS, SHAPES, SOUNDS, STICKERS, TEXTS, TEMPLATES, TRANSITIONS } from '../data/catalog';
+import { BACKGROUNDS, CAPTION_LOOKS, EFFECT_GROUPS, EFFECTS, EMOJI, FONTS, LANGUAGES, NEW_COLORS, SHAPES, STICKERS, TEXTS, TEMPLATES, TRANSITIONS } from '../data/catalog';
 import { captionsOf } from '../model/captions';
 import { endOf, type Item, MAX_STILL, newItem, noAuto, SHORTEST, updateItem, type TextStyle, posed } from '../model/project';
 import { ACTIONS, keyOf } from '../model/settings';
@@ -10,13 +10,13 @@ import { carried, type Carry } from './Timeline';
 import { SourcePanel } from './SourcePanel';
 import { tc, type Editor } from './useEditor';
 
-const has = (name: string, find: string) => name.toLowerCase().includes(find.trim().toLowerCase());
+export const has = (name: string, find: string) => name.toLowerCase().includes(find.trim().toLowerCase());
 
 type Kind = 'all' | 'video' | 'image' | 'audio';
 type Sort = 'added' | 'name' | 'length';
 
 /** Lets a card be dragged to the timeline. A click still adds it at the playhead. */
-function carry(make: () => Carry) {
+export function carry(make: () => Carry) {
   return {
     draggable: true,
     onDragStart: (e: React.DragEvent) => { carried.carry = make(); e.dataTransfer.setData('text/x-carry', '1'); e.dataTransfer.effectAllowed = 'copy'; },
@@ -29,7 +29,7 @@ const carryItem = (ed: Editor, make: () => Item) => carry(() => {
   return { item, drop: (at, track) => ed.dropItem({ ...item, at, track: track ?? '' }) };
 });
 /** A clip that shows how long it will be, and is made only when it is dropped. */
-const stand = (type: 'image' | 'audio', name: string, seconds: number) => newItem({ type, name, end: seconds, source: type === 'image' ? MAX_STILL : seconds });
+export const stand = (type: 'image' | 'audio', name: string, seconds: number) => newItem({ type, name, end: seconds, source: type === 'image' ? MAX_STILL : seconds });
 
 export function MediaPanel({ ed, onOpen, only }: { ed: Editor; onOpen(): void; only?: 'audio' }) {
   const [find, setFind] = useState('');
@@ -117,7 +117,7 @@ export function TextLibrary({ ed }: { ed: Editor }) {
 }
 
 /** A name in its own look. The first word shows the color of the word that is said. */
-function Sample({ name, style: s }: { name: string; style: Partial<TextStyle> }) {
+export function Sample({ name, style: s }: { name: string; style: Partial<TextStyle> }) {
   const [first, ...rest] = name.split(' ');
   const said = s.spoken && (s.spoken.kind === 'box' ? { background: s.spoken.color } : { color: s.spoken.color });
   return (
@@ -128,13 +128,28 @@ function Sample({ name, style: s }: { name: string; style: Partial<TextStyle> })
 }
 
 export function EffectLibrary({ ed }: { ed: Editor }) {
-  const now = ed.item?.effect?.kind;
+  const [find, setFind] = useState('');
+  const clip = ed.item && ed.item.type !== 'audio' ? ed.item : undefined;
+  const toClip = !!clip && ed.effectTo === 'clip';
+  const used = new Set(toClip ? clip.effects?.map((e) => e.kind) : []);
+  const found = EFFECTS.filter((e) => `${e.name} ${e.group}`.toLowerCase().includes(find.trim().toLowerCase()));
   return (
     <>
-      <p className="hint pad">{now ? 'Click to change the selected effect.' : 'Adds an effect at the playhead. It changes all layers below it.'}</p>
-      <div className="cards">
-        {EFFECTS.map((e) => <button key={e.id} type="button" className={`card-btn ${now === e.id ? 'is-active' : ''}`} {...carryItem(ed, () => ed.effectItem(e.id, e.name))} onClick={() => ed.addEffect(e.id, e.name)}><Icon name="sparkles" size={16} />{e.name}</button>)}
+      <div className="pad stack">
+        <Search value={find} label="Search effects" onChange={setFind} />
+        <Segmented label="Use on" options={['clip', 'layer'] as const} value={ed.effectTo} onChange={ed.setEffectTo} render={(v) => (v === 'clip' ? 'Selected clip' : 'New layer')} />
+        <Button icon="adjust" onClick={() => ed.addEffect()}>Adjustment layer</Button>
+        <p className="hint">{toClip ? (clip.type === 'effect' ? 'Adds the effect to the selected effect layer.' : 'Adds the effect to the selected clip. Or drag it onto a clip.') : 'Makes a new layer at the playhead. It changes all layers below it.'}</p>
       </div>
+      {EFFECT_GROUPS.filter((g) => found.some((e) => e.group === g)).map((g) => (
+        <Fragment key={g}>
+          <div className="pad"><span className="caption">{g}</span></div>
+          <div className="cards">
+            {found.filter((e) => e.group === g).map((e) => <button key={e.id} type="button" className={`card-btn ${used.has(e.id) ? 'is-active' : ''}`} {...carry(() => { const item = ed.effectItem(e.id); return { item, effect: e.id, drop: (at, track) => ed.dropItem({ ...item, at, track: track ?? '' }) }; })} onClick={() => ed.addEffect(e.id)}><Icon name="sparkles" size={16} />{e.name}</button>)}
+          </div>
+        </Fragment>
+      ))}
+      {!found.length && <p className="hint pad">No effect has this name.</p>}
     </>
   );
 }
@@ -298,8 +313,8 @@ export function ShapePanel({ ed }: { ed: Editor }) {
   const [back, setBack] = useState(BACKGROUNDS[0].color);
   const pages = <div className="pad stack"><Segmented label="Kind" options={['stickers', 'shapes', 'colors'] as const} value={page} onChange={setPage} render={(o) => ({ stickers: 'Stickers', shapes: 'Shapes', colors: 'Colors' })[o]} /></div>;
   const backCard = (name: string, c: string) => (
-    <button key={name} type="button" className="card-btn shape" title={`Add a ${name.toLowerCase()} background`} onClick={() => void ed.addShape(0, c)}
-      {...carry(() => ({ item: stand('image', `${name} background`, ed.settings.stillLength), drop: (at, track) => void ed.addShape(0, c, { at, track }) }))}>
+    <button key={name} type="button" className="card-btn shape" title={`Add a ${name.toLowerCase()} background`} onClick={() => void ed.addBackground(c)}
+      {...carry(() => ({ item: stand('image', `${name} background`, ed.settings.stillLength), drop: (at, track) => void ed.addBackground(c, { at, track }) }))}>
       <img src={`data:image/svg+xml,${encodeURIComponent(SHAPES[0].draw(c))}`} alt="" draggable={false} />{name}
     </button>
   );
@@ -341,32 +356,13 @@ export function ShapePanel({ ed }: { ed: Editor }) {
       {pages}
       <div className="pad stack"><ColorField label="Shape color" value={color} onChange={setColor} /></div>
       <div className="cards cards--3">
-        {SHAPES.map((s, i) => (
-          <button key={s.name} type="button" className="card-btn shape" onClick={() => void ed.addShape(i, color)}
-            {...carry(() => ({ item: stand('image', s.name, ed.settings.stillLength), drop: (at, track) => void ed.addShape(i, color, { at, track }) }))}>
+        {backCard('Background', color)}
+        {SHAPES.slice(1).map((s) => (
+          <button key={s.name} type="button" className="card-btn shape" {...carryItem(ed, () => ed.shapeItem(s.name, color)!)} onClick={() => ed.addShape(s.name, color)}>
             <img src={`data:image/svg+xml,${encodeURIComponent(s.draw(color))}`} alt="" draggable={false} />{s.name}
           </button>
         ))}
       </div>
-    </>
-  );
-}
-
-export function SoundLibrary({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
-  return (
-    <>
-      <div className="pad stack">
-        <Button icon="mic" variant={ed.recording ? 'danger' : 'soft'} onClick={ed.recording ? ed.stopVoice : ed.record}>{ed.recording ? 'Stop recording' : 'Record voice'}</Button>
-        <span className="caption">Built-in sounds</span>
-        <div className="grid2">
-          {SOUNDS.map((s, i) => (
-            <Button key={s.name} icon="plus" onClick={() => void ed.addSound(i)}
-              drag={carry(() => ({ item: stand('audio', s.name, s.seconds), drop: (at, track) => void ed.addSound(i, { at, track }) }))}>{s.name}</Button>
-          ))}
-        </div>
-        <span className="caption">Your sounds</span>
-      </div>
-      <MediaPanel ed={ed} onOpen={onOpen} only="audio" />
     </>
   );
 }

@@ -6,7 +6,9 @@ import type { Answer, Ask } from './speech.worker';
 
 export const MODELS = { fast: 'onnx-community/whisper-tiny_timestamped', good: 'onnx-community/whisper-base_timestamped' };
 export type Model = keyof typeof MODELS;
-export interface Heard { text: string; at: number; end: number }
+export interface Heard { text: string; at: number; end: number; /** How sure the model is, 0 to 1. */ sure?: number }
+/** `from`, `to`: only this part. `onLanguage` tells which language was found. */
+export interface Hearing { from?: number; to?: number; onLanguage?(code: string): void }
 
 const RATE = 16000; // what the model expects
 const MOST = 28; // seconds it can hear at once
@@ -26,7 +28,7 @@ function quietEnd(data: Float32Array): number {
   return Math.round(best);
 }
 
-async function lower(sound: AudioBuffer): Promise<Float32Array> {
+export async function lower(sound: AudioBuffer): Promise<Float32Array> {
   const ctx = new OfflineAudioContext(1, Math.max(1, Math.round(sound.duration * RATE)), RATE);
   const source = ctx.createBufferSource();
   source.buffer = sound;
@@ -36,7 +38,7 @@ async function lower(sound: AudioBuffer): Promise<Float32Array> {
 }
 
 /** `onProgress` tells what is going on and how far it is, 0 to 1. */
-export async function hear(p: Project, mediaOf: (id?: string) => Media | undefined, model: Model, language: string | undefined, signal: AbortSignal, onProgress: (text: string, done: number) => void): Promise<Heard[]> {
+export async function hear(p: Project, mediaOf: (id?: string) => Media | undefined, model: Model, language: string | undefined, signal: AbortSignal, onProgress: (text: string, done: number) => void, { from: start = 0, to: stop = Infinity, onLanguage }: Hearing = {}): Promise<Heard[]> {
   const mixer = new Mixer(p, mediaOf);
   const worker = new Worker(new URL('./speech.worker.ts', import.meta.url), { type: 'module' });
   try {
@@ -53,18 +55,20 @@ export async function hear(p: Project, mediaOf: (id?: string) => Media | undefin
     });
     onProgress('Loading the speech model', 0);
     await ask({ load: MODELS[model] });
-    const total = totalLength(p);
+    const total = Math.min(stop, totalLength(p));
     const heard: Heard[] = [];
-    for (let from = 0; from < total - 0.05;) {
+    for (let from = start; from < total - 0.05;) {
       signal.throwIfAborted();
-      onProgress('Listening', from / total);
+      onProgress('Listening', (from - start) / (total - start));
       const to = Math.min(total, from + MOST);
       let sound = await lower(await mixer.piece(from, to));
       if (to < total) sound = sound.slice(0, quietEnd(sound));
       // The model invents words when nothing is said.
       if (loud(sound, 0, sound.length) > QUIET) {
         const got = await ask({ sound, language });
-        if ('words' in got) for (const w of got.words) if (!/^\s*[[(♪*]/.test(w.text)) heard.push({ text: w.text, at: from + w.at, end: from + w.end });
+        if (!('words' in got)) throw new Error('The speech model gave no answer');
+        onLanguage?.(got.language);
+        for (const w of got.words) if (!/^\s*[[(♪*]/.test(w.text)) heard.push({ text: w.text, at: from + w.at, end: from + w.end, sure: w.sure });
       }
       from += Math.max(1, sound.length / RATE);
     }

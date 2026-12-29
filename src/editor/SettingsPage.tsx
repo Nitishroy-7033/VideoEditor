@@ -1,18 +1,21 @@
 // The settings page. Every change works at once, so the editor behind it shows the result.
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Icon } from '../components/Icon';
-import { ACCENTS, FONTS } from '../data/catalog';
+import { ACCENTS, FONTS, SAFE_AREAS } from '../data/catalog';
 import {
   ACTIONS, CHOICES, cleanSettings, comboOf, DEFAULTS, keyOf, RANGES, setActionKey, type Settings, PREVIEW_SIZES,
 } from '../model/settings';
 import { fileSizes } from '../model/db';
+import { keepSettings, onSettings, readSettings } from '../features/record';
 import type { Dock } from './Dock';
 import { QUALITIES, QUALITY_NAME, RATES, SIZES, SIZE_NAME } from './exportPanels';
 import { Button, ColorField, IconButton, Range, Search, Segmented, Select, ShareBar, Switch } from './ui';
 import type { Editor } from './useEditor';
 
-const PAGES = [['wand', 'Appearance'], ['layout', 'Layout'], ['height', 'Timeline'], ['play', 'Preview'], ['plus', 'New clips'], ['export', 'Export'], ['keyboard', 'Shortcuts'], ['folder', 'Storage'], ['shapes', 'Design system']] as const;
+const PAGES = [['wand', 'Appearance'], ['layout', 'Layout'], ['height', 'Timeline'], ['play', 'Preview'], ['plus', 'New clips'], ['export', 'Export'], ['keyboard', 'Shortcuts'], ['webcam', 'Recording'], ['live', 'Live'], ['folder', 'Storage'], ['shapes', 'Design system']] as const;
 type Page = (typeof PAGES)[number][1];
+/** Pages that only a workspace fills. */
+const EXTRA = new Set<Page>(['Recording', 'Live']);
 let lastPage: Page = 'Appearance'; // opens where it was closed
 /** Makes the settings open on this page next time. */
 export const settingsPageNext = (page: Page) => { lastPage = page; };
@@ -25,9 +28,12 @@ interface Setting { page: Page; title: string; hint?: string; words?: string; ke
 const MB = 1e6;
 const bytes = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= MB / 10 ? `${n < 10 * MB ? (n / MB).toFixed(1) : Math.round(n / MB)} MB` : `${Math.ceil(n / 1000)} KB`);
 
-export function SettingsPage({ ed, dock }: { ed: Editor; dock?: Dock }) {
+/** A page that a workspace adds while it is open, as Recording and Live in the record view. */
+export interface MorePage { page: Page; body: ReactNode }
+
+export function SettingsPage({ ed, dock, more = [] }: { ed: Editor; dock?: Dock; more?: MorePage[] }) {
   const { settings: s, setSettings: set } = ed;
-  const [page, setPageState] = useState<Page>(PAGES.some(([, p]) => p === lastPage && (dock || p !== 'Layout') && (DesignParts || p !== 'Design system')) ? lastPage : 'Appearance');
+  const [page, setPageState] = useState<Page>(PAGES.some(([, p]) => p === lastPage && (dock || p !== 'Layout') && (DesignParts || p !== 'Design system') && (!EXTRA.has(p) || more.some((m) => m.page === p))) ? lastPage : 'Appearance');
   const [find, setFind] = useState('');
   const [sure, setSure] = useState(false); // the first of two clicks that reset everything
   const box = useRef<HTMLDialogElement>(null);
@@ -75,6 +81,7 @@ export function SettingsPage({ ed, dock }: { ed: Editor; dock?: Dock }) {
     ...(window.desktop ? [{ page: 'Appearance', title: 'Size of everything', hint: 'Makes text and buttons smaller or larger. In a small window a large size shows the phone layout.', words: 'zoom scale text font', keys: ['size'],
       control: <Select label="Size of everything" value={String(s.size)} options={CHOICES.size.map((v) => [String(v), `${v}%`] as const)} onChange={(v) => set({ size: Number(v) })} /> } satisfies Setting] : []),
     { page: 'Appearance', title: 'Animations', hint: 'For example the moving frame when the ratio changes.', words: 'motion', keys: ['motion'], control: on('motion', 'Animations') },
+    ...(window.desktop ? [{ page: 'Appearance', title: 'Show OneClick in recordings and screenshots', hint: 'Off: the windows of the record view are not seen by other recording programs. On: for a demo of the app.', words: 'capture hide screenshot obs demo', control: <ShowInCapture /> } satisfies Setting] : []),
     { page: 'Appearance', title: 'Messages stay for', words: 'toast note', keys: ['noteSeconds'], control: slide('noteSeconds', 'Messages stay for', seconds) },
 
     ...(dock ? [
@@ -103,7 +110,7 @@ export function SettingsPage({ ed, dock }: { ed: Editor; dock?: Dock }) {
     { page: 'Preview', title: 'Automatic quality', hint: 'Makes the picture smaller while it plays, when this computer cannot keep up. It is sharp again when you pause.', words: 'performance smooth lag', keys: ['autoQuality'], control: on('autoQuality', 'Automatic quality') },
     { page: 'Preview', title: 'Frame meter', hint: 'Shows how smooth the preview plays.', words: 'fps performance dropped', keys: ['frameMeter'], control: on('frameMeter', 'Frame meter') },
     { page: 'Preview', title: 'Proxies for large videos', hint: 'Plays videos larger than Full HD, and HD videos that lie over each other, from a small copy. The export always uses the real file.', words: 'proxy 4k performance smooth', keys: ['proxies'], control: on('proxies', 'Proxies for large videos') },
-    { page: 'Preview', title: 'Help lines', hint: 'Only on your screen, never in the video.', words: 'guides grid safe', keys: ['guides'], control: pick('guides', 'Help lines', { none: 'None', thirds: 'Thirds', center: 'Middle', safe: 'Safe area' }) },
+    { page: 'Preview', title: 'Help lines', hint: 'Only on your screen, never in the video.', words: 'guides grid safe', keys: ['guides'], control: pick('guides', 'Help lines', { none: 'None', thirds: 'Thirds', center: 'Middle', safe: 'Safe area', shorts: SAFE_AREAS.shorts.name, reels: SAFE_AREAS.reels.name, tiktok: SAFE_AREAS.tiktok.name }) },
     { page: 'Preview', title: 'Snap to the middle', hint: 'When you drag a clip in the picture.', keys: ['previewSnap'], control: on('previewSnap', 'Snap to the middle') },
     { page: 'Preview', title: 'Listening volume', hint: 'Only how loud you hear it here.', words: 'sound audio', keys: ['volume'], control: slide('volume', 'Listening volume', (v) => `${Math.round(v * 100)}%`, 0.01) },
     { page: 'Preview', title: 'Loop', hint: 'Start again at the end.', words: 'repeat', keys: ['loop'], control: on('loop', 'Loop') },
@@ -166,7 +173,7 @@ export function SettingsPage({ ed, dock }: { ed: Editor; dock?: Dock }) {
 
   const wanted = find.trim().toLowerCase();
   const shown = list.filter((x) => (wanted ? wanted.split(/\s+/).every((w) => `${x.page} ${x.title} ${x.hint ?? ''} ${x.words ?? ''}`.toLowerCase().includes(w)) : x.page === page));
-  const pages = PAGES.filter(([, p]) => list.some((x) => x.page === p));
+  const pages = PAGES.filter(([, p]) => list.some((x) => x.page === p) || (!wanted && more.some((m) => m.page === p)));
 
   return (
     <dialog ref={box} className="dialog setpage" tabIndex={-1} aria-label="Settings" onCancel={(e) => { e.preventDefault(); close(); }}
@@ -183,7 +190,8 @@ export function SettingsPage({ ed, dock }: { ed: Editor; dock?: Dock }) {
         <div className="setpage__body" ref={body}>
           {pages.map(([, name]) => {
             const rows = shown.filter((x) => x.page === name);
-            return rows.length > 0 && (
+            const extra = !wanted && name === page && more.some((m) => m.page === name);
+            return (rows.length > 0 || extra) && (
               <section key={name}>
                 {wanted && <h3>{name}</h3>}
                 {rows.map((x) => (
@@ -198,6 +206,7 @@ export function SettingsPage({ ed, dock }: { ed: Editor; dock?: Dock }) {
                     {x.wide && <div className="setrow__wide">{x.wide}</div>}
                   </div>
                 ))}
+                {!wanted && more.filter((m) => m.page === name).map((m) => <div key={m.page} className="setpage__more">{m.body}</div>)}
                 {DesignParts && !wanted && name === 'Design system' && <div className="gal"><Suspense fallback={<p className="hint">Loading…</p>}><DesignParts accent={s.accent} /></Suspense></div>}
               </section>
             );
@@ -261,4 +270,11 @@ function Used({ again }: { again: unknown }) {
     return () => { there = false; };
   }, [again]);
   return <b>{text}</b>;
+}
+
+/** Whether other programs that record the screen see OneClick. It is a setting of recording, kept there. */
+function ShowInCapture() {
+  const rec = useSyncExternalStore(onSettings, readSettings);
+  const label = 'Show OneClick in recordings and screenshots';
+  return <Switch label={label} on={!rec.hideApp} onChange={(v) => keepSettings({ ...rec, hideApp: !v })} />;
 }

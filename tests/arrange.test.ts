@@ -57,7 +57,7 @@ test('merge: effects and blend modes keep the scene behind them, when nothing li
   assert.equal(back(p, [ids[0]]), 'transparent');
   assert.equal(back(P.removeItem(p, ids[2]), ids.slice(0, 2)), '#000000');
   assert.equal(back(p, ids.slice(0, 2)), 'transparent', 'the clip below would be hidden');
-  const q = { ...p, items: [...p.items, P.newItem({ type: 'effect', name: 'x', track: track.t1, effect: { kind: 'invert', amount: 50 } })] };
+  const q = { ...p, items: [...p.items, P.newItem({ type: 'effect', name: 'x', track: track.t1, effects: [{ id: 'e', kind: 'invert', amount: 50 }] })] };
   assert.equal(back(q, [ids[0], q.items[3].id]), '#000000');
 });
 

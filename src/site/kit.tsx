@@ -77,14 +77,15 @@ const PANELS = {
   meters: ['sound', 'Meters'], wheels: ['wheels', 'Color wheels'], scopes: ['curve', 'Scopes'], fx: ['sparkles', 'Effects'], queue: ['log', 'Queue'], tools: ['scissors', 'Tools'],
 } as const;
 type Panel = keyof typeof PANELS;
-export type Layout = 'edit' | 'audio' | 'color' | 'effects' | 'export' | 'phone';
+export type Layout = 'edit' | 'audio' | 'color' | 'effects' | 'subtitles' | 'export' | 'phone';
 
-/** Where each panel is in a layout, in parts of a hundred. The five screens of the app, and the phone. */
+/** Where each panel is in a layout, in parts of a hundred. The screens of the app, and the phone. */
 const LAYOUTS: Record<Layout, Partial<Record<Panel, Rect>>> = {
   edit: { library: [0, 0, 22, 61], preview: [23, 0, 54, 61], props: [78, 0, 22, 61], timeline: [0, 63, 100, 37] },
   audio: { mixer: [0, 0, 40, 61], preview: [41, 0, 37, 61], meters: [79, 0, 21, 61], timeline: [0, 63, 100, 37] },
   color: { preview: [0, 0, 60, 57], scopes: [61, 0, 39, 57], wheels: [0, 59, 60, 41], timeline: [61, 59, 39, 41] },
   effects: { fx: [0, 0, 26, 61], preview: [27, 0, 46, 61], props: [74, 0, 26, 61], timeline: [0, 63, 100, 37] },
+  subtitles: { library: [0, 0, 34, 61], preview: [35, 0, 39, 61], props: [75, 0, 25, 61], timeline: [0, 63, 100, 37] },
   export: { props: [0, 0, 30, 100], preview: [31, 0, 69, 55], queue: [31, 57, 69, 43] },
   phone: { preview: [0, 0, 100, 40], timeline: [0, 41, 100, 37], tools: [0, 79, 100, 21] },
 };

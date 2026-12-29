@@ -3,6 +3,7 @@ import {
   clamp, copyItems, endOf, forwardItem, intoAt, isFree, isLocked, itemById, keyTimes, lengthOf, MAX_STILL, moveItems, newItem, newTrack, noAuto, placeItem, posed, ratioValue, SHORTEST, splitItems, stopAt,
   trimItem, updateItem, valuesOf, withLinks, type Item, type Project, type Stop, type Track,
 } from './project.ts';
+import { halfOf } from './guides.ts';
 
 const isPicture = (i: Item) => i.type === 'video' || i.type === 'image';
 
@@ -118,7 +119,7 @@ export function fillCell(cell: Cell, picture: number, scene: number): Partial<It
   const wide = picture > shape ? Math.min(0.47, (1 - shape / picture) / 2) : 0;
   const high = picture < shape ? Math.min(0.47, (1 - picture / shape) / 2) : 0;
   return {
-    crop: { l: wide, r: wide, t: high, b: high }, fit: 'fit', scale: shape >= scene ? cell.w : cell.h,
+    crop: { l: wide, r: wide, t: high, b: high }, fit: 'fit', scale: shape >= scene ? cell.w : cell.h, ...PLAIN_SHAPE,
     x: cell.x + cell.w / 2, y: cell.y + cell.h / 2, turn: 0, ax: undefined, ay: undefined,
   };
 }
@@ -164,7 +165,7 @@ export function layoutItems(p: Project, ids: string[], layout: Layout, ratioOf: 
   const [next, order] = together(p, pictures.map((i) => i.id));
   const scene = ratioValue(p.ratio);
   const cells = cellsOf(layout, order.length, scene);
-  return order.reduce((q, id, n) => { const item = itemById(q, id)!; return updateItem(q, id, { ...fillCell(cells[n], ratioOf(item), scene), ...noAuto(item, 'x', 'y', 'scale', 'turn', 'crop', 'fit') }); }, next);
+  return order.reduce((q, id, n) => { const item = itemById(q, id)!; return updateItem(q, id, { ...fillCell(cells[n], ratioOf(item), scene), ...noAuto(item, 'x', 'y', 'scale', 'scaleX', 'scaleY', 'turn', 'skewX', 'skewY', 'crop', 'fit') }); }, next);
 }
 
 /** Small, in a corner of the scene. -1 is left and top, 1 is right and bottom. */
@@ -173,24 +174,33 @@ export function toCorner(item: Item, side: -1 | 1, up: -1 | 1, picture: number, 
   const scale = item.scale <= 0.6 ? item.scale : SMALL; // one that is small already keeps its size
   const [w, h] = [scale * Math.min(1, shape / scene), scale * Math.min(1, scene / shape)];
   const [mx, my] = [EDGE * Math.min(1, 1 / scene), EDGE * Math.min(1, scene)];
-  return { x: 0.5 + side * (0.5 - mx - w / 2), y: 0.5 + up * (0.5 - my - h / 2), scale, turn: 0, fit: 'fit', ax: undefined, ay: undefined, ...noAuto(item, 'x', 'y', 'scale', 'turn', 'fit') };
+  return { x: 0.5 + side * (0.5 - mx - w / 2), y: 0.5 + up * (0.5 - my - h / 2), scale, turn: 0, fit: 'fit', ax: undefined, ay: undefined, ...PLAIN_SHAPE, ...noAuto(item, 'x', 'y', 'scale', 'scaleX', 'scaleY', 'turn', 'skewX', 'skewY', 'fit') };
 }
 
 /* ---------- Anchor point ---------- */
 
-/** From the anchor point to the middle of the picture. `w` and `h` are its size on the scene; the result has the same unit. */
-export function toMiddle(item: Pick<Item, 'ax' | 'ay'>, w: number, h: number, turn: number): [number, number] {
-  const [dx, dy] = [(0.5 - (item.ax ?? 0.5)) * w, (0.5 - (item.ay ?? 0.5)) * h];
-  const a = (turn * Math.PI) / 180;
-  return [dx * Math.cos(a) - dy * Math.sin(a), dx * Math.sin(a) + dy * Math.cos(a)];
+/** Neither slanted nor with a width and height of its own. */
+export const PLAIN_SHAPE: Partial<Item> = { scaleX: undefined, scaleY: undefined, skewX: undefined, skewY: undefined };
+const RAD = Math.PI / 180;
+/** What turn and slant do with a point, as a, b, c, d of a matrix: x becomes a * x + c * y, and y becomes b * x + d * y. */
+export function axesOf({ turn, skewX = 0, skewY = 0 }: { turn: number; skewX?: number; skewY?: number }): [number, number, number, number] {
+  const [cos, sin, kx, ky] = [Math.cos(turn * RAD), Math.sin(turn * RAD), Math.tan(skewX * RAD), Math.tan(skewY * RAD)];
+  return [cos - sin * ky, sin + cos * ky, cos * kx - sin, sin * kx + cos];
 }
 
-const WAY = ['x', 'y', 'scale', 'turn'] as const;
-/** Another anchor point, with the picture where it is. `w` and `h` are its size at 100 %, for a scene of W x H. */
+/** From the anchor point to the middle of the picture. `w` and `h` are its size on the scene; the result has the same unit. */
+export function toMiddle(item: Pick<Item, 'ax' | 'ay' | 'skewX' | 'skewY'>, w: number, h: number, turn: number): [number, number] {
+  const [dx, dy] = [(0.5 - (item.ax ?? 0.5)) * w, (0.5 - (item.ay ?? 0.5)) * h];
+  const [a, b, c, d] = axesOf({ turn, skewX: item.skewX, skewY: item.skewY });
+  return [a * dx + c * dy, b * dx + d * dy];
+}
+
+const WAY = ['x', 'y', 'scale', 'scaleX', 'scaleY', 'turn', 'skewX', 'skewY'] as const;
+/** Another anchor point, with the picture where it is. `w` and `h` are its size at 100 % and without a width or height of its own, for a scene of W x H. */
 export function setAnchor(item: Item, ax: number, ay: number, [w, h, W, H]: [number, number, number, number]): Partial<Item> {
   const next = { ax: clamp(ax, 0, 1), ay: clamp(ay, 0, 1) };
-  const moved = <T extends { x: number; y: number; scale: number; turn: number }>(k: T) => {
-    const [a, b] = [item, next].map((i) => toMiddle(i, w * k.scale, h * k.scale, k.turn));
+  const moved = <T extends Pick<Item, 'x' | 'y' | 'scale' | 'scaleX' | 'scaleY' | 'turn' | 'skewX' | 'skewY'>>(k: T) => {
+    const [a, b] = [item, next].map(({ ax, ay }) => toMiddle({ ax, ay, skewX: k.skewX, skewY: k.skewY }, w * k.scale * (k.scaleX ?? 1), h * k.scale * (k.scaleY ?? 1), k.turn));
     return { ...k, x: k.x + (a[0] - b[0]) / W, y: k.y + (a[1] - b[1]) / H };
   };
   const { x, y } = moved(item);
@@ -246,11 +256,10 @@ export function cutAt(p: Project, id: string, places: number[]): [Project, numbe
 
 export type Side = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
 /** Puts a clip at an edge or in the middle of the scene. `box`: how it is drawn now, in pixels of a scene of W by H. A turned clip touches the edge with its corner. */
-export function placed(item: { x: number; y: number }, box: { x: number; y: number; w: number; h: number; turn: number }, W: number, H: number, side: Side): { x?: number; y?: number } {
-  const a = (box.turn * Math.PI) / 180;
-  const [c, s] = [Math.abs(Math.cos(a)), Math.abs(Math.sin(a))];
+export function placed(item: { x: number; y: number }, box: { x: number; y: number; w: number; h: number; turn: number; skewX?: number; skewY?: number }, W: number, H: number, side: Side): { x?: number; y?: number } {
+  const [halfW, halfH] = halfOf(box.w, box.h, box.turn, box.skewX, box.skewY);
   const across = side === 'left' || side === 'center' || side === 'right';
-  const [size, half, now] = across ? [W, (box.w * c + box.h * s) / 2, box.x] : [H, (box.w * s + box.h * c) / 2, box.y];
+  const [size, half, now] = across ? [W, halfW, box.x] : [H, halfH, box.y];
   const to = side === 'left' || side === 'top' ? half : side === 'right' || side === 'bottom' ? size - half : size / 2;
   // The anchor point moves as far as the picture does.
   return across ? { x: item.x + (to - now) / W } : { y: item.y + (to - now) / H };

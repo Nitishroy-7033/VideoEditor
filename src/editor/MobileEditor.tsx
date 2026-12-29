@@ -4,8 +4,9 @@ import { useRef, useState, type CSSProperties } from 'react';
 import { Icon } from '../components/Icon';
 import { PlayButton, ProjectName, toggleFullscreen, useSubject, WindowButtons } from './DesktopEditor';
 import {
-  BrandPanel, CaptionPanel, EffectLibrary, MediaPanel, ProjectsPanel, ShapePanel, SoundLibrary, TemplatePanel, TextLibrary, TransitionLibrary,
+  BrandPanel, CaptionPanel, EffectLibrary, MediaPanel, ProjectsPanel, ShapePanel, TemplatePanel, TextLibrary, TransitionLibrary,
 } from './library';
+import { SoundLibrary } from './soundLibrary';
 import { PresetLibrary } from './presetPanels';
 import { ExportChip, ExportPanel, QueuePanel } from './exportPanels';
 import { Inspector, RatioPicker, ScenePanel, tabsFor } from './panels';
@@ -14,12 +15,15 @@ import { WholeSoundPanel } from './audioPanels';
 import { KeysPanel } from './keysPanel';
 import { Meters } from './meters';
 import { StepsPanel } from './stepsPanel';
-import { ColorWheels, CurvesPanel, LookTools } from './colorPanels';
-import { Mixer, Scopes } from './screens';
+import { COLOR_TOOLS, colorActions, ColorTool, ColorWheels, CurvesPanel, LookTools } from './colorPanels';
+import { Scopes } from './scopes';
+import { Mixer } from './screens';
 import { SettingsPage } from './SettingsPage';
 import { Timeline } from './Timeline';
 import { Button, IconButton, Pop, ScrubTime } from './ui';
 import { ratioValue } from '../model/project';
+import { PAGES as SUBTITLE_PAGES, SubtitlePage } from './subtitlePanels';
+import { TranscriptPanel } from './transcript';
 import { tc, useTime, VIEWS, type Editor, type Tab, type View } from './useEditor';
 
 type Entry = readonly [icon: string, name: string];
@@ -27,13 +31,14 @@ type Entry = readonly [icon: string, name: string];
 const TOOLS: Record<View, readonly Entry[]> = {
   edit: [['film', 'Media'], ['text', 'Text'], ['captions', 'Captions'], ['shapes', 'Shapes'], ['templates', 'Templates'], ['bookmark', 'Presets'], ['ratio', 'Scene'], ['brand', 'Brand'], ['folder', 'Projects'], ['history', 'History'], ['search', 'Find'], ['settings', 'Settings']],
   audio: [['music', 'Sounds'], ['sliders', 'Mixer'], ['sound', 'Meters'], ['volume', 'Loudness']],
-  color: [['wheels', 'Wheels'], ['curve', 'Curves'], ['sound', 'Scopes'], ['bookmark', 'Presets']],
+  color: [...COLOR_TOOLS.map(([icon, , name]) => [icon, name] as const), ['bookmark', 'Presets']],
   effects: [['sparkles', 'Effects'], ['bookmark', 'Presets'], ['film', 'Media'], ['shapes', 'Shapes']],
+  subtitles: [['captions', 'Transcript'], ...SUBTITLE_PAGES.map(([icon, , name]) => [icon, name] as const)],
   export: [['export', 'Export'], ['log', 'Queue']],
 };
 /** These stay useful with a selected clip, so they follow its own tools. */
-const ALSO: Partial<Record<View, readonly Entry[]>> = { audio: [['sliders', 'Mixer'], ['sound', 'Meters']], color: TOOLS.color, effects: [['sparkles', 'Effects']] };
-const WIDE = ['Mixer', 'Meters', 'Wheels', 'Curves', 'Scopes', 'Export', 'Queue', 'Keyframes', 'History'];
+const ALSO: Partial<Record<View, readonly Entry[]>> = { audio: [['sliders', 'Mixer'], ['sound', 'Meters']], color: TOOLS.color, effects: [['plus', 'Add effect']], subtitles: TOOLS.subtitles };
+const WIDE = ['Transcript', 'Mixer', 'Meters', 'Wheels', 'Curves', 'Scopes', 'Export', 'Queue', 'Keyframes', 'History'];
 
 export function MobileEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
   const [sheet, setSheetState] = useState<string | null>(null);
@@ -45,10 +50,11 @@ export function MobileEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
   const setSheet = (next: string | null) => { setSheetState(next); if (!next) setTall(false); };
   // Another screen has other tools. The export screen is only its form, so that opens at once.
   const go = (next: View) => { ed.setView(next); setSheet(next === 'export' ? 'Export' : null); };
-  const tabs = tabsFor(item, view);
+  const tabs = view === 'color' || view === 'subtitles' ? [] : tabsFor(item, view); // there the tools are the same for every clip
   const tab = tabs.find(([, id]) => id === sheet)?.[1];
-  const known = tab || sheet === 'Transition' || (sheet === 'Keyframes' && !!item) || Object.values(TOOLS).flat().some(([, n]) => n === sheet);
+  const known = tab || sheet === 'Transition' || (sheet === 'Keyframes' && !!item) || [...Object.values(TOOLS), ...Object.values(ALSO)].flat().some(([, n]) => n === sheet);
   const open = known && sheet;
+  const subtitlePage = SUBTITLE_PAGES.find(([, , name]) => name === sheet)?.[1];
   // The scene is as high as its picture, so a wide video leaves more room for the timeline.
   const shape = { '--shape': ratioValue(ed.project.ratio) } as CSSProperties;
 
@@ -90,6 +96,8 @@ export function MobileEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
               <Tool icon="split" name="Split" onClick={ed.split} />
               {view === 'edit' && item.type !== 'audio' && item.type !== 'effect' && <Tool icon="transitions" name="Transition" open={sheet === 'Transition'} onClick={() => setSheet('Transition')} />}
               {(view === 'edit' || view === 'effects') && item.type !== 'audio' && <Tool icon="key" name="Keyframes" open={sheet === 'Keyframes'} onClick={() => setSheet('Keyframes')} />}
+              {view === 'color' && <Tool icon={item.gradeOff ? 'eyeOff' : 'eye'} name={item.gradeOff ? 'Colors off' : 'Bypass'} open={item.gradeOff} onClick={colorActions(ed, item).off} />}
+              {view === 'color' && <Tool icon="reset" name="Reset colors" onClick={colorActions(ed, item).reset} />}
               {view === 'color' && <Tool icon="copyGrade" name="Copy colors" onClick={ed.color.copyGrade} />}
               {view === 'color' && ed.color.hasCopy && <Tool icon="pasteGrade" name="Paste colors" onClick={ed.color.pasteGrade} />}
               {view !== 'color' && <Tool icon="copy" name="Duplicate" onClick={ed.duplicate} />}
@@ -108,9 +116,17 @@ export function MobileEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
               {sheet === 'Mixer' && <Mixer ed={ed} />}
               {sheet === 'Meters' && <Meters ed={ed} />}
               {sheet === 'Loudness' && <WholeSoundPanel ed={ed} />}
+              {sheet === 'Basic' && <ColorTool ed={ed} tool="basic" />}
+              {sheet === 'HSL' && <ColorTool ed={ed} tool="hsl" />}
+              {sheet === 'Toning' && <ColorTool ed={ed} tool="toning" />}
+              {sheet === 'Film' && <ColorTool ed={ed} tool="film" />}
+              {sheet === 'Masks' && <ColorTool ed={ed} tool="parts" />}
+              {sheet === 'LUTs' && <ColorTool ed={ed} tool="luts" />}
               {sheet === 'Wheels' && <ColorWheels ed={ed} />}
               {sheet === 'Curves' && <CurvesPanel ed={ed} />}
               {sheet === 'Scopes' && <><LookTools ed={ed} /><Scopes ed={ed} /></>}
+              {sheet === 'Transcript' && <TranscriptPanel ed={ed} />}
+              {view === 'subtitles' && subtitlePage && <SubtitlePage ed={ed} page={subtitlePage} />}
               {sheet === 'Export' && <ExportPanel ed={ed} onNow={() => setSheet('Queue')} />}
               {sheet === 'Queue' && <QueuePanel />}
               {sheet === 'Keyframes' && <KeysPanel ed={ed} />}
@@ -121,7 +137,7 @@ export function MobileEditor({ ed, onOpen }: { ed: Editor; onOpen(): void }) {
               {sheet === 'Text' && <TextLibrary ed={ed} />}
               {sheet === 'Sounds' && <SoundLibrary ed={ed} onOpen={onOpen} />}
               {sheet === 'Captions' && <CaptionPanel ed={ed} onOpen={onOpen} />}
-              {sheet === 'Effects' && <EffectLibrary ed={ed} />}
+              {(sheet === 'Effects' || sheet === 'Add effect') && <EffectLibrary ed={ed} />}
               {sheet === 'Shapes' && <ShapePanel ed={ed} />}
               {sheet === 'Templates' && <TemplatePanel ed={ed} />}
               {sheet === 'Presets' && <PresetLibrary ed={ed} />}

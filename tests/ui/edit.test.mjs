@@ -31,6 +31,7 @@ describe('edit', { concurrency: true }, () => {
     const { page } = app;
     const brightness = () => app.ed((e) => e.project.items[0].adjust?.brightness ?? 0);
     const drag = async (el, dx, keys = []) => {
+      await el.scrollIntoViewIfNeeded(); // the panel is longer than the window
       const box = await el.boundingBox();
       const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
       await page.mouse.move(x, y);
@@ -40,6 +41,7 @@ describe('edit', { concurrency: true }, () => {
       for (const k of keys) await page.keyboard.up(k);
       await page.mouse.up();
     };
+    await page.getByRole('button', { name: 'Open Advanced' }).click();
     const box = page.getByLabel('Brightness value');
     await drag(box, 40);
     assert.equal(await brightness(), 20, 'one step for each 2 pixels');
@@ -65,6 +67,7 @@ describe('edit', { concurrency: true }, () => {
     const app = await openApp(browser, { files: ['scenes.mp4'] });
     await app.ed((e) => e.setSelected(e.project.items[0].id));
     await app.view('Color');
+    await app.page.getByRole('button', { name: 'Open Advanced' }).click();
     const slider = app.page.getByLabel('Brightness value');
     await app.seek(0.5);
     await app.page.getByLabel('Keyframe for Brightness').click({ force: true });

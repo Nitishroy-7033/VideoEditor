@@ -1,5 +1,6 @@
 /** Looks as a table of colors: .cube files, and some that are made by a formula. */
 import { newId } from './project.ts';
+import { SPACES, toDisplay } from './spaces.ts';
 
 export interface Lut {
   id: string;
@@ -7,14 +8,21 @@ export interface Lut {
   /** Without it: one curve for each color, `size` values long. */
   cube: boolean;
   size: number;
-  /** Red, green, blue and 255 for each color. Red changes fastest. */
-  data: Uint8Array;
+  /** Red, green, blue and 1 for each color, mostly 0 to 1. Red changes fastest. */
+  data: Float32Array;
   /** The input that belongs to the first and to the last value. */
   low: [number, number, number];
   high: [number, number, number];
   /** Taken out of the library, but a project may still need it. */
   removed?: boolean;
+  /** What an own one is for. Without it: a creative look. */
+  kind?: LutKind;
 }
+/** creative: a look. log: from a camera to the screen. technical: other steps between two devices. */
+export const LUT_KINDS = [['creative', 'Creative'], ['log', 'Log to Rec.709'], ['technical', 'Technical']] as const;
+export type LutKind = (typeof LUT_KINDS)[number][0];
+/** What a file is for, from its name. It can be changed later. */
+export const kindFor = (name: string): LutKind => (/log|logc|braw|raw.?to/i.test(name) ? 'log' : /709|2020|p3|srgb|gamma|legal|full.?range|\bcst\b/i.test(name) ? 'technical' : 'creative');
 
 const LARGEST = 65;
 const LONGEST = 65536;
@@ -69,12 +77,16 @@ export function parseCube(text: string, name: string): Lut {
     for (const v of short) values.push(v);
     size = LINE;
   }
-  return { id: newId(), name: title || name.replace(/\.cube$/i, ''), cube, size, data: bytes(values), low: low as Lut['low'], high: high as Lut['high'] };
+  const called = title || name.replace(/\.cube$/i, '');
+  return { id: newId(), name: called, kind: kindFor(`${called} ${name}`), cube, size, data: table(values), low: low as Lut['low'], high: high as Lut['high'] };
 }
 
-function bytes(values: number[]): Uint8Array {
-  const out = new Uint8Array((values.length / 3) * 4).fill(255);
-  values.forEach((v, i) => { out[Math.floor(i / 3) * 4 + (i % 3)] = Math.round(Math.max(0, Math.min(1, v)) * 255); });
+/** A LUT that was stored when its colors had 8 bits, with the values of now. */
+export const exact = (l: Lut): Lut => (l.data instanceof Float32Array ? l : { ...l, data: Float32Array.from(l.data as ArrayLike<number>, (v) => v / 255) });
+
+function table(values: number[]): Float32Array {
+  const out = new Float32Array((values.length / 3) * 4).fill(1);
+  values.forEach((v, i) => { out[Math.floor(i / 3) * 4 + (i % 3)] = v; });
   return out;
 }
 
@@ -104,7 +116,7 @@ const tint = (c: Rgb, color: Rgb, by: number) => { const y = luma(c); const k = 
 const grey = (c: Rgb, mix: Rgb = [0.2126, 0.7152, 0.0722]): Rgb => { const y = c[0] * mix[0] + c[1] * mix[1] + c[2] * mix[2]; return [y, y, y]; };
 
 /** The groups of the looks, in the order they are shown. */
-export const LUT_GROUPS = ['Cinematic', 'Film', 'Warm', 'Cool', 'Vintage', 'Moody', 'Black and white', 'Tints'] as const;
+export const LUT_GROUPS = ['Cinematic', 'Film', 'Warm', 'Cool', 'Vintage', 'Moody', 'Black and white', 'Tints', 'Log to Rec.709', 'Technical'] as const;
 export type LutGroup = (typeof LUT_GROUPS)[number];
 
 const LOOKS: [id: string, name: string, group: LutGroup, make: (c: Rgb) => Rgb][] = [
@@ -146,11 +158,16 @@ const LOOKS: [id: string, name: string, group: LutGroup, make: (c: Rgb) => Rgb][
   ['pink', 'Pink', 'Tints', (c) => tint(c, [1, 0.6, 0.8], 0.45)],
   ['purple', 'Purple', 'Tints', (c) => tint(c, [0.75, 0.5, 1], 0.45)],
   ['yellow', 'Yellow', 'Tints', (c) => tint(c, [1, 0.92, 0.5], 0.45)],
+  ...SPACES.filter((s) => s.group === 'Log').map((s): (typeof LOOKS)[number] => [`log-${s.id}`, s.name, 'Log to Rec.709', (c) => toDisplay(s, c)]),
+  ...SPACES.filter((s) => s.group === 'Screen').map((s): (typeof LOOKS)[number] => [`from-${s.id}`, `${s.name.split(',')[0]} to Rec.709`, 'Technical', (c) => toDisplay(s, c, 0)]),
+  ['tovideo', 'Full to video range', 'Technical', (c) => each(c, (v) => (16 + v * 219) / 255)],
+  ['tofull', 'Video to full range', 'Technical', (c) => each(c, (v) => hold((v * 255 - 16) / 219))],
+  ['flat', 'Soft highlights', 'Technical', (c) => each(c, (v) => (v < 0.6 ? v : 0.6 + 0.35 * (1 - (1 - (v - 0.6) / 0.4) ** 1.143)))],
   ['tealtint', 'Teal', 'Tints', (c) => tint(c, [0.4, 0.9, 0.85], 0.45)],
 ];
 const READY = 'look:';
 export const isReady = (id: string) => id.startsWith(READY);
-export const READY_LOOKS = LOOKS.map(([id, name, group]) => ({ id: READY + id, name, group }));
+export const READY_LOOKS = LOOKS.map(([id, name, group]) => ({ id: READY + id, name, group, kind: (group === 'Log to Rec.709' ? 'log' : group === 'Technical' ? 'technical' : 'creative') as LutKind }));
 
 /** Undefined when there is none with this name. */
 export function readyLook(id: string, size = 33): Lut | undefined {
@@ -159,14 +176,14 @@ export function readyLook(id: string, size = 33): Lut | undefined {
   const values: number[] = [];
   const at = (i: number) => i / (size - 1);
   for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) values.push(...found[3]([at(r), at(g), at(b)]));
-  return { id, name: found[1], cube: true, size, data: bytes(values), low: [0, 0, 0], high: [1, 1, 1] };
+  return { id, name: found[1], cube: true, size, data: table(values), low: [0, 0, 0], high: [1, 1, 1] };
 }
 
 /* ---------- Own looks ---------- */
 
 /** The table of a look as the text of a .cube file, which other programs can read. */
 export function cubeText(l: Lut): string {
-  const f = (v: number) => (v / 255).toFixed(6);
+  const f = (v: number) => v.toFixed(6);
   const lines = [`TITLE "${l.name.replace(/"/g, "'")}"`, `${l.cube ? 'LUT_3D_SIZE' : 'LUT_1D_SIZE'} ${l.size}`];
   if (l.low.some((v) => v !== 0) || l.high.some((v) => v !== 1)) lines.push(`DOMAIN_MIN ${l.low.join(' ')}`, `DOMAIN_MAX ${l.high.join(' ')}`);
   for (let i = 0; i < l.data.length; i += 4) lines.push(`${f(l.data[i])} ${f(l.data[i + 1])} ${f(l.data[i + 2])}`);
@@ -176,24 +193,21 @@ export function cubeText(l: Lut): string {
 /** The size of the cube that an own look is made with. */
 export const OWN_SIZE = 33;
 /** A picture with every color of a cube: the slices for blue side by side. Red goes right, green goes down. */
-export function cubePicture(size = OWN_SIZE): Uint8ClampedArray<ArrayBuffer> {
-  const out = { data: new Uint8ClampedArray(size ** 3 * 4) };
+export function cubePicture(size = OWN_SIZE): Float32Array {
+  const out = new Float32Array(size ** 3 * 4);
   for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) {
     const i = (g * size * size + b * size + r) * 4;
-    out.data[i] = Math.round((r / (size - 1)) * 255);
-    out.data[i + 1] = Math.round((g / (size - 1)) * 255);
-    out.data[i + 2] = Math.round((b / (size - 1)) * 255);
-    out.data[i + 3] = 255;
+    out.set([r / (size - 1), g / (size - 1), b / (size - 1), 1], i);
   }
-  return out.data;
+  return out;
 }
 /** A look from that picture after it was changed. */
-export function lutFromPicture(pixels: Uint8ClampedArray, name: string, size = OWN_SIZE): Lut {
-  const data = new Uint8Array(size ** 3 * 4);
+export function lutFromPicture(pixels: Float32Array, name: string, size = OWN_SIZE): Lut {
+  const data = new Float32Array(size ** 3 * 4);
   for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) {
     const from = (g * size * size + b * size + r) * 4;
     const to = ((b * size + g) * size + r) * 4;
-    data[to] = pixels[from]; data[to + 1] = pixels[from + 1]; data[to + 2] = pixels[from + 2]; data[to + 3] = 255;
+    data[to] = pixels[from]; data[to + 1] = pixels[from + 1]; data[to + 2] = pixels[from + 2]; data[to + 3] = 1;
   }
   return { id: newId(), name, cube: true, size, data, low: [0, 0, 0], high: [1, 1, 1] };
 }

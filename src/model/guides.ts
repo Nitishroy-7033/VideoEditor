@@ -1,4 +1,5 @@
 // The own guide lines of a project: lines over the preview that clips snap to. They are never drawn in the video.
+import { axesOf } from './arrange.ts';
 import type { Project } from './project.ts';
 
 /** `x` are standing lines, `y` are lying ones. Places are parts of the picture, 0 to 1. */
@@ -17,10 +18,9 @@ export function setGuide(p: Project, way: Way, index: number | null, at: number)
 export const clearGuides = (p: Project): Project => (p.guides && (p.guides.x.length || p.guides.y.length) ? { ...p, guides: undefined } : p);
 
 /** The two sides of a turned box, as the half of its whole width and height. */
-export function halfOf(w: number, h: number, turn: number): [number, number] {
-  const a = (turn * Math.PI) / 180;
-  const [c, s] = [Math.abs(Math.cos(a)), Math.abs(Math.sin(a))];
-  return [(w * c + h * s) / 2, (w * s + h * c) / 2];
+export function halfOf(w: number, h: number, turn: number, skewX = 0, skewY = 0): [number, number] {
+  const [a, b, c, d] = axesOf({ turn, skewX, skewY }).map(Math.abs);
+  return [(w * a + h * c) / 2, (w * b + h * d) / 2];
 }
 
 /**

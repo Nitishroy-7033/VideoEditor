@@ -1,8 +1,9 @@
 // The sound effects of a clip as Web Audio nodes. The chain in sound.ts puts them together, for playback and for an export.
-import { ECHO_BACK, ECHO_GAP, isUsed, REVERB_SECONDS, type PressKind } from '../model/audio.ts';
-import { clamp, type Item } from '../model/project.ts';
+import { ECHO_GAP, isUsed, REVERB_SECONDS, type PressKind } from '../model/audio.ts';
+import { FILTER, filterQ, hasDb, MOST_BANDS, SLIDERS, type Band } from '../model/eq.ts';
+import { clamp, valuesOf, type Item } from '../model/project.ts';
 
-export type StageKind = 'pitch' | 'denoise' | 'wind' | 'hum' | 'eq' | 'hiss' | 'dirt' | 'dirtMoves' | 'chorus' | 'press' | 'limit' | 'echo' | 'reverb';
+export type StageKind = 'pitch' | 'sides' | 'denoise' | 'wind' | 'hum' | 'gate' | 'eq' | 'bands' | 'hiss' | 'excite' | 'dirt' | 'dirtMoves' | 'chorus' | 'flanger' | 'phaser' | 'width' | 'press' | 'pressOwn' | 'limit' | 'echo' | 'echoSides' | 'reverb';
 /** Gives a value to a node: at once, softly, or at a later moment of an export. */
 export type Put = (param: AudioParam, value: number) => void;
 /** One effect that is switched on. `item` is the clip as it is at that moment. */
@@ -85,16 +86,37 @@ function beside(ctx: BaseAudioContext, connect: (from: AudioNode, wet: GainNode)
   return { in: from, out, set: (item, put) => set(item, put, dry.gain, wet.gain), close: () => { stop?.(); [from, dry, wet, out, ...nodes].forEach((n) => n.disconnect()); } };
 }
 
+/** Each side of the sound made of both: left from left, left from right, right from left, right from right. */
+function matrix(ctx: BaseAudioContext, parts: (item: Item) => [number, number, number, number]): Stage {
+  const from = new GainNode(ctx, { channelCount: 2, channelCountMode: 'explicit' }); // a mono sound is on both sides
+  const [split, join] = [new ChannelSplitterNode(ctx, { numberOfOutputs: 2 }), new ChannelMergerNode(ctx, { numberOfInputs: 2 })];
+  const gains = [0, 1, 2, 3].map((n) => { const g = new GainNode(ctx); split.connect(g, n % 2).connect(join, 0, n >> 1); return g; });
+  from.connect(split);
+  return { in: from, out: join, set: (item, put) => parts(item).forEach((v, n) => put(gains[n].gain, v)), close: () => [from, split, join, ...gains].forEach((n) => n.disconnect()) };
+}
+/** Goes up and down for ever. It begins where it would be by now, so the pieces of an export fit together. */
+function swing(ctx: BaseAudioContext, hz: number, since: number, depth: number): [OscillatorNode, GainNode] {
+  const turn = 2 * Math.PI * ((since * hz) % 1);
+  const wave = new OscillatorNode(ctx, { frequency: hz, type: 'custom', periodicWave: new PeriodicWave(ctx, { real: [0, Math.sin(turn)], imag: [0, Math.cos(turn)], disableNormalization: true }) });
+  const gain = new GainNode(ctx, { gain: depth });
+  wave.connect(gain);
+  wave.start();
+  return [wave, gain];
+}
+
 /* ---------- The effects, in the order the sound goes through them ---------- */
 
 const HUMS = 8; // the hum itself and the tones above it
-const PRESS: Record<PressKind, { threshold: number; ratio: number; knee: number; attack: number; release: number }> = {
+const PRESS: Record<Exclude<PressKind, 'own'>, { threshold: number; ratio: number; knee: number; attack: number; release: number }> = {
   voice: { threshold: -42, ratio: 3.5, knee: 12, attack: 0.005, release: 0.15 },
   music: { threshold: -34, ratio: 2, knee: 10, attack: 0.03, release: 0.3 },
   strong: { threshold: -50, ratio: 9, knee: 6, attack: 0.002, release: 0.1 },
 };
 export const ratioOf = (semitones: number) => 2 ** (semitones / 12);
 const share = (amount = 0) => clamp(amount, 0, 100) / 100;
+/** A value that has its own normal one. */
+const own = (item: Item, key: string) => valuesOf({ ...item, auto: undefined }, `fx.${key}`)[0];
+const isOwn = (item: Item) => item.fx?.pressKind === 'own';
 const moves = (item: Item, key: string) => !!item.auto?.[key];
 /**
  * Some effects are heard a little as soon as they are there, also with the amount 0. With keyframes they are there all the time.
@@ -109,6 +131,8 @@ function driven(amount: number): [drive: number, level: number] {
 }
 const WIDE = 8; // a curve ends at 1, but after the equalizer a sound can be higher
 
+const SIDES = { stereo: [1, 0, 0, 1], mono: [0.5, 0.5, 0.5, 0.5], swap: [0, 1, 1, 0], left: [1, 0, 1, 0], right: [0, 1, 0, 1] } as const;
+
 export const STAGES: StageMaker[] = [
   // First of all, because an export makes it for the whole clip before anything else.
   { kind: 'pitch', on: (i) => isUsed(i, 'pitch'), file: 'effects.js', make: (ctx) => {
@@ -118,7 +142,13 @@ export const STAGES: StageMaker[] = [
     top.connect(shift.in);
     return { ...shift, in: top, set: (i, put) => { put(top.frequency, Math.min(20000, (0.45 * ctx.sampleRate) / Math.max(1, ratioOf(i.pitch ?? 0)))); shift.set(i, put); }, close: () => { top.disconnect(); shift.close(); } };
   } },
-  { kind: 'denoise', on: (i) => isUsed(i, 'denoise'), file: 'denoise.js', make: (ctx) => worklet(ctx, 'denoise', { amount: (i) => share(i.denoise) }) },
+  { kind: 'sides', on: (i) => !!(i.fx?.channels || i.fx?.flip), make: (ctx) => matrix(ctx, (i) => {
+    const [ll, lr, rl, rr] = SIDES[i.fx?.channels ?? 'stereo'];
+    const [l, r] = [i.fx?.flip === 'both' || i.fx?.flip === 'left' ? -1 : 1, i.fx?.flip === 'both' || i.fx?.flip === 'right' ? -1 : 1];
+    return [ll * l, lr * l, rl * r, rr * r];
+  }) },
+  // Noise and room echo in one stage: each of them alone would make the sound 21 ms late.
+  { kind: 'denoise', on: (i) => isUsed(i, 'denoise') || isUsed(i, 'fx.room'), file: 'denoise.js', make: (ctx) => worklet(ctx, 'denoise', { amount: (i) => share(i.denoise), room: (i) => share(i.fx?.room), seconds: (i) => own(i, 'roomFor') }) },
   { kind: 'wind', on: (i) => isUsed(i, 'fx.wind'), make: (ctx) => {
     // Two together fall by 24 dB for each octave.
     const cuts = [-5.33, 2.32].map((q) => filter(ctx, 'highpass', 40, q));
@@ -132,11 +162,38 @@ export const STAGES: StageMaker[] = [
     const cuts = Array.from({ length: HUMS }, (_, n) => filter(ctx, 'peaking', 50 * (n + 1), 40 * (n + 1))); // each takes the same few hertz away
     return row(cuts, (i, put) => cuts.forEach((c, n) => { put(c.frequency, (i.fx?.humHz ?? 50) * (n + 1)); put(c.gain, -40 * share(i.fx?.hum)); }));
   } },
+  { kind: 'gate', on: (i) => isUsed(i, 'fx.gate'), file: 'effects.js', make: (ctx) => worklet(ctx, 'gate', {
+    floor: (i) => -80 * share(i.fx?.gate), slope: (i) => (i.fx?.gateKind === 'expand' ? 1 : 0), at: (i) => own(i, 'gateAt'),
+    in: (i) => own(i, 'gateIn') / 1000, hold: (i) => own(i, 'gateHold') / 1000, out: (i) => own(i, 'gateOut') / 1000,
+  }) },
   { kind: 'eq', on: (i) => ['eq.low', 'eq.mid', 'eq.high'].some((path) => isUsed(i, path)), make: (ctx) => {
-    const bands = ([['low', 'lowshelf', 160], ['mid', 'peaking', 1200], ['high', 'highshelf', 5000]] as const).map(([key, type, hz]) => ({ key, node: filter(ctx, type, hz, 0.8) }));
+    const bands = SLIDERS.map(([key, kind, hz]) => ({ key, node: filter(ctx, FILTER[kind], hz, 0.8) }));
     return row(bands.map((b) => b.node), (i, put) => bands.forEach((b) => put(b.node.gain, i.eq?.[b.key] ?? 0)));
   } },
-  { kind: 'hiss', on: (i) => isUsed(i, 'fx.hiss'), file: 'effects.js', make: (ctx) => worklet(ctx, 'hiss', { amount: (i) => share(i.fx?.hiss) }) },
+  { kind: 'bands', on: (i) => valuesOf<Band[]>(i, 'eq.bands').some((all) => all.length), make: (ctx) => {
+    // All of them are always there, so a new point does not take the sound apart. One without a use lets everything through.
+    const nodes = Array.from({ length: MOST_BANDS }, () => filter(ctx, 'peaking', 1000, 1));
+    return row(nodes, (i, put) => nodes.forEach((n, k) => {
+      const b = i.eq?.bands?.[k];
+      const type = b && !b.off ? FILTER[b.kind] : 'peaking';
+      if (n.type !== type) n.type = type;
+      put(n.gain, b && !b.off && hasDb(b.kind) ? b.db : 0);
+      if (!b || b.off) return;
+      put(n.frequency, Math.min(b.hz, ctx.sampleRate / 2));
+      put(n.Q, filterQ(b));
+    }));
+  } },
+  { kind: 'hiss', on: (i) => isUsed(i, 'fx.hiss'), file: 'effects.js', make: (ctx) => worklet(ctx, 'hiss', { amount: (i) => share(i.fx?.hiss), hz: (i) => own(i, 'hissHz') }) },
+  { kind: 'excite', on: (i) => isUsed(i, 'fx.excite'), make: (ctx) => {
+    // The clean sound goes through a straight curve, so it is late by the same time as the new tones.
+    const [from, low, clean, into, wet, out] = [1, 1 / WIDE, WIDE, 4, 0, 1].map((gain) => new GainNode(ctx, { gain }));
+    const straight = new WaveShaperNode(ctx, { oversample: '2x', curve: new Float32Array([-1, 1]) });
+    const bent = new WaveShaperNode(ctx, { oversample: '2x', curve: Float32Array.from({ length: 4097 }, (_, x) => Math.tanh(2 * (x / 2048 - 1) + 0.4) - Math.tanh(0.4)) });
+    const [above, rest] = [filter(ctx, 'highpass', 2500, 0), filter(ctx, 'highpass', 4000, 0)];
+    from.connect(low).connect(straight).connect(clean).connect(out);
+    from.connect(above).connect(into).connect(bent).connect(rest).connect(wet).connect(out);
+    return { in: from, out, set: (i, put) => put(wet.gain, 0.5 * share(i.fx?.excite)), close: () => [from, low, clean, into, wet, out, straight, bent, above, rest].forEach((n) => n.disconnect()) };
+  } },
   { kind: 'dirt', on: (i) => isUsed(i, 'fx.dirt') && !moves(i, 'fx.dirt'), make: (ctx) => {
     const node = new WaveShaperNode(ctx, { oversample: '2x' });
     let made = -1;
@@ -179,10 +236,37 @@ export const STAGES: StageMaker[] = [
       return [wave, depth, delay, side];
     }), (i, put, dry, wet) => { put(dry, 1 - 0.3 * share(i.fx?.chorus)); put(wet, 0.9 * share(i.fx?.chorus)); }, () => waves.forEach((w) => w.stop()));
   } },
-  { kind: 'press', on: (i) => isUsed(i, 'fx.press'), make: (ctx) => {
+  { kind: 'flanger', on: (i) => isUsed(i, 'fx.flanger'), make: (ctx, since) => {
+    const [wave, depth] = swing(ctx, 0.25, since, 0.002);
+    return beside(ctx, (from, wet) => {
+      const delay = new DelayNode(ctx, { maxDelayTime: 0.01, delayTime: 0.003 });
+      depth.connect(delay.delayTime);
+      from.connect(delay).connect(wet);
+      return [wave, depth, delay];
+    }, (i, put, dry, wet) => { put(dry, 1 - 0.4 * share(i.fx?.flanger)); put(wet, 0.6 * share(i.fx?.flanger)); }, () => wave.stop());
+  } },
+  { kind: 'phaser', on: (i) => isUsed(i, 'fx.phaser'), make: (ctx, since) => {
+    const [wave, depth] = swing(ctx, 0.4, since, 1500);
+    return beside(ctx, (from, wet) => {
+      const turns = Array.from({ length: 4 }, () => filter(ctx, 'allpass', 900, 0.7));
+      turns.forEach((t) => depth.connect(t.detune));
+      turns.reduce<AudioNode>((a, b) => a.connect(b), from).connect(wet);
+      return [wave, depth, ...turns];
+    }, (i, put, dry, wet) => { put(dry, 1 - 0.5 * share(i.fx?.phaser)); put(wet, 0.5 * share(i.fx?.phaser)); }, () => wave.stop());
+  } },
+  { kind: 'width', on: (i) => isUsed(i, 'fx.width'), make: (ctx) => matrix(ctx, (i) => {
+    const wide = 1 + clamp(i.fx?.width ?? 0, -100, 100) / 100;
+    const [same, other] = [(1 + wide) / 2, (1 - wide) / 2];
+    return [same, other, other, same];
+  }) },
+  { kind: 'pressOwn', on: (i) => isUsed(i, 'fx.press') && isOwn(i), file: 'effects.js', make: (ctx) => worklet(ctx, 'press', {
+    mix: (i) => share(i.fx?.press), at: (i) => own(i, 'pressAt'), ratio: (i) => own(i, 'pressRatio'), knee: (i) => own(i, 'pressKnee'),
+    in: (i) => own(i, 'pressIn') / 1000, out: (i) => own(i, 'pressOut') / 1000, gain: (i) => i.fx?.pressGain ?? 0,
+  }) },
+  { kind: 'press', on: (i) => isUsed(i, 'fx.press') && !isOwn(i), make: (ctx) => {
     const node = new DynamicsCompressorNode(ctx);
     return row([node], (i, put) => {
-      const { threshold, ratio, ...rest } = PRESS[i.fx?.pressKind ?? 'voice'];
+      const { threshold, ratio, ...rest } = PRESS[(i.fx?.pressKind ?? 'voice') as keyof typeof PRESS] ?? PRESS.voice;
       const amount = share(i.fx?.press);
       put(node.threshold, threshold * amount);
       put(node.ratio, moves(i, 'fx.press') ? 1 + (ratio - 1) * comeIn(amount) : ratio);
@@ -190,16 +274,27 @@ export const STAGES: StageMaker[] = [
     });
   } },
   { kind: 'limit', on: (i) => isUsed(i, 'fx.limit'), file: 'effects.js', make: (ctx) => worklet(ctx, 'limit', {
-    drive: (i) => 10 ** ((18 * share(i.fx?.limit)) / 20), moves: (i) => (moves(i, 'fx.limit') ? 1 : 0),
+    drive: (i) => 10 ** ((18 * share(i.fx?.limit)) / 20), moves: (i) => (moves(i, 'fx.limit') ? 1 : 0), top: (i) => own(i, 'limitTop'),
   }) },
-  { kind: 'echo', on: (i) => isUsed(i, 'fx.echo'), late: true, make: (ctx) => {
+  { kind: 'echo', on: (i) => isUsed(i, 'fx.echo') && !i.fx?.sides, late: true, make: (ctx) => {
     const delay = new DelayNode(ctx, { maxDelayTime: 2, delayTime: ECHO_GAP });
+    const back = new GainNode(ctx);
     return beside(ctx, (from, wet) => {
-      const back = new GainNode(ctx, { gain: ECHO_BACK });
       from.connect(delay).connect(wet);
       delay.connect(back).connect(delay);
       return [delay, back];
-    }, (i, put, _dry, wet) => { put(delay.delayTime, i.fx?.gap ?? ECHO_GAP); put(wet, 0.8 * share(i.fx?.echo)); });
+    }, (i, put, _dry, wet) => { put(delay.delayTime, i.fx?.gap ?? ECHO_GAP); put(back.gain, own(i, 'back') / 100); put(wet, 0.8 * share(i.fx?.echo)); });
+  } },
+  // The first echo is on the left, the next one on the right, and so on.
+  { kind: 'echoSides', on: (i) => isUsed(i, 'fx.echo') && !!i.fx?.sides, late: true, make: (ctx) => {
+    const delays = [0, 1].map(() => new DelayNode(ctx, { maxDelayTime: 2, delayTime: ECHO_GAP, channelCount: 1, channelCountMode: 'explicit' }));
+    const backs = [0, 1].map(() => new GainNode(ctx));
+    return beside(ctx, (from, wet) => {
+      const pans = [-1, 1].map((pan) => new StereoPannerNode(ctx, { pan }));
+      from.connect(delays[0]);
+      delays.forEach((d, n) => { d.connect(pans[n]).connect(wet); d.connect(backs[n]).connect(delays[1 - n]); });
+      return [...delays, ...backs, ...pans];
+    }, (i, put, _dry, wet) => { delays.forEach((d) => put(d.delayTime, i.fx?.gap ?? ECHO_GAP)); backs.forEach((b) => put(b.gain, own(i, 'back') / 100)); put(wet, 0.8 * share(i.fx?.echo)); });
   } },
   { kind: 'reverb', on: (i) => isUsed(i, 'fx.reverb'), late: true, make: (ctx) => beside(ctx, (from, wet) => {
     const room = new ConvolverNode(ctx, { buffer: roomOf(ctx) });

@@ -1,5 +1,7 @@
 // Reads an imported file: what it is, how long, how large, a film strip and a waveform.
+import { jump } from '../engine/jump.ts';
 import { newId } from './project.ts';
+import type { Credit } from './sounds.ts';
 
 export interface MediaMeta {
   id: string;
@@ -12,11 +14,28 @@ export interface MediaMeta {
   frames: string[];
   /** Loudness, PEAKS_PER_SECOND values from 0 to 1 for each second. Empty means no sound was found. */
   peaks: number[];
+  /** The same for the left and the right side. Only when they are different. */
+  sides?: [number[], number[]];
   /** Taken out of the library, but a step back may still need it. */
   removed?: boolean;
   /** A small copy for playback is stored next to the file. */
   proxy?: boolean;
+  /** The id of a sound of the starter pack or the online search, so it is not loaded twice. */
+  sound?: string;
+  /** Who made it, when that is somebody else. More than one for a file made from several. */
+  credits?: Credit[];
+  /** Recorded live from a device. */
+  live?: LiveMark;
 }
+/**
+ * Where a live recording comes from, so the original of the phone finds it. `take`: the recording of all devices together.
+ * `clock`: the second of the original at which this file begins, by the clocks. `waits`: the original is still on the phone.
+ * `place`: where this file began in the timeline when it was recorded. `begun`: the same by the clock of the computer alone.
+ * `originals`: what took its place, where that lies, and its second 0 by the clocks alone (`zero`).
+ */
+export interface LiveMark { take: string; device: string; clock?: number; waits?: boolean; place?: number; begun?: number; /** Seconds of pause before it. */ skipped?: number; /** It was paused in between, so it does not lie on one line with others. */ cut?: boolean; originals?: { file: string; whole: Whole; zero?: number }[] }
+/** A whole recording on the clock of the timeline: its second 0 is at `zero`, and `rate` of its seconds pass in one second. */
+export interface Whole { zero: number; rate: number }
 /** `proxyUrl`: the small copy, which only the playback in the editor uses. */
 export interface Media extends MediaMeta { url: string; proxyUrl?: string }
 
@@ -103,9 +122,7 @@ async function details(el: HTMLVideoElement, media: Media, file: File, report: (
       const count = Math.min(40, Math.max(1, Math.ceil(media.duration)));
       const frames: string[] = [];
       for (let i = 0; i < count; i++) {
-        const seeked = once(el, 'seeked', 5000);
-        el.currentTime = ((i + 0.5) / count) * media.duration;
-        await seeked;
+        await jump(el, ((i + 0.5) / count) * media.duration, 5000);
         frames.push(picture(el, media.width, media.height));
         if (i === 0) report(media.id, { frames: [...frames] });
       }
@@ -119,14 +136,19 @@ async function details(el: HTMLVideoElement, media: Media, file: File, report: (
   try {
     const context = new OfflineAudioContext(1, 1, 8000);
     const buffer = await context.decodeAudioData(await file.arrayBuffer());
-    const data = buffer.getChannelData(0);
     const size = Math.floor(buffer.sampleRate / PEAKS_PER_SECOND);
-    const peaks: number[] = [];
-    for (let i = 0; i < data.length; i += size) {
-      let top = 0;
-      for (let k = i; k < Math.min(data.length, i + size); k++) top = Math.max(top, Math.abs(data[k]));
-      peaks.push(Math.round(Math.min(1, top) * 100) / 100);
-    }
-    report(media.id, { peaks });
+    const read = (data: Float32Array) => {
+      const peaks: number[] = [];
+      for (let i = 0; i < data.length; i += size) {
+        let top = 0;
+        for (let k = i; k < Math.min(data.length, i + size); k++) top = Math.max(top, Math.abs(data[k]));
+        peaks.push(Math.round(Math.min(1, top) * 100) / 100);
+      }
+      return peaks;
+    };
+    const left = read(buffer.getChannelData(0));
+    const right = buffer.numberOfChannels > 1 ? read(buffer.getChannelData(1)) : left;
+    const differ = left.some((v, i) => Math.abs(v - right[i]) > 0.02);
+    report(media.id, { peaks: differ ? left.map((v, i) => Math.max(v, right[i])) : left, ...(differ && { sides: [left, right] as [number[], number[]] }) });
   } catch { /* no sound in this file */ }
 }

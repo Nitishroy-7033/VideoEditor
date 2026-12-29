@@ -38,8 +38,8 @@ const open = async (files) => {
   return app;
 };
 const edit = (app, change) => app.ed((e, c) => e.edit(c), change);
-/** Opens a group of the panel that starts closed. */
-const group = async (app, name) => { await app.page.getByRole('button', { name: `Open ${name}`, exact: true }).click(); await app.page.getByRole('button', { name: `Close ${name}`, exact: true }).scrollIntoViewIfNeeded(); };
+/** Opens a tool of the Color screen, on the desktop with the rail and on the phone with the row of tools. */
+const tool = (app, name) => app.page.locator('.rail__tool, .mb__tool').filter({ hasText: new RegExp(`^${name}$`) }).click();
 const type = async (app, label, value) => { const box = app.page.getByLabel(label, { exact: true }); await box.fill(String(value)); await box.press('Enter'); };
 const cubeText = (n, make) => {
   const out = [`LUT_3D_SIZE ${n}`];
@@ -51,6 +51,7 @@ describe('color', { concurrency: 2 }, () => {
   test('tone sliders change their own part of the light, also with keyframes', async () => {
     const app = await open(['patches.png']);
     near(await app.color(...grey(2)), [73, 73, 73], 1, 'before');
+    await app.page.getByRole('button', { name: 'Open Advanced' }).click();
     await type(app, 'Shadows value', 80);
     assert.ok((await app.color(...grey(2)))[0] > 88);
     near(await app.color(...grey(6)), [219, 219, 219], 5, 'light parts stay');
@@ -79,6 +80,7 @@ describe('color', { concurrency: 2 }, () => {
 
   test('wheels: everything, and the split by brightness of Log', async () => {
     const app = await open(['patches.png']);
+    await tool(app, 'Wheels');
     await app.page.getByLabel('Light of the everything').fill('40');
     const add = Math.round(0.35 * 0.4 * 255);
     near(await app.color(...grey(1)), [36 + add, 36 + add, 36 + add], 2, 'dark');
@@ -97,7 +99,7 @@ describe('color', { concurrency: 2 }, () => {
 
   test('curves: points are added, dragged and removed, and each curve does its job', async () => {
     const app = await open(['patches.png']);
-    await app.page.locator('.dv-tab', { hasText: 'Curves' }).click();
+    await tool(app, 'Curves');
     const box = app.page.getByRole('group', { name: 'All curve' });
     const area = await app.page.locator('.curve__area').boundingBox();
     const at = (x, y) => [area.x + x * area.width, area.y + (1 - y) * area.height];
@@ -154,7 +156,7 @@ describe('color', { concurrency: 2 }, () => {
     near(await app.color(...patch('yellow')), COLORS.yellow, 2, 'yellow stays');
     // An end of a value curve cannot be taken away, and trying it is no step to undo.
     await app.ed((e) => e.edit({ grade: undefined }));
-    await app.page.locator('.dv-tab', { hasText: 'Curves' }).click();
+    await tool(app, 'Curves');
     const old = await app.ed((e) => e.project.changed);
     await app.page.getByRole('button', { name: /^Point 1 of 2/ }).click({ button: 'right' });
     await app.page.waitForTimeout(200);
@@ -164,7 +166,7 @@ describe('color', { concurrency: 2 }, () => {
 
   test('one color only: picked in the picture, shown, and changed', async () => {
     const app = await open(['patches.png']);
-    await group(app, 'One color only');
+    await tool(app, 'HSL');
     await app.page.getByRole('button', { name: 'Pick', exact: true }).click();
     const scene = await app.page.locator('.scene canvas').boundingBox();
     const [x, y] = patch('blue');
@@ -194,7 +196,7 @@ describe('color', { concurrency: 2 }, () => {
 
   test('LUTs: a file is imported, checked, mixed in exactly, and is there after a restart', async () => {
     const app = await open(['patches.png']);
-    await group(app, 'LUTs');
+    await tool(app, 'LUTs');
     const file = (name, text) => app.page.getByLabel('LUT file').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(text) });
     await file('broken.cube', 'LUT_3D_SIZE 4\n0 0 0');
     await app.page.getByText(/"broken.cube" was not imported\. It has 1 colors, but 64 are needed/).waitFor();
@@ -262,13 +264,12 @@ describe('color', { concurrency: 2 }, () => {
     await app.page.waitForFunction(() => window.editor.project.items.filter((i) => i.grade).length === 1);
 
     await app.ed((e) => e.setSelected(e.project.items[0].id));
-    await group(app, 'Presets');
+    await tool(app, 'LUTs');
     await app.page.getByLabel('Preset name').fill('Cold day');
     await app.page.getByLabel('Preset name').press('Enter');
-    await app.page.getByText('Cold day', { exact: true }).waitFor();
+    await app.page.locator('.prow__open', { hasText: 'Cold day' }).waitFor();
     await app.shot('color-presets');
     await app.ed((e) => e.setSelected(e.project.items[1].id));
-    if (await app.page.getByRole('button', { name: 'Open Presets' }).count()) await group(app, 'Presets');
     await app.page.locator('.prow__open', { hasText: 'Cold day' }).click();
     await app.page.waitForFunction(() => window.editor.project.items[1].grade?.lut?.id === 'look:teal');
     await app.page.reload();
@@ -286,6 +287,7 @@ describe('color', { concurrency: 2 }, () => {
     await app.seek(0);
     near(await app.color(...patch('grey')), COLORS.grey, 1, 'no LUT at the start');
     await app.seek(1);
+    await tool(app, 'Wheels');
     await app.page.getByRole('button', { name: 'Use on all' }).click();
     await app.page.waitForFunction(() => window.editor.project.items[1].grade?.lut.amount === 0.5);
     const [own, , text] = await app.ed((e) => e.project.items);
@@ -293,9 +295,103 @@ describe('color', { concurrency: 2 }, () => {
     assert.equal(text.adjust.saturation, 0, 'texts are left out');
     // Several selected clips, with a text: it takes the colors that a text can have.
     await app.ed((e) => { e.select(e.project.items.map((i) => i.id)); });
+    await tool(app, 'Basic');
     await app.page.getByRole('button', { name: 'Use the colors of the first clip' }).click();
     await app.page.waitForFunction(() => window.editor.project.items[2].adjust.saturation === -50);
     assert.equal(await app.ed((e) => e.project.items[2].grade), undefined);
+    await app.healthy();
+  });
+
+  test('white balance: a click on something grey takes the cast away, one on white also makes it white, and it finds grey by itself', async () => {
+    const app = await openApp(browser, { files: ['warm.png'] });
+    await app.view('Color');
+    await app.ed((e) => e.setSelected(e.project.items[0].id));
+    await app.page.waitForTimeout(300);
+    const { page } = app;
+    const cast = ([r, g, b]) => Math.max(r, g, b) - Math.min(r, g, b);
+    const click = async (i) => { const b = await page.locator('.scene canvas').boundingBox(); const [x, y] = grey(i); await page.mouse.click(b.x + b.width * x, b.y + b.height * y); await page.waitForTimeout(300); };
+    const pick = (name) => page.getByRole('button', { name, exact: true }).click();
+    const adjust = () => app.ed((e) => e.item.adjust);
+    assert.ok(cast(await app.color(...grey(5))) > 35, 'the picture has a cast');
+
+    // With other colors on it: they are taken away while it waits, so they do not change what is measured.
+    await edit(app, { filter: 'mono', adjust: { ...(await adjust()), saturation: -100 } });
+    await pick('Grey');
+    await page.getByText('Click something grey in the picture').waitFor();
+    assert.ok(cast(await app.color(...grey(5))) > 35, 'the file is shown');
+    await app.shot('color-pick-grey');
+    await click(5);
+    await edit(app, { filter: 'none', adjust: { ...(await adjust()), saturation: 0 } });
+    for (const i of [3, 5, 7]) { const c = await app.color(...grey(i)); assert.ok(cast(c) <= 6, `grey ${i} is ${c}`); }
+    const first = await adjust();
+    assert.equal(first.exposure, 0, 'the light stays');
+    await pick('Grey');
+    await click(5);
+    assert.deepEqual(await adjust(), first, 'a second click changes nothing');
+
+    await edit(app, { adjust: { ...first, contrast: 20 } });
+    await pick('White');
+    await click(7);
+    const white = await app.color(...grey(7));
+    assert.ok(cast(white) <= 6 && Math.abs(white[1] - 242) <= 4, `white is ${white}`);
+    assert.ok((await adjust()).exposure > 20);
+    await app.ed((e) => { e.undo(); });
+    assert.equal((await adjust()).exposure, 0, 'one step to undo');
+
+    // Too dark to measure, and a color that is not grey.
+    const kept = await adjust();
+    await pick('Grey');
+    await click(0);
+    await page.getByText('This place is too dark').waitFor();
+    assert.deepEqual(await adjust(), kept);
+
+    await page.getByRole('button', { name: 'Reset White Balance' }).click();
+    await page.getByLabel('Keyframe for Temperature').click({ force: true });
+    await pick('Auto');
+    await page.waitForFunction(() => window.editor.item.adjust.temperature && !window.editor.color.busy);
+    await page.waitForTimeout(300);
+    const auto = await app.color(...grey(5));
+    assert.ok(cast(auto) <= 16, `by itself: ${auto}`);
+    assert.deepEqual(await app.ed((e) => [e.item.auto ?? null, e.item.adjust.exposure, e.item.wheels ?? null]), [null, 0, null], 'only temperature and tint');
+    await app.shot('color-balance');
+    await app.healthy();
+  });
+
+  test('basic: kelvin, stops, and lift, gamma and gain are the light of the wheels', async () => {
+    const app = await open(['patches.png']);
+    const { page } = app;
+    const value = (name) => page.getByLabel(name, { exact: true });
+    assert.equal(await value('Temperature value').inputValue(), '6500');
+    await type(app, 'Temperature value', 3200);
+    assert.equal(await value('Temperature value').inputValue(), '3200');
+    const [r, , b] = await app.color(...grey(4));
+    assert.ok(b > r + 40, 'light of a lamp is taken away');
+    await page.getByRole('button', { name: 'Reset Temperature', exact: true }).click();
+    assert.equal(await value('Temperature value').inputValue(), '6500');
+    await type(app, 'Exposure value', 1);
+    near(await app.color(...grey(3)), [150, 150, 150], 2, 'twice the light');
+    await type(app, 'Exposure value', 0);
+
+    assert.equal(await value('Lift value').count(), 0, 'Advanced is closed');
+    await page.getByRole('button', { name: 'Open Advanced' }).click();
+    await app.shot('color-advanced');
+    await edit(app, { wheels: { low: { x: 0.2, y: 0, light: 0 }, mid: { x: 0, y: 0, light: 0 }, high: { x: 0, y: 0, light: 0 } } });
+    await type(app, 'Lift value', 30);
+    await type(app, 'Gain value', -20);
+    await type(app, 'Gamma value', 10);
+    assert.deepEqual(await app.ed((e) => [e.item.wheels.low, e.item.wheels.mid.light, e.item.wheels.high.light]), [{ x: 0.2, y: 0, light: 0.3 }, 0.1, -0.2]);
+    await app.seek(0);
+    await page.getByLabel('Keyframe for Lift').click({ force: true });
+    await app.seek(2);
+    await type(app, 'Lift value', 60);
+    await app.seek(1);
+    assert.equal(await value('Lift value').inputValue(), '45', 'half way between two keyframes');
+    await tool(app, 'Wheels');
+    assert.equal(await page.getByLabel(/^Keyframe for the shadows wheel$/).getAttribute('aria-pressed'), 'false');
+    await tool(app, 'Basic');
+    assert.equal(await value('Gain value').inputValue(), '-20', 'it opens by itself when something in it is changed');
+    await page.getByRole('button', { name: 'Reset Advanced' }).click();
+    assert.deepEqual(await app.ed((e) => [e.item.wheels.low.x, e.item.wheels.low.light, e.item.auto['wheels.low'].map((s) => s.value.light)]), [0.2, 0, [0, 0]], 'the color of the wheel stays');
     await app.healthy();
   });
 
@@ -413,20 +509,19 @@ describe('color', { concurrency: 2 }, () => {
     await app.ed((e) => e.setSelected(e.project.items[0].id));
     await app.view('Color');
     await app.shot('color-small-wheels');
-    await app.page.locator('.dv-tab', { hasText: 'Curves' }).click();
+    await tool(app, 'Curves');
     await app.page.getByRole('radio', { name: 'Curve by color: Light', exact: true }).click();
     await app.shot('color-small-curves');
     await app.healthy();
     const phone = await openApp(browser, { size: PHONE, files: ['patches.png'] });
     await phone.ed((e) => e.setSelected(e.project.items[0].id));
     await phone.view('Color');
-    await phone.page.getByRole('button', { name: 'Adjust', exact: true }).click();
-    await group(phone, 'One color only');
+    await tool(phone, 'HSL');
     await phone.page.getByRole('button', { name: 'Skin', exact: true }).click();
     await phone.shot('color-phone');
     await phone.healthy();
     await app.page.goto(new URL('/design.html', app.page.url()).href);
-    await app.page.getByRole('group', { name: 'Curve' }).scrollIntoViewIfNeeded();
+    await app.page.getByRole('group', { name: 'Curve', exact: true }).scrollIntoViewIfNeeded();
     await app.shot('color-gallery');
   });
 

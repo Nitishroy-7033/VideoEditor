@@ -8,13 +8,18 @@ import {
   type Codec, type Encoder, type Kind, type Output, type SoundCodec, type What,
 } from '../model/output';
 import { endOf, sceneSize } from '../model/project';
-import { addExport, useOutput, useQueue, useShown } from './exports';
+import { addExport, addSeveral, keepPresets, outputFor, timeFor, useOutput, useOwnPresets, useQueue, useShown } from './exports';
+import { saveSound } from './audioTools';
+import { ShapeRow } from './reframe';
+import { shapeOf } from '../model/reframe';
+import { subtitleTracks } from '../model/subtitles';
+import { getPlatform } from '../platform';
 import { PRESET_TILES } from '../data/catalog';
 import { Button, IconButton, NumField, Pop, Row, Section, Segmented, Select, SwitchRow } from './ui';
 import { tc, type Editor } from './useEditor';
 
-export const SIZES = ['720', '1080', '1440', '2160'] as const;
-export const SIZE_NAME = { 720: 'HD', 1080: 'Full HD', 1440: '2K', 2160: '4K' };
+export const SIZES = ['480', '720', '1080', '1440', '2160'] as const;
+export const SIZE_NAME = { 480: 'Small', 720: 'HD', 1080: 'Full HD', 1440: '2K', 2160: '4K' };
 export const RATES = ['24', '30', '60'] as const;
 export const QUALITIES = ['small', 'good', 'best'] as const;
 export const QUALITY_NAME = { small: 'Small file', good: 'Good', best: 'Best' };
@@ -49,7 +54,9 @@ const LUFS_NAME: Record<(typeof LUFS)[number], string> = { 0: 'As it is', [-14]:
 export function ExportForm({ ed, onNow }: { ed: Editor; onNow?(ids: string[]): void }) {
   const { project, media } = ed;
   const [wish, set] = useOutput(ed);
-  const able = useAble(project.ratio, wish);
+  const shape = shapeOf(project, wish);
+  const able = useAble(shape, wish);
+  const mine = useOwnPresets();
   const [own, setOwn] = useState({ size: false, rate: false });
   const [asking, setAsking] = useState(false);
 
@@ -58,15 +65,21 @@ export function ExportForm({ ed, onNow }: { ed: Editor; onNow?(ids: string[]): v
   // The export would take the first one that works, so it is shown like that.
   const o = codecs.length && !codecs.includes(wish.codec) ? fitted({ ...wish, codec: codecs[0] }) : wish;
   const kinds = KIND_IDS.filter((k) => KINDS[k].codecs.some(works));
-  const [w, h] = sceneSize(project.ratio, o.short);
+  const [w, h] = sceneSize(shape, o.short);
   const preset = presetOf(o);
-  const ratio = wantedRatio(project, preset);
+  const ratio = wantedRatio({ ...project, ratio: shape }, preset);
 
   const parts = partsOf(project, ed.exportWhat, ed.selection);
   const seconds = parts.reduce((n, p) => n + p.to - p.from, 0);
   const longest = Math.max(0, ...parts.map((p) => p.to - p.from));
   const lost = new Set(parts.flatMap((p) => p.project.items.filter((i) => i.at < p.to && endOf(i) > p.from)).filter((i) => i.media && !media.find((m) => m.id === i.media)?.url).map((i) => i.name)).size;
   const cannot = !!able && !codecs.length;
+  // The largest clip decides how many pixels there are. Text and shapes are sharp in every size.
+  const files = new Set(project.items.filter((i) => i.type === 'video' || i.type === 'image').map((i) => i.media));
+  const finest = Math.max(0, ...media.filter((m) => files.has(m.id)).map((m) => Math.min(m.width, m.height)));
+  const upscaled = finest > 0 && o.short > finest * 1.15;
+  const size = fileSize(shape, o, seconds);
+  const takes = timeFor(w * h * o.fps * seconds, o.codec);
   const ownSize = own.size || !SIZES.some((v) => Number(v) === o.short);
   const ownRate = own.rate || !RATE_OPTIONS.some(([v]) => Number(v) === o.fps);
 
@@ -82,7 +95,7 @@ export function ExportForm({ ed, onNow }: { ed: Editor; onNow?(ids: string[]): v
       <Row label="Preset">
         <Pop label="Preset" className="chipbtn preset__btn" button={<><PresetTile id={preset.id} /><span className="grow ellipsis">{preset.full}</span></>}>
           {PRESETS.map((x) => (
-            <button key={x.id} type="button" role="menuitemradio" aria-checked={x === preset} className={`preset__item ${x === preset ? 'is-active' : ''}`} onClick={() => { setOwn({ size: false, rate: false }); set({ ...x.set, preset: x.id }); }}>
+            <button key={x.id} type="button" role="menuitemradio" aria-checked={x === preset} className={`preset__item ${x === preset ? 'is-active' : ''}`} onClick={() => { setOwn({ size: false, rate: false }); set({ ...x.set, preset: x.id, ratio: '' }); }}>
               <PresetTile id={x.id} /><span className="grow">{x.full}</span><span className="preset__ratio">{x.ratios[0] ?? 'Any'}</span>
             </button>
           ))}
@@ -91,12 +104,15 @@ export function ExportForm({ ed, onNow }: { ed: Editor; onNow?(ids: string[]): v
       {ratio && (
         <div className="note exportform__fit">
           <span>{preset.full} is {ratio}, your project is {project.ratio}.</span>
-          <Button icon="ratio" onClick={() => ed.change((p) => ({ ...p, ratio }))}>Change to {ratio}</Button>
+          <Button icon="crop" onClick={() => set({ ratio })}>Only this video in {ratio}</Button>
+          <Button icon="ratio" onClick={() => { set({ ratio: '' }); ed.change((p) => ({ ...p, ratio })); }}>Change to {ratio}</Button>
         </div>
       )}
       {!!preset.most && longest > preset.most + 0.05 && <p className="note">{preset.full} takes up to {preset.most >= 120 ? `${preset.most / 60} minutes` : `${preset.most} seconds`}. This is {tc(longest, false)}.</p>}
 
+      <OwnPresets o={o} list={mine} set={(next) => { setOwn({ size: false, rate: false }); set(next); }} />
       <WhatRow ed={ed} />
+      <ShapeRow ed={ed} o={o} set={set} />
 
       <div className="grid2">
         <Row label="File"><Select label="Kind of file" value={o.kind} options={kinds.map((k) => [k, KINDS[k].name] as const)} onChange={(v) => set({ kind: v as Kind })} /></Row>
@@ -106,11 +122,13 @@ export function ExportForm({ ed, onNow }: { ed: Editor; onNow?(ids: string[]): v
       </div>
       {ownSize && (
         <div className="grid2">
-          <NumField label="Width" unit="wide" min={SHORTS[0]} max={7680} step={2} value={w} onChange={(v) => set({ short: shortFor(project.ratio, 'width', v), bits: 0 })} />
-          <NumField label="Height" unit="high" min={SHORTS[0]} max={7680} step={2} value={h} onChange={(v) => set({ short: shortFor(project.ratio, 'height', v), bits: 0 })} />
+          <NumField label="Width" unit="wide" min={SHORTS[0]} max={7680} step={2} value={w} onChange={(v) => set({ short: shortFor(shape, 'width', v), bits: 0 })} />
+          <NumField label="Height" unit="high" min={SHORTS[0]} max={7680} step={2} value={h} onChange={(v) => set({ short: shortFor(shape, 'height', v), bits: 0 })} />
         </div>
       )}
       {ownRate && <NumField label="Own frames a second" unit="frames a second" min={1} max={120} value={o.fps} onChange={(fps) => set({ fps })} />}
+      {finest > 0 && <button type="button" className="link" onClick={() => void asTheClips(ed).then((like) => { if (like) { setOwn({ size: false, rate: false }); set({ ...like, bits: 0 }); } })}>Size and frames as the clips</button>}
+      {upscaled && <p className="hint" role="note">Your best clip has {finest} lines. A larger video is not sharper, only a larger file.</p>}
       <Row label="Quality"><Segmented label="Quality" options={QUALITIES} value={o.bits ? ('' as 'good') : o.quality} onChange={(quality) => set({ quality, bits: 0 })} render={(v) => QUALITY_NAME[v]} /></Row>
       {canClear(o.kind, o.codec) && (
         <>
@@ -118,18 +136,95 @@ export function ExportForm({ ed, onNow }: { ed: Editor; onNow?(ids: string[]): v
           {o.clear && <p className="hint">What no clip covers is see-through, to put it over another video. Many players show it black.</p>}
         </>
       )}
-      <Advanced o={o} set={set} able={able} ratio={project.ratio} />
+      {subtitleTracks(project).length > 0 && (
+        <Row label="Subtitle files"><Select label="Subtitle files" value={o.subs} options={[['', 'Only in the picture'], ['srt', 'Also as SRT'], ['vtt', 'Also as WebVTT'], ['ass', 'Also as ASS']]} onChange={(v) => set({ subs: v as Output['subs'] })} /></Row>
+      )}
+      <Advanced o={o} set={set} able={able} ratio={shape} />
+      <Several ed={ed} ready={parts.length > 0 && !asking} onNow={onNow} />
+      {parts.length > 0 && <Estimate o={o} ratio={shape} size={size} takes={takes} quality={upscaled ? 'As good as the clips' : QUALITY_NAME[o.quality]} />}
 
       <div className="exportform__end">
-        {parts.length > 0 && <p className="dialog__facts">{parts.length > 1 && `${parts.length} files · `}{KINDS[o.kind].name} · {CODEC_NAME[o.codec]} · {w} × {h} · {tc(seconds, false)} · up to {sizeText(fileSize(project.ratio, o, seconds))}</p>}
+        {parts.length > 0 && <p className="dialog__facts">{parts.length > 1 && `${parts.length} files · `}{KINDS[o.kind].name} · {CODEC_NAME[o.codec]} · {w} × {h} · {tc(seconds, false)} · up to {sizeText(size)}</p>}
         {cannot && <p className="note note--bad">This device cannot make a video of this size. Choose a smaller one.</p>}
         {lost > 0 && <p className="note">{lost} file{lost > 1 ? 's are' : ' is'} missing, so {lost > 1 ? 'they' : 'it'} will not be in the video.</p>}
+        {ed.studio.waiting > 0 && <p className="note">{ed.studio.waiting === 1 ? 'One clip still waits' : `${ed.studio.waiting} clips still wait`} for the original of the phone. Now the video would have the live quality there.</p>}
         <div className="grid2">
           <Button icon="plus" disabled={!parts.length || cannot || asking} onClick={() => void add(false)}>Add to queue</Button>
           <Button icon="export" variant="primary" disabled={!parts.length || cannot || asking} onClick={() => void add(true)}>Export now</Button>
         </div>
       </div>
     </div>
+  );
+}
+
+/** The size and the pictures a second of the largest clip, read from its file. */
+async function asTheClips(ed: Editor): Promise<Partial<Output> | null> {
+  const used = new Set(ed.project.items.map((i) => i.media));
+  const [best] = ed.media.filter((m) => used.has(m.id) && m.kind !== 'audio' && m.url).sort((a, b) => Math.min(b.width, b.height) - Math.min(a.width, a.height));
+  if (!best) return null;
+  const short = Math.round(Math.min(best.width, best.height) / 2) * 2;
+  if (best.kind !== 'video') return { short };
+  try {
+    const { openInput } = await import('../engine/files');
+    const input = await openInput(best);
+    const track = await input.getPrimaryVideoTrack();
+    const rate = (await track?.computePacketStats(120))?.averagePacketRate ?? 0;
+    input.dispose();
+    return rate ? { short, fps: Math.min(120, Math.max(1, Math.round(rate))) } : { short };
+  } catch { return { short }; }
+}
+
+/** Choices of one's own, kept for every project. */
+function OwnPresets({ o, list, set }: { o: Output; list: ReturnType<typeof useOwnPresets>; set(next: Output): void }) {
+  const [name, setName] = useState('');
+  const save = () => { const as = name.trim(); if (!as) return; keepPresets([...list.filter((x) => x.name !== as), { name: as, set: { ...o, preset: 'custom' } }]); setName(''); };
+  return (
+    <Section title="Own choices" closed>
+      {list.map((x) => (
+        <div key={x.name} className="langrow">
+          <button type="button" className="langrow__name" onClick={() => set(x.set)}><b>{x.name}</b><small>{KINDS[x.set.kind].name}, {CODEC_NAME[x.set.codec]}, {x.set.short}, {x.set.fps} a second{x.set.ratio ? `, ${x.set.ratio}` : ''}</small></button>
+          <IconButton icon="trash" label={`Delete ${x.name}`} size={14} onClick={() => keepPresets(list.filter((y) => y !== x))} />
+        </div>
+      ))}
+      <div className="subs__save"><input className="textline" aria-label="Name of the choices" placeholder="Name of these choices" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') save(); }} /><Button disabled={!name.trim()} onClick={save}>Save</Button></div>
+    </Section>
+  );
+}
+
+/** One project for many places: a video for each, all with their own choices. */
+function Several({ ed, ready, onNow }: { ed: Editor; ready: boolean; onNow?(ids: string[]): void }) {
+  const mine = useOwnPresets();
+  const [ids, setIds] = useState<string[]>([]);
+  const all = [...PRESETS.filter((x) => x.id !== 'custom').map((x) => [x.id, x.full] as const), ...mine.map((x) => [`own:${x.name}`, x.name] as const)];
+  const chosen = ids.filter((id) => all.some(([x]) => x === id));
+  const add = async (now: boolean) => { const made = await addSeveral(ed, chosen, now); if (made.length) setIds([]); if (now && made.length) onNow?.(made); };
+  return (
+    <Section title="Several places at once" closed>
+      <div className="exportform__places">
+        {all.map(([id, name]) => <button key={id} type="button" className={`chip ${chosen.includes(id) ? 'is-active' : ''}`} aria-pressed={chosen.includes(id)} onClick={() => setIds(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id])}>{name}</button>)}
+      </div>
+      {chosen.map((id) => { const o = outputFor(ed, id); return o && <p key={id} className="hint">{all.find(([x]) => x === id)![1]}: {sceneSize(shapeOf(ed.project, o), o.short).join(' × ')}, {CODEC_NAME[o.codec]}</p>; })}
+      <div className="grid2">
+        <Button disabled={!ready || !chosen.length} onClick={() => void add(false)}>Add {chosen.length || ''} to queue</Button>
+        <Button disabled={!ready || !chosen.length} onClick={() => void add(true)}>Make {chosen.length || ''} now</Button>
+      </div>
+    </Section>
+  );
+}
+
+/** What to expect. All of it is a guess, and says so. */
+function Estimate({ o, ratio, size, takes, quality }: { o: Output; ratio: string; size: number; takes: number | null; quality: string }) {
+  const [free, setFree] = useState<number | null>(null);
+  useEffect(() => { let there = true; void getPlatform().free?.().then((n) => { if (there) setFree(n); }, () => {}); return () => { there = false; }; }, []);
+  const facts: [string, string][] = [
+    ['Size', `about ${sizeText(size)}`], ['Takes', takes ? `about ${spanText(takes)}` : 'known after the first export'], ['Picture', bitsText(videoBits(ratio, o))],
+    ['Sound', o.silent ? 'none' : o.sound === 'pcm-s16' ? 'no loss' : `${o.soundBits} kbit/s`], ['Quality', quality], ...(free ? [['Free on the disk', sizeText(free)] as [string, string]] : []),
+  ];
+  return (
+    <Section title="Estimate" closed>
+      <dl className="exportform__facts">{facts.map(([k, v]) => <div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      {free !== null && size > free && <p className="note note--bad">This may not fit on the disk.</p>}
+    </Section>
   );
 }
 
@@ -176,6 +271,10 @@ function Advanced({ o, set, able, ratio }: { o: Output; set(patch: Partial<Outpu
         <Row label="Sound"><Select label="Sound codec" value={sounds.includes(o.sound) ? o.sound : sounds[0]} options={sounds.map((s) => [s, SOUND_NAME[s]] as const)} onChange={(v) => set({ sound: v as SoundCodec })} /></Row>
         {o.sound !== 'pcm-s16' && <Row label="Bits for the sound"><Select label="Bits for the sound" value={String(o.soundBits)} options={SOUND_BITS[o.sound].map((b) => [String(b), `${b} kbit/s`] as const)} onChange={(v) => set({ soundBits: Number(v) })} /></Row>}
       </div>
+      {o.codec === 'avc' && <Row label="Profile"><Select label="Profile" value={o.profile} options={[['auto', 'Automatic'], ['high', 'High · best picture'], ['main', 'Main · older devices'], ['base', 'Baseline · very old devices']]} onChange={(v) => set({ profile: v as Output['profile'] })} /></Row>}
+      <SwitchRow label="Faster, a little less good" on={o.fast} onChange={(fast) => set({ fast })} />
+      <p className="hint">Color: Rec. 709, 8 bit, for every screen. HDR is not offered, because the picture is made in 8 bit.</p>
+      <SwitchRow label="Sound in the video" on={!o.silent} onChange={(on) => set({ silent: !on })} />
       <Segmented label="Channels" options={['stereo', 'mono'] as const} value={o.mono ? 'mono' : 'stereo'} onChange={(v) => set({ mono: v === 'mono' })} render={(v) => (v === 'mono' ? 'Mono' : 'Stereo')} />
       {o.sound !== 'opus' && <Segmented label="Sample rate" options={['44100', '48000'] as const} value={String(o.rate) as '48000'} onChange={(v) => set({ rate: Number(v) as Output['rate'] })} render={(v) => (v === '44100' ? '44.1 kHz' : '48 kHz')} />}
       <Row label="Loudness">
@@ -196,6 +295,8 @@ export function ExportPanel({ ed, onNow }: { ed: Editor; onNow?(): void }) {
         <div className="grid2">
           <Button icon="camera" disabled={!ed.total} onClick={() => void ed.snapshot()}>This picture</Button>
           <Button icon="captions" disabled={!ed.project.items.some((i) => i.caption)} onClick={ed.saveCaptions}>Captions</Button>
+          <Button icon="music" disabled={!ed.total || !!ed.working} onClick={() => void saveSound(ed, null, 'mp3', 'best')}>Sound as MP3</Button>
+          <Button icon="music" disabled={!ed.total || !!ed.working} onClick={() => void saveSound(ed, null, 'wav', 'best')}>Sound as WAV</Button>
         </div>
       </div>
     </div>

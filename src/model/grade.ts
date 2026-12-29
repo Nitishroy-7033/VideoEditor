@@ -1,8 +1,13 @@
 /** The colors of a clip: curves, the change of one color, the LUT, and everything together to keep it or to give it to another clip. */
-import { clamp, isLocked, isVisual, NO_ADJUST, NO_WHEEL, NO_WHEELS, noAuto, posed, type Adjust, type Item, type Project, type ToneKey, type Wheels } from './project.ts';
-import { curveReader, hueReader, HUE_CURVES, isHueCurve, isIdle, VALUE_CURVES, type CurveKey, type Curves, type Point } from './curves.ts';
+import { type GradePart, clamp, hasColors, isLocked, NO_ADJUST, NO_WHEEL, NO_WHEELS, noAuto, posed, type Adjust, type Item, type Project, type ToneKey, type Wheels } from './project.ts';
+import { apply, fromLight, STOPS, toLight, whiteFor, whiteMatrix, type Rgb } from './light.ts';
+import { curveReader, hueReader, HUE_CURVES, isHueCurve, isIdle, isLevelCurve, LEVEL_CURVES, VALUE_CURVES, type CurveKey, type Curves, type Point } from './curves.ts';
+import type { Toning } from './toning.ts';
 
 export * from './curves.ts';
+export * from './toning.ts';
+import type { Film } from './film.ts';
+export { FILM_LOOKS, NO_FILM, type Film } from './film.ts';
 
 /* ---------- One color only ---------- */
 
@@ -16,6 +21,11 @@ export interface Only {
   toHue: number; // degrees
   toSat: number; // -100 to 100
   toLight: number;
+  /** Everything but these colors. */
+  invert?: boolean;
+  /** 0 to 100: takes single dots away and fills holes, then makes the edge of the chosen area soft. */
+  clean?: number;
+  blur?: number;
 }
 export const SKIN: Only = { hue: 22, width: 16, sat: [15, 90], light: [15, 92], soft: 15, toHue: 0, toSat: 0, toLight: 0 };
 
@@ -37,57 +47,101 @@ export function onlyLike(r: number, g: number, b: number, old?: Only): Only {
   };
 }
 
+/** The way around the circle from one hue to another, -180 to 180. */
+const turnTo = (from: number, to: number) => ((to - from + 540) % 360) - 180;
+/** The choice grows, just enough to have this color too. */
+export function onlyWith(only: Only, r: number, g: number, b: number): Only {
+  const [h, s, l] = toHsl(r, g, b).map(Math.round);
+  const grown = ([low, high]: [number, number], v: number): [number, number] => [Math.max(0, Math.min(low, v - 4)), Math.min(100, Math.max(high, v + 4))];
+  const out = { ...only, sat: grown(only.sat, s), light: grown(only.light, l) };
+  const way = turnTo(only.hue, h);
+  // Grey has no hue. When the color is outside, the far side stays and the near one moves out to it.
+  if (s >= 8 && Math.abs(way) > only.width) {
+    const more = (Math.abs(way) + 4 - only.width) / 2;
+    out.hue = Math.round((only.hue + Math.sign(way) * more + 360) % 360);
+    out.width = Math.min(180, Math.ceil(only.width + more));
+  }
+  return out;
+}
+/** The choice loses this color. The one border moves that costs the least of the others. */
+export function onlyWithout(only: Only, r: number, g: number, b: number): Only {
+  const [h, s, l] = toHsl(r, g, b).map(Math.round);
+  const way = turnTo(only.hue, h);
+  if (Math.abs(way) > only.width || s < only.sat[0] || s > only.sat[1] || l < only.light[0] || l > only.light[1]) return only;
+  const soft = Math.round(only.soft / 2) + 2; // the soft edge lies outside of the borders
+  const cuts: { left: number; to: Partial<Only> }[] = [];
+  if (s >= 8) {
+    // The far side of the hues stays.
+    const width = Math.max(1, (only.width + Math.abs(way) - soft * 1.8) / 2);
+    cuts.push({ left: width / only.width, to: { width: Math.round(width), hue: Math.round((only.hue - (Math.sign(way) || 1) * (only.width - width) + 360) % 360) } });
+  }
+  for (const [key, v] of [['sat', s], ['light', l]] as const) {
+    const [low, high] = only[key];
+    const all = Math.max(1, high - low);
+    if (v + soft < high) cuts.push({ left: (high - v - soft) / all, to: { [key]: [v + soft, high] } });
+    if (v - soft > low) cuts.push({ left: (v - soft - low) / all, to: { [key]: [low, v - soft] } });
+  }
+  const best = cuts.sort((a, b) => b.left - a.left)[0];
+  return best ? { ...only, ...best.to } : only;
+}
+
 /* ---------- Everything together ---------- */
 
 export interface Grade {
   curves?: Curves;
   only?: Only;
   /** A look of the library. amount: 0 to 1. */
-  lut?: { id: string; amount: number };
+  lut?: { id: string; amount: number; off?: boolean };
+  toning?: Toning;
+  /** The color space the camera wrote, by its id in spaces.ts. Without it: the usual one of the screen. */
+  input?: string;
+  /** How softly the highlights end, 0 to 100. It brings back light that the exposure or the camera put above white. */
+  knee?: number;
+  film?: Film;
 }
 
 /** Undefined when nothing is left in it, so an unchanged clip has no grade at all. */
 export function cleanGrade(grade: Grade): Grade | undefined {
   const curves = Object.fromEntries(Object.entries(grade.curves ?? {}).filter(([k, p]) => p && !isIdle(k as CurveKey, p))) as Curves;
-  const out: Grade = {};
+  const out = Object.fromEntries(Object.entries({ ...grade, curves: undefined }).filter(([, v]) => v !== undefined)) as Grade;
   if (Object.keys(curves).length) out.curves = curves;
-  if (grade.only) out.only = grade.only;
-  if (grade.lut) out.lut = grade.lut;
   return Object.keys(out).length ? out : undefined;
 }
 export const withCurve = (grade: Grade | undefined, key: CurveKey, points: Point[] | undefined): Grade | undefined =>
   cleanGrade({ ...grade, curves: { ...grade?.curves, [key]: points } });
 
 /** All colors of a clip, to use them on another one. */
-export interface FullGrade { adjust: Adjust; wheels?: Wheels; grade?: Grade; filter: string; filterAmount: number }
+export interface FullGrade { adjust: Adjust; wheels?: Wheels; grade?: Grade; filter: string; filterAmount: number; parts?: GradePart[] }
 /** Values with keyframes are taken as they are at this time. */
 export function gradeOf(item: Item, time: number): FullGrade {
-  const { adjust, wheels, grade, filter, filterAmount } = posed(item, time);
-  return { adjust, wheels, grade: grade && cleanGrade(grade), filter, filterAmount };
+  const { adjust, wheels, grade, filter, filterAmount, parts } = posed(item, time);
+  return { adjust, wheels, grade: grade && cleanGrade(grade), filter, filterAmount, ...(parts && { parts }) };
 }
 /** What a clip has to change to get these colors. Its own keyframes of colors go away. */
 export const gradeChange = (item: Item, g: FullGrade): Partial<Item> =>
-  ({ ...noAuto(item, 'adjust', 'wheels', 'grade', 'filterAmount'), adjust: g.adjust, wheels: g.wheels, grade: g.grade, filter: g.filter, filterAmount: g.filterAmount });
+  ({ ...noAuto(item, 'adjust', 'wheels', 'grade', 'filterAmount', 'parts'), adjust: g.adjust, wheels: g.wheels, grade: g.grade, filter: g.filter, filterAmount: g.filterAmount, parts: item.lens ? undefined : g.parts, gradeOff: undefined });
 export const NO_GRADE: FullGrade = { adjust: NO_ADJUST, wheels: undefined, grade: undefined, filter: 'none', filterAmount: 1 };
+/** It has a picture of its own, which can be measured. */
 export const takesGrade = (item?: Item) => item?.type === 'video' || item?.type === 'image';
+/** It can have every color tool. An effect layer has them for everything below it. */
+export const takesAllColors = (item?: Item) => takesGrade(item) || item?.type === 'effect';
 /** The same colors for all these clips. Locked ones stay as they are. Texts take only the simple ones, because the others are made for pictures. */
 export const gradeClips = (p: Project, ids: string[], g: FullGrade): Project => ({
   ...p,
-  items: p.items.map((i) => (ids.includes(i.id) && isVisual(i) && !isLocked(p, i) ? { ...i, ...gradeChange(i, takesGrade(i) ? g : { ...g, wheels: undefined, grade: undefined }) } : i)),
+  items: p.items.map((i) => (ids.includes(i.id) && hasColors(i) && !isLocked(p, i) ? { ...i, ...gradeChange(i, takesAllColors(i) ? g : { ...g, wheels: undefined, grade: undefined }) } : i)),
 });
 /** The clip as it came out of the camera. */
 export const ungraded = (item: Item): Item => ({ ...item, ...gradeChange(item, NO_GRADE) });
 /** Of its colors only the choice of "one color only", with its keyframes, to look at it. */
 export const onlyChosen = (item: Item): Item =>
-  ({ ...ungraded(item), grade: { only: item.grade?.only }, ...noAuto(item, 'adjust', 'wheels', 'grade.curves', 'grade.lut', 'filterAmount') });
+  ({ ...ungraded(item), grade: { only: item.grade?.only, input: item.grade?.input }, ...noAuto(item, 'adjust', 'wheels', 'grade.curves', 'grade.lut', 'grade.toning', 'grade.film', 'grade.knee', 'filterAmount') });
 
 /* ---------- Tables for the graphics card ---------- */
 
 export const TONES: readonly ToneKey[] = ['highlights', 'shadows', 'whites', 'blacks'];
-export const TABLE = 256;
-export const LEVEL_BYTE = 128; // no change, in the rows for the hues
-const byte = (v: number) => Math.round(clamp(v, 0, 1) * 255);
-const around = (y: number) => Math.round(LEVEL_BYTE + clamp(y - 0.5, -0.5, 0.5) * 254);
+/** Values of one row. The shader mixes between them, so a steep curve has no steps. */
+export const TABLE = 4096;
+export const LEVEL = 0.5; // no change, in the rows for the hues
 
 /** The four sliders are one smooth curve: each moves the place where it works most. */
 export function toneCurve(a: Partial<Record<ToneKey, number>>): Point[] | null {
@@ -102,29 +156,31 @@ export function toneCurve(a: Partial<Record<ToneKey, number>>): Point[] | null {
 }
 
 /**
- * Three rows of 256 colors: the tone sliders, the curves for red, green and blue, and the curves by color
- * (hue in red, saturation in green, light in blue). Null when none of them changes anything.
+ * Three rows of colors, 0 to 1: the tone sliders, the curves for red, green and blue, and the curves by color
+ * (hue in red, saturation in green, light in blue). The fourth value of the rows has the curves over brightness and strength,
+ * in the order of LEVEL_CURVES. Null when none of them changes anything.
  */
-export function bakeTables(adjust: Partial<Record<ToneKey, number>>, curves?: Curves): Uint8Array | null {
+export function bakeTables(adjust: Partial<Record<ToneKey, number>>, curves?: Curves): Float32Array | null {
   const tone = toneCurve(adjust);
   if (!tone && !curves) return null;
-  const out = new Uint8Array(TABLE * 3 * 4);
+  const out = new Float32Array(TABLE * 3 * 4);
   const same = (x: number) => x;
-  const flat = () => 0.5;
+  const flat = () => LEVEL;
   const toned = tone ? curveReader(tone) : same;
-  const read = (key: CurveKey) => { const p = curves?.[key]; return isHueCurve(key) ? (p ? hueReader(p) : flat) : p ? curveReader(p) : same; };
+  const read = (key: CurveKey) => { const p = curves?.[key]; return isHueCurve(key) ? (p ? hueReader(p) : flat) : isLevelCurve(key) ? (p ? curveReader(p) : flat) : p ? curveReader(p) : same; };
   const [all, ...own] = VALUE_CURVES.map(read);
   const hues = HUE_CURVES.map(read);
+  const levels = LEVEL_CURVES.map(read);
   for (let i = 0; i < TABLE; i++) {
     const x = i / (TABLE - 1);
-    const [light, bent] = [byte(toned(x)), all(x)];
+    const [light, bent] = [toned(x), all(x)];
     // Written one by one, because with keyframes this runs for every picture.
     for (let c = 0; c < 3; c++) {
       out[i * 4 + c] = light;
-      out[(TABLE + i) * 4 + c] = byte(own[c](bent));
-      out[(2 * TABLE + i) * 4 + c] = around(hues[c](x));
+      out[(TABLE + i) * 4 + c] = own[c](bent);
+      out[(2 * TABLE + i) * 4 + c] = hues[c](x);
     }
-    for (let n = 0; n < 3; n++) out[(n * TABLE + i) * 4 + 3] = 255;
+    for (let n = 0; n < 3; n++) out[(n * TABLE + i) * 4 + 3] = levels[n](x);
   }
   return out;
 }
@@ -135,11 +191,10 @@ export const FALSE_COLORS: { to: number; color: [number, number, number]; name?:
   { to: 0.45, color: [40, 170, 70], name: 'Middle grey' }, { to: 0.52, color: [120, 120, 120] }, { to: 0.62, color: [240, 150, 170], name: 'Light skin' },
   { to: 0.9, color: [185, 185, 185] }, { to: 0.97, color: [250, 220, 40], name: 'Very bright' }, { to: 1.01, color: [235, 40, 30], name: 'Too bright' },
 ];
-export function falseTable(): Uint8Array {
-  const out = new Uint8Array(TABLE * 3 * 4);
+export function falseTable(): Float32Array {
+  const out = new Float32Array(TABLE * 3 * 4);
   for (let i = 0; i < TABLE; i++) {
-    out.set([i, i, i, 255], i * 4); // the first row changes nothing
-    out.set([...FALSE_COLORS.find((f) => i / (TABLE - 1) <= f.to)!.color, 255], (TABLE + i) * 4);
+    out.set([...FALSE_COLORS.find((f) => i / (TABLE - 1) <= f.to)!.color.map((v) => v / 255), 1], (TABLE + i) * 4); // the second row
   }
   return out;
 }
@@ -191,6 +246,23 @@ function castOf(data: Pixels): number[] | null {
   return sum ? all.map((v) => (v * 3) / sum) : null;
 }
 
+/** The sliders for white balance that make the pale parts of a picture grey. The picture has no color changes. Null when it has no part that can tell. */
+export function autoWhite(file: Pixels): { temperature: number; tint: number } | null {
+  let now = { temperature: 0, tint: 0 };
+  let seen = file;
+  for (let round = 0; round < 6; round++) {
+    const cast = castOf(seen);
+    if (!cast) return round ? now : null;
+    const next = whiteFor(cast.map((v) => v * 128), now); // the cast of middle grey
+    // A sunset is meant to be orange, so it does not go to the end.
+    now = { temperature: clamp(next.temperature, -75, 75), tint: clamp(next.tint, -75, 75) };
+    const by = whiteMatrix(now.temperature, now.tint);
+    seen = Array.from(file);
+    for (let i = 0; i < file.length; i += 4) (seen as number[]).splice(i, 3, ...apply(by, [toLight(file[i] / 255), toLight(file[i + 1] / 255), toLight(file[i + 2] / 255)] as Rgb).map((v) => fromLight(Math.max(0, v)) * 255));
+  }
+  return now;
+}
+
 /**
  * Balances the light and the colors. `look` gives the pixels of the clip with these values.
  * The wrong color of a lamp makes each channel weaker or stronger as a whole. That is what the highlights wheel does, from black to white.
@@ -214,17 +286,16 @@ export function autoColor({ adjust, wheels }: Balance, look: (b: Balance) => Pix
   const mean = Math.max(0.01, sum / count);
   // Lighter only as far as the brightest parts allow. Darker with care: a white wall is meant to be bright.
   const by = mean < 0.45 ? Math.min(0.45 / mean, Math.max(1, 0.95 / Math.max(0.05, top / 255))) : (0.45 / mean) ** 0.6;
-  out = { ...out, adjust: { ...out.adjust, exposure: Math.round(clamp((Math.log2(by) / 1.5) * 100, -60, 85)) } };
-  let [temperature, tint] = [0, 0];
+  out = { ...out, adjust: { ...out.adjust, exposure: Math.round(clamp((Math.log2(toLight(by * 0.45) / toLight(0.45)) / STOPS) * 100, -60, 85)) } };
   let gains = [1, 1, 1];
   for (let round = 0; round < 8; round++) {
     const cast = castOf(look(out));
     if (!cast) break;
     const [r, g, b] = cast;
     if (log) {
-      temperature = clamp(temperature + (b - r) * 45, -75, 75);
-      tint = clamp(tint + (g - (r + b) / 2) * 45, -75, 75);
-      out = { ...out, adjust: { ...out.adjust, temperature: Math.round(temperature), tint: Math.round(tint) } };
+      // At the light of the picture, where the measured color was seen.
+      const { temperature, tint } = whiteFor(cast.map((v) => v * mean * by * 255), out.adjust);
+      out = { ...out, adjust: { ...out.adjust, temperature: clamp(temperature, -75, 75), tint: clamp(tint, -75, 75) } };
       continue;
     }
     gains = gains.map((v, c) => v / cast[c]);

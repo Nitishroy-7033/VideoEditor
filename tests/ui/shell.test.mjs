@@ -151,7 +151,7 @@ test('phone: every screen and every tool opens and fits', async () => {
     await app.view(name);
     assert.equal(await app.ed((e) => e.selected), id, `${name} keeps the selection`);
     await app.shot(`phone-${name.toLowerCase()}-clip`);
-    const seen = ['Done', 'Split', 'Duplicate', 'Take sound', 'Copy colors', 'Delete', 'Settings', 'Find']; // the last two open a window, not a sheet
+    const seen = ['Done', 'Split', 'Duplicate', 'Take sound', 'Copy colors', 'Bypass', 'Reset colors', 'Delete', 'Settings', 'Find']; // the last two open a window, not a sheet
     // First the tools of the clip, then those that are there without one.
     for (const own of [true, false]) {
       if (!own) await app.ed((e) => e.setSelected(null));
@@ -203,7 +203,7 @@ test('home page: new projects in a shape, rename, duplicate, search, sort, delet
   await page.getByText('No project matches').waitFor();
   await page.getByRole('button', { name: 'Show all projects' }).click();
   await app.pick('Sort projects', 'name');
-  assert.deepEqual(await page.locator('.ptile__name').allTextContents(), ['Holiday', 'Holiday copy', 'Project 2']);
+  assert.deepEqual(await page.locator('.ptile__name').allTextContents(), ['Project 2', 'Holiday', 'Holiday copy'], 'the last open one is first, the rest by name');
   await app.shot('home');
 
   await page.getByRole('button', { name: 'More for Holiday copy' }).click();
@@ -212,6 +212,23 @@ test('home page: new projects in a shape, rename, duplicate, search, sort, delet
   await page.waitForFunction(() => window.editor.projects.length === 2 && document.querySelectorAll('.ptile').length === 2);
   await page.getByRole('button', { name: 'Open Holiday' }).click();
   await page.waitForFunction(() => !window.editor.home && window.editor.project.name === 'Holiday' && window.editor.project.ratio === '16:9');
+  await app.healthy();
+});
+
+test('home page: deleting every project leaves none, also when the open one goes first', async () => {
+  const app = await openApp(browser);
+  const { page } = app;
+  await page.getByRole('button', { name: 'Home: all projects' }).click();
+  await page.getByRole('button', { name: 'New vertical project, 9:16' }).click();
+  await page.waitForFunction(() => !window.editor.home && window.editor.project.name === 'Project 2');
+  await app.ed((e) => e.goHome());
+  for (const name of ['Project 2', 'Project 1']) {
+    await page.getByRole('button', { name: `More for ${name}` }).click();
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+    await page.getByRole('article', { name, exact: true }).waitFor({ state: 'detached' });
+  }
+  await page.waitForFunction(() => window.editor.projects.length === 0);
   await app.healthy();
 });
 

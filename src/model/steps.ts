@@ -4,9 +4,9 @@ import { endOf, type History, type Item, type Project } from './project.ts';
 export interface Step { name: string; at: number }
 
 const PARTS: Partial<Record<keyof Item, string>> = {
-  volume: 'Volume', fadeIn: 'Fade in', fadeOut: 'Fade out', scale: 'Size', turn: 'Turn', x: 'Place', y: 'Place', ax: 'Anchor point', ay: 'Anchor point', fit: 'Fit', flipX: 'Flip', flipY: 'Flip',
-  crop: 'Crop', cropRatio: 'Crop', frame: 'Border and shape', blend: 'Blend mode', opacity: 'Opacity', adjust: 'Colors', wheels: 'Colors', grade: 'Colors', filter: 'Filter', filterAmount: 'Filter',
-  tIn: 'Transition', tOut: 'Transition', effect: 'Effect', loop: 'Movement', chroma: 'Green screen', mask: 'Mask', person: 'Cutout', smear: 'Motion blur', eq: 'Sound', denoise: 'Sound', duck: 'Sound', pitch: 'Pitch', fx: 'Sound effect',
+  volume: 'Volume', fadeIn: 'Fade in', fadeOut: 'Fade out', scale: 'Size', scaleX: 'Size', scaleY: 'Size', turn: 'Turn', skewX: 'Slant', skewY: 'Slant', x: 'Place', y: 'Place', ax: 'Anchor point', ay: 'Anchor point', fit: 'Fit', flipX: 'Flip', flipY: 'Flip',
+  crop: 'Crop', cropRatio: 'Crop', frame: 'Border and shape', blend: 'Blend mode', opacity: 'Opacity', adjust: 'Colors', wheels: 'Colors', grade: 'Colors', parts: 'Masks of the colors', filter: 'Filter', filterAmount: 'Filter', gradeOff: 'Colors on or off',
+  tIn: 'Transition', tOut: 'Transition', effects: 'Effect', effectsOff: 'Effects on or off', matte: 'Layer matte', shape: 'Shape', trails: 'Track', corners: 'Perspective', loop: 'Movement', chroma: 'Green screen', masks: 'Mask', person: 'Cutout', smear: 'Motion blur', eq: 'Sound', denoise: 'Sound', duck: 'Sound', duckBy: 'Sound', pitch: 'Pitch', fx: 'Sound effect',
   words: 'Words', link: 'Link clips', steady: 'Steady picture', media: 'Replace file', name: 'Rename clip',
 };
 
@@ -35,7 +35,7 @@ export function stepName(a: Project, b: Project): string {
     if (added.length && gone.length) return added.length < gone.length ? 'Merge clips' : 'Replace clips';
     // A cut leaves the first part at its place, and the new clip begins where it ends.
     if (added.length && added.every((n) => changed.some((c) => Math.abs(endOf(c) - n.at) < 1e-3 && endOf(before.get(c.id)!) > n.at + 1e-3))) return 'Split';
-    if (added.length) return added.length === 1 ? `Add ${added[0].type === 'image' ? 'picture' : added[0].type === 'audio' ? 'sound' : added[0].type}` : `Add ${clips(added.length)}`;
+    if (added.length) return added.length === 1 ? `Add ${added[0].shape ? 'shape' : added[0].type === 'image' ? 'picture' : added[0].type === 'audio' ? 'sound' : added[0].type}` : `Add ${clips(added.length)}`;
     if (gone.length) return `Delete ${clips(gone.length)}`;
     if (changed.length) {
       const names = [...new Set(changed.map((i) => itemStep(before.get(i.id)!, i)))];

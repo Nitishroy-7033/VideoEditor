@@ -33,6 +33,8 @@ const open = async (files = ['keyed-patches.png'], view = 'Color', size = undefi
   await app.seek(0);
   return app;
 };
+/** Opens a tool of the Color screen, on the desktop with the rail and on the phone with the row of tools. */
+const tool = (app, name) => app.page.locator('.rail__tool, .mb__tool').filter({ hasText: new RegExp(`^${name}$`) }).click();
 /** The diamond of a control. It can be in a group that has to be scrolled to. */
 const key = (app, name) => app.page.getByRole('button', { name: `Keyframe for ${name}`, exact: true });
 const state = async (app, name) => /is-(\w+)/.exec(await key(app, name).getAttribute('class'))[1];
@@ -45,6 +47,7 @@ describe('keyframes of colors', { concurrency: 2 }, () => {
   test('a wheel: a diamond, a value at another time, the way between, undo and reset', async () => {
     const app = await open();
     const name = 'the everything wheel';
+    await tool(app, 'Wheels');
     assert.equal(await state(app, name), 'none');
     await key(app, name).click();
     assert.equal(await state(app, name), 'here');
@@ -93,7 +96,7 @@ describe('keyframes of colors', { concurrency: 2 }, () => {
 
   test('a curve: points of two keyframes, a drag in between, a straight one, and resets', async () => {
     const app = await open();
-    await app.page.locator('.dv-tab', { hasText: 'Curves' }).click();
+    await tool(app, 'Curves');
     await app.page.getByRole('radio', { name: 'Curve: Red', exact: true }).click();
     await key(app, 'Red curve').click();
     assert.ok(await app.page.getByRole('radio', { name: 'Curve: Red', exact: true }).evaluate((b) => b.classList.contains('is-used')), 'a curve with keyframes is used');
@@ -179,7 +182,7 @@ describe('keyframes of colors', { concurrency: 2 }, () => {
 
   test('one color only: the width and its view, and the presets', async () => {
     const app = await open();
-    await group(app, 'One color only');
+    await tool(app, 'HSL');
     await app.page.getByRole('button', { name: 'Skin', exact: true }).click();
     await key(app, 'Width').click();
     await key(app, 'Saturated').click();
@@ -214,7 +217,7 @@ describe('keyframes of colors', { concurrency: 2 }, () => {
     await app.healthy();
   });
 
-  test('opacity and filter, "Reset all", automatic color and match', async () => {
+  test('opacity and filter, "Reset colors", automatic color and match', async () => {
     const app = await open(['keyed-patches.png', 'photo.png']);
     await group(app, 'Detail');
     await key(app, 'Opacity').click();
@@ -222,18 +225,22 @@ describe('keyframes of colors', { concurrency: 2 }, () => {
     await type(app, 'Opacity value', 50);
     await app.seek(1);
     near(await app.color(...grey(7)), [191, 191, 191], 2, 'three quarters of white');
-    await app.page.getByRole('button', { name: 'Black & white', exact: true }).or(app.page.locator('.filter').nth(3)).first().click();
+    await tool(app, 'LUTs');
+    const filters = app.page.locator('.sect').filter({ has: app.page.getByRole('heading', { name: 'Filters' }) }).locator('.filter');
+    await filters.nth(3).click();
     const filter = await app.ed((e) => e.item.filter);
     assert.notEqual(filter, 'none');
     await app.page.locator('.srow', { hasText: 'Strength' }).last().getByRole('button', { name: 'Keyframe for Strength' }).click();
     assert.equal((await stops(app, 'filterAmount')).length, 1);
-    await app.page.locator('.filter').first().click();
+    await filters.first().click();
     assert.equal((await stops(app, 'filterAmount')).length, 0, '"None" takes them away');
-    await app.page.getByRole('button', { name: 'Reset all', exact: true }).last().click();
+    await app.page.getByRole('button', { name: 'Reset colors', exact: true }).click();
     assert.deepEqual(await app.ed((e) => [e.item.auto ?? null, e.item.opacity]), [null, 1]);
 
+    await tool(app, 'Wheels');
     await key(app, 'the highlights wheel').click();
     await key(app, 'the shadows wheel').click();
+    await tool(app, 'Basic');
     await key(app, 'Exposure').click();
     await key(app, 'Contrast').click();
     await app.page.getByRole('button', { name: 'Auto color' }).click();
@@ -270,7 +277,7 @@ describe('keyframes of colors', { concurrency: 2 }, () => {
     assert.equal(await app.ed((e) => e.item.auto ?? null), null, 'switched off, it has no keyframes');
 
     await app.seek(0);
-    await app.pick('Mask shape', 'circle');
+    await app.addMask('Circle');
     await key(app, 'Show the outside').click();
     await key(app, 'Edge in / out').click();
     const [inside, outside] = [[0.56, 0.4], [0.05, 0.75]];
@@ -306,7 +313,9 @@ describe('keyframes of colors', { concurrency: 2 }, () => {
 
   test('a flare moves, and another effect from the library keeps the way', async () => {
     const app = await open(['keyed-patches.png'], 'Effects');
-    await app.ed((e) => e.addEffect('flare', 'Lens flare'));
+    await app.ed((e) => e.setEffectTo('layer'));
+    await app.page.waitForFunction(() => window.editor.effectTo === 'layer');
+    await app.ed((e) => e.addEffect('flare'));
     await app.page.getByLabel('Up / down', { exact: true }).waitFor();
     await key(app, 'Left / right').first().click();
     await key(app, 'Up / down').first().click();
@@ -319,33 +328,34 @@ describe('keyframes of colors', { concurrency: 2 }, () => {
     const now = await app.color(0.6, 0.52);
     assert.ok(now[0] > early[0] + 100, `the light is in the middle of the way: ${early} became ${now}`);
     await app.shot('keyframes-flare');
-    await app.ed((e) => e.addEffect('glow', 'Glow'));
+    const way = `effects.${await app.ed((e) => e.item.effects[0].id)}.x`;
+    await app.ed((e) => e.addEffectTo(e.item.id, 'glow'));
     await app.page.waitForTimeout(150);
-    assert.deepEqual((await stops(app, 'effect.x')).map((s) => s[0]), [0, 2], 'no keyframe comes from another effect');
+    assert.deepEqual(await app.ed((e) => e.item.effects.map((x) => x.kind)), ['flare', 'glow']);
+    assert.deepEqual((await stops(app, way)).map((s) => s[0]), [0, 2], 'no keyframe comes from another effect');
     // It is made longer to both sides. The keyframes stay where they are in the video.
-    await app.ed((e) => e.change((p) => ({ ...p, items: p.items.map((i) => (i.effect ? { ...i, at: 1 } : i)) })));
+    await app.ed((e) => e.change((p) => ({ ...p, items: p.items.map((i) => (i.effects ? { ...i, at: 1 } : i)) })));
     await app.page.getByRole('button', { name: 'Use for the whole video' }).click();
-    assert.deepEqual([await app.ed((e) => e.item.at), (await stops(app, 'effect.x')).map((s) => s[0])], [0, [1, 3]]);
+    assert.deepEqual([await app.ed((e) => e.item.at), (await stops(app, way)).map((s) => s[0])], [0, [1, 3]]);
     await app.healthy();
   });
 
   test('phone: the wheels, the curves, one color only and the cutout', async () => {
     const app = await open(['keyed-patches.png'], 'Color', PHONE);
-    const tool = async (name) => { await app.page.getByRole('button', { name, exact: true }).click(); await app.page.waitForTimeout(400); };
+    const sheet = async (name) => { await app.page.getByRole('button', { name, exact: true }).click(); await app.page.waitForTimeout(400); };
     const close = () => app.page.getByRole('button', { name: 'Close', exact: true }).click();
-    await tool('Wheels');
+    await sheet('Wheels');
     await key(app, 'the shadows wheel').click();
     await app.seek(1);
     await app.page.getByLabel('Light of the shadows').fill('40');
     await app.shot('phone-keyframes-wheels');
     await close();
-    await tool('Curves');
+    await sheet('Curves');
     await app.page.getByRole('radio', { name: 'Curve by color: Saturation', exact: true }).click();
     await key(app, 'Saturation curve').click();
     await app.shot('phone-keyframes-curve');
     await close();
-    await tool('Adjust');
-    await group(app, 'One color only');
+    await tool(app, 'HSL');
     await app.page.getByRole('button', { name: 'Skin', exact: true }).click();
     await key(app, 'Width').click();
     await key(app, 'Bright').click();
@@ -354,12 +364,12 @@ describe('keyframes of colors', { concurrency: 2 }, () => {
     assert.deepEqual(await app.ed((e) => Object.keys(e.item.auto)), ['wheels.low', 'grade.curves.hueSat', 'grade.only.width', 'grade.only.light']);
     await close();
     await app.view('Effects');
-    await tool('Cutout');
+    await sheet('Cutout');
     await app.page.getByRole('switch', { name: 'Remove one color' }).click();
     await key(app, 'Color to remove').click();
     await app.page.getByLabel('Shadows', { exact: true }).scrollIntoViewIfNeeded();
     await app.shot('phone-keyframes-chroma');
-    await app.pick('Mask shape', 'circle');
+    await app.addMask('Circle');
     await key(app, 'Show the outside').click();
     await app.shot('phone-keyframes-mask');
     await app.healthy();
@@ -371,14 +381,14 @@ describe('keyframes of colors', { concurrency: 2 }, () => {
     await app.ed((e, auto) => {
       e.change((p) => ({ ...p, background: { kind: 'color', color: '#FFFFFF' } }));
       e.edit({
-        chroma: { color: '#28B43C', amount: 15, soft: 10, spill: 0 }, mask: { shape: 'rect', x: 0.5, y: 0.5, w: 1, h: 1, turn: 0, feather: 0, invert: false },
+        chroma: { color: '#28B43C', amount: 15, soft: 10, spill: 0 }, masks: [{ id: 'm', name: 'Mask 1', how: 'add', shape: 'rect', x: 0.5, y: 0.5, w: 1, h: 1, turn: 0, feather: 0, invert: false }],
         grade: { only: { hue: 22, width: 16, sat: [15, 90], light: [15, 92], soft: 15, toHue: 0, toSat: -100, toLight: 0 } }, wheels: { low: { x: 0, y: 0, light: 0 }, mid: { x: 0, y: 0, light: 0 }, high: { x: 0, y: 0, light: 0 }, log: true }, auto,
       });
     }, {
       'chroma.color': line('#28B43C', '#3246D2'), 'chroma.amount': line(15, 25), 'grade.only.width': line(16, 180), 'grade.only.sat': line([15, 90], [0, 100]), opacity: line(1, 0.6),
-      'mask.grow': line(0, -30), 'mask.invert': [{ at: 0, value: false, ease: 'hold' }, { at: 1.5, value: true, ease: 'hold' }], 'wheels.mid': line({ x: 0, y: 0, light: 0 }, { x: 0.5, y: 0, light: 0.3 }),
+      'masks.m.grow': line(0, -30), 'masks.m.invert': [{ at: 0, value: false, ease: 'hold' }, { at: 1.5, value: true, ease: 'hold' }], 'wheels.mid': line({ x: 0, y: 0, light: 0 }, { x: 0.5, y: 0, light: 0.3 }),
     });
-    const places = [grey(1), grey(3), patch('skin'), patch('green'), patch('blue'), patch('grey'), [0.02, 0.5]];
+    const places = [grey(1), grey(3), patch('skin'), patch('green'), patch('blue'), patch('grey'), [0.02, 0.6]]; // the last one is near the edge of the mask, and not on the line between two patches
     const look = async (times) => { const all = []; for (const t of times) { await app.seek(t); const row = []; for (const [x, y] of places) row.push((await app.color(x, y)).slice(0, 3)); all.push(row); } return all; };
     const plain = await look([0.3, 1.1, 1.7]);
     assert.ok(plain[0][3][1] > 240 && plain[0][3][0] > 240, `green is cut out at first: ${plain[0]}`);
@@ -410,12 +420,12 @@ describe('keyframes of colors', { concurrency: 2 }, () => {
 
   test('an exported file follows the keyframes of a curve and a wheel', { timeout: 420000 }, async () => {
     const app = await open(['keyed-patches.mp4']);
-    await app.page.locator('.dv-tab', { hasText: 'Curves' }).click();
+    await tool(app, 'Curves');
     await key(app, 'All curve').click();
     await app.seek(1.8);
     const area = await app.page.locator('.curve__area').boundingBox();
     await app.page.mouse.dblclick(area.x + area.width * 0.5, area.y + area.height * 0.2);
-    await app.page.locator('.dv-tab', { hasText: 'Color wheels' }).click();
+    await tool(app, 'Wheels');
     await key(app, 'the everything wheel').click();
     await app.seek(0);
     const dot = app.page.getByRole('application', { name: /^Color of the everything/ });

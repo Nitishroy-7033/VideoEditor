@@ -7,6 +7,7 @@ import type { Lut } from '../model/lut';
 import { itemById, type History, type Item, type Project } from '../model/project';
 import { landShot } from '../model/shots';
 import { answerCamera } from '../model/toCamera';
+import { LaterError, type Take } from './studioTools';
 import type { LinkEvent } from '../platform/desktop';
 
 const ON = 'video-editor:phone-link';
@@ -20,6 +21,8 @@ interface Parts {
   importFiles(files: Iterable<File>): Promise<string[]>;
   /** The clip of a new file, not placed yet. */
   clipOf(m: Media): Item;
+  /** The original of a live recording. */
+  openTake(take: Take, name: string, load: () => Promise<Blob | undefined>): Promise<void>;
   /** A phone wants to be a live camera. */
   answerLive(offer: string): Promise<unknown>;
   openProject(id: string): Promise<boolean>;
@@ -35,7 +38,7 @@ interface Parts {
 /** What the phone is sending now. `done` and `total` are bytes. */
 export interface Incoming { id: string; title: string; done: number; total: number; opening?: boolean }
 
-export function useCameraTools({ history, media, change, importFiles, clipOf, answerLive, openProject, listProjects, onDetails, luts, addLuts, setHome, say }: Parts) {
+export function useCameraTools({ history, media, change, importFiles, clipOf, answerLive, openTake, openProject, listProjects, onDetails, luts, addLuts, setHome, say }: Parts) {
   const [link, setLink] = useState<{ url: string; name: string } | null>(null);
   const [phone, setPhone] = useState<string | null>(null);
   const [incoming, setIncoming] = useState<Incoming | null>(null);
@@ -62,7 +65,9 @@ export function useCameraTools({ history, media, change, importFiles, clipOf, an
     const head = await part('creatorcam.json');
     if (!head) throw new Error('This is not a project of CreatorCam');
     const text = await head.text();
-    if ((JSON.parse(text) as { shot?: unknown }).shot) return openShot(text, part);
+    const { shot, take, files } = JSON.parse(text) as { shot?: unknown; take?: Take; files?: { name?: string }[] };
+    if (shot) return openShot(text, part);
+    if (take) return openTake(take, String(files?.[0]?.name || 'Recording.mp4'), () => part('media/0'));
     const pack = readCamera(text);
     const tables = [];
     const count = Object.values(pack.looks).reduce((n, l) => Math.max(n, (l.file ?? -1) + 1), 0);
@@ -114,11 +119,12 @@ export function useCameraTools({ history, media, change, importFiles, clipOf, an
     setTimeout(() => urls.forEach((u) => URL.revokeObjectURL(u)), 120000);
     if (bad.length) say(`Opened "${project.name}", but ${bad.length === 1 ? `"${bad[0]}" cannot` : `${bad.length} files cannot`} be played on this computer`);
     else say(`Opened "${project.name}" from CreatorCam`, true);
-  }, [addLuts, listProjects, onDetails, openProject, openShot, say, setHome]);
+  }, [addLuts, listProjects, onDetails, openProject, openShot, openTake, say, setHome]);
 
   /* ---------- Over Wi-Fi: only the desktop app can receive ---------- */
 
   const queue = useRef<Promise<void>>(Promise.resolve());
+  const later = useRef(new Map<string, string>()); // originals of a project that is not open
   const taken = useRef(new Set<string>()); // the dialog asks again for what is waiting
   const take = useCallback((id: string, title: string) => {
     const bridge = window.desktop;
@@ -139,6 +145,7 @@ export function useCameraTools({ history, media, change, importFiles, clipOf, an
         await openCamera(async (name) => { const n = names.indexOf(name); return n < 0 ? undefined : load(n + 1); });
         await bridge.linkForget(id);
       } catch (e) {
+        if (e instanceof LaterError) { later.current.set(id, title); return say(`"${title}" is here. It goes into its project when you open that`, true); }
         say(`"${title}" could not be opened: ${message(e)}`);
       } finally {
         taken.current.delete(id);
@@ -149,6 +156,13 @@ export function useCameraTools({ history, media, change, importFiles, clipOf, an
 
   const latest = useRef(take);
   latest.current = take;
+  // Another project is open now. Maybe something waited for this one.
+  const { id: opened } = history.current.now;
+  useEffect(() => {
+    const all = [...later.current];
+    later.current.clear();
+    for (const [id, title] of all) latest.current(id, title);
+  }, [opened]);
   useEffect(() => window.desktop?.onLink?.((e: LinkEvent) => {
     if (e.kind === 'phone') setPhone(e.name);
     else if (e.kind === 'begin' || e.kind === 'progress') setIncoming({ id: e.id, title: e.title, done: e.done, total: e.total });

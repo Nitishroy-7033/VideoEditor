@@ -1,9 +1,9 @@
 // All keyframes of a clip, one row for each value. Several can be chosen, moved, copied and deleted at once.
 import { useRef, useState } from 'react';
-import { allKeys, copyKeys, deleteKeys, easeKeys, isIn, moveKeys, pasteKeys, rowsOf, same, type Copied, type Key } from '../model/keys';
-import { CURVE, isLocked, isVisual, lengthOf, updateItem, type Ease, type Item } from '../model/project';
+import { allKeys, copyKeys, deleteKeys, dragKey, easeKeys, handlesOf, inPercent, isIn, moveKeys, numberRows, pasteKeys, rowsOf, same, type Copied, type Key } from '../model/keys';
+import { CURVE, isLocked, isVisual, lengthOf, updateItem, valueAt, type Ease, type Item } from '../model/project';
 import { EASES } from './panels';
-import { CurveBox, IconButton, KeyButton, Select } from './ui';
+import { CurveBox, IconButton, KeyButton, KeyGraph, Segmented, Select } from './ui';
 import { keyedOf, tc, useTime, type Editor } from './useEditor';
 
 let copied: Copied | null = null; // also for another clip
@@ -21,6 +21,8 @@ interface Drag { x: number; y: number; base: Item; keys: Key[]; at: number; add:
 function Keys({ ed, item }: { ed: Editor; item: Item }) {
   const [picked, setPicked] = useState<Key[]>([]);
   const [box, setBox] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+  const [show, setShow] = useState<'rows' | 'value' | 'speed'>('rows');
+  const [drawn, setDrawn] = useState(''); // the value in the graph
   const [, again] = useState(0);
   const lanes = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
@@ -106,6 +108,34 @@ function Keys({ ed, item }: { ed: Editor; item: Item }) {
     if (run) run();
   };
 
+  const numbers = numberRows(item);
+  const row = numbers.find((r) => r.path === drawn) ?? numbers.find((r) => chosen.some((k) => k.path === r.path)) ?? numbers[0];
+  const graph = () => {
+    if (!row) return <p className="hint pad">Only values that are a number have a graph. These keyframes are colors or choices.</p>;
+    const { path, stops } = row;
+    const percent = inPercent(path);
+    const at = stops.findIndex((s) => isIn(chosen, { path, at: s.at }));
+    const pick = (i: number) => setPicked([{ path, at: stops[i].at }]);
+    return (
+      <div className="pad stack">
+        <Select label="Value in the graph" value={path} options={numbers.map((r) => [r.path, r.name] as const)} onChange={(v) => { setDrawn(v); setPicked([]); }} />
+        <KeyGraph label={row.name} long={long} points={stops} head={time - item.at} speed={show === 'speed'} disabled={locked} chosen={at}
+          read={(t) => valueAt(item, path, item.at + t)} curveOf={(i) => handlesOf(stops[i])} format={(v) => (percent ? `${Math.round(v * 100)}%` : String(Math.round(v * 10) / 10))}
+          onChoose={pick} onSeek={seek}
+          onMove={(i, to, value) => {
+            const near = Math.abs(to - into) < long / 100 ? into : Math.round(to / FRAME) * FRAME;
+            // Never onto its neighbour: that one would be lost.
+            const [least, most] = [i ? stops[i - 1].at + FRAME : 0, i < stops.length - 1 ? stops[i + 1].at - FRAME : long];
+            const next = dragKey(item, { path, at: stops[i].at }, Math.max(least, Math.min(most, near)), value);
+            put(next.item, 'keys-graph');
+            setPicked([{ path, at: next.at }]);
+          }}
+          onCurve={(i, curve) => put(easeKeys(item, [{ path, at: stops[i].at }], { ease: 'curve', curve }), 'keys-curve')} />
+        <p className="hint">{show === 'speed' ? 'How fast the value changes. Drag a point to another time.' : 'Drag a point to change its time and value. A chosen point has handles for the curve. A click beside it moves the playhead.'}</p>
+      </div>
+    );
+  };
+
   const stopsOf = chosen.map((k) => item.auto![k.path].find((s) => Math.abs(s.at - k.at) < 1e-6)!);
   const ease = stopsOf.length && stopsOf.every((s) => s.ease === stopsOf[0].ease) ? stopsOf[0].ease : '';
   return (
@@ -120,7 +150,8 @@ function Keys({ ed, item }: { ed: Editor; item: Item }) {
       </header>
       {!rows.length ? <p className="hint pad">No keyframes yet. Click the diamond next to a value of this clip. Then move the playhead and change the value.</p> : (
         <>
-          <div className="keys" ref={lanes} tabIndex={0} role="group" aria-label="Keyframes of the clip"
+          <div className="pad"><Segmented label="View of the keyframes" options={['rows', 'value', 'speed'] as const} value={show} onChange={setShow} render={(v) => ({ rows: 'Rows', value: 'Value', speed: 'Speed' })[v]} /></div>
+          {show !== 'rows' ? graph() : <div className="keys" ref={lanes} tabIndex={0} role="group" aria-label="Keyframes of the clip"
             onMouseDown={(e) => { if (!(e.target as HTMLElement).closest('.keys__name')) e.preventDefault(); /* the focus stays, else a drag is two steps */ }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={keys}>
             {rows.map((r) => (
               <div key={r.path} className="keys__row">
@@ -139,7 +170,7 @@ function Keys({ ed, item }: { ed: Editor; item: Item }) {
               </div>
             ))}
             {box && <span className="keys__box" style={box} />}
-          </div>
+          </div>}
           <div className="keys__foot">
             <span className="hint">{chosen.length ? `${chosen.length} chosen` : every.length === 1 ? '1 keyframe' : `${every.length} keyframes`}</span>
             {!!chosen.length && !locked && (
@@ -147,8 +178,8 @@ function Keys({ ed, item }: { ed: Editor; item: Item }) {
                 onChange={(v) => { if (v) put(easeKeys(item, chosen, { ease: v as Ease })); }} />
             )}
           </div>
-          {ease === 'curve' && !locked && <div className="pad"><CurveBox label="Speed curve of the chosen keyframes" value={stopsOf[0].curve ?? CURVE} onChange={(curve) => put(easeKeys(item, chosen, { curve }), 'keys-curve')} /></div>}
-          <p className="hint pad">Drag to move. Ctrl + click or a box chooses several. A click in a row moves the playhead.</p>
+          {ease === 'curve' && !locked && show === 'rows' && <div className="pad"><CurveBox label="Speed curve of the chosen keyframes" value={stopsOf[0].curve ?? CURVE} onChange={(curve) => put(easeKeys(item, chosen, { curve }), 'keys-curve')} /></div>}
+          {show === 'rows' && <p className="hint pad">Drag to move. Ctrl + click or a box chooses several. A click in a row moves the playhead.</p>}
         </>
       )}
     </div>

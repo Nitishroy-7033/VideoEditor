@@ -14,6 +14,7 @@ export const applyLook = (s: Settings) => onEachWindow((w) => {
   root.style.setProperty('--on-accent', inkOn(s.accent));
   root.dataset.tone = s.tone;
   root.style.setProperty('--round', String(s.round / 100));
+  root.style.setProperty('--window-gap', `${s.gap}px`);
   root.classList.toggle('calm', !s.motion);
   return () => {};
 });

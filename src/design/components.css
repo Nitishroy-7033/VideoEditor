@@ -70,6 +70,9 @@ input.scrub:focus { cursor: text; user-select: text; }
 .nfield__box { display: flex; align-items: center; gap: var(--space-4); height: var(--control-l); padding: 0 var(--space-8); }
 .nfield__box input { width: 100%; min-width: 0; padding: 0; border: 0; background: none; outline: none; font-family: var(--font-mono); font-size: var(--type-small); }
 .nfield__box em, .swatchbox em { flex-shrink: 0; white-space: nowrap; color: var(--text-3); font: var(--type-caption) var(--font-mono); }
+.timefield { box-sizing: border-box; width: 9ch; min-width: 0; height: var(--control-s); padding: 0; border: 1px solid transparent; border-radius: var(--radius-s); background: none; outline: none; color: var(--text-2); font: var(--type-small) var(--font-mono); text-align: center; }
+.timefield:hover { border-color: var(--line); background: var(--inset); }
+.timefield:focus { border-color: var(--accent); background: var(--inset); color: var(--text); }
 .nfield__cap { text-align: center; color: var(--text-3); font-size: var(--type-caption); }
 
 .swatchbox { position: relative; display: flex; align-items: center; gap: var(--space-8); height: var(--control-l); padding: 0 var(--space-8); }
@@ -167,9 +170,15 @@ button.swatch[aria-expanded='true'] { box-shadow: 0 0 0 2px var(--inset), 0 0 0 
 .curve--red { --curve: var(--channel-red); }
 .curve--green { --curve: var(--channel-green); }
 .curve--blue { --curve: var(--channel-blue); }
+.curve--sound { --curve: var(--value); min-height: 160px; }
+.curve--sound .curve__area { background: linear-gradient(90deg, var(--tint-2) 1px, transparent 1px) 0 0 / 33.333% 100%, linear-gradient(var(--tint-2) 1px, transparent 1px) 0 0 / 100% 16.666%; }
+.curve:has(> .curve__scale) { grid-template-rows: 1fr auto; gap: var(--space-4); }
+.curve__scale { display: flex; justify-content: space-between; color: var(--text-3); font: var(--type-caption) var(--font-mono); }
 .curve__area { position: relative; background: linear-gradient(90deg, var(--tint-2) 1px, transparent 1px) 0 0 / 25% 100%, linear-gradient(var(--tint-2) 1px, transparent 1px) 0 0 / 100% 25%; box-shadow: inset 0 0 0 1px var(--tint-2); }
 .curve--hue .curve__area { background: linear-gradient(90deg, var(--tint-2) 1px, transparent 1px) 0 0 / 16.666% 100%; }
 .curve--hue .curve__area::before { content: ''; position: absolute; inset: 0; background: var(--scale-hue); opacity: .22; }
+.curve__behind { position: absolute; inset: 0; pointer-events: none; }
+.curve__behind canvas { display: block; width: 100%; height: 100%; opacity: .55; }
 .curve svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .curve path { fill: none; vector-effect: non-scaling-stroke; }
 .curve__none { stroke: var(--tint-2); stroke-dasharray: 4 4; }
@@ -177,7 +186,7 @@ button.swatch[aria-expanded='true'] { box-shadow: 0 0 0 2px var(--inset), 0 0 0 
 .curve__line { stroke: var(--curve); stroke-width: 2; }
 .curve__dot { position: absolute; width: 12px; height: 12px; margin: -6px; padding: 0; border: 2px solid var(--curve); border-radius: 50%; background: var(--stage); cursor: grab; touch-action: none; }
 .curve__dot::after { content: ''; position: absolute; inset: -8px; }
-.curve__dot:hover, .curve__dot:active { background: var(--curve); }
+.curve__dot:hover, .curve__dot:active, .curve__dot.is-active { background: var(--curve); }
 
 /* ---------- Rows and groups of a panel ---------- */
 .panel-body { display: flex; flex-direction: column; gap: var(--space-12); padding: var(--space-12); }
@@ -214,6 +223,8 @@ button.swatch[aria-expanded='true'] { box-shadow: 0 0 0 2px var(--inset), 0 0 0 
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 112px), 1fr)); gap: var(--space-6); }
 .grid2 .btn { min-width: 0; padding: 0 var(--space-8); overflow: hidden; }
 /* Three short numbers beside each other, or below in a very narrow panel. */
+.thirds { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-6); }
+.thirds .btn { min-width: 0; padding: 0 var(--space-6); }
 .grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 60px), 1fr)); gap: var(--space-6); }
 .grid3 .nfield__box { gap: var(--space-2); padding: 0 var(--space-6); }
 .colorline { display: flex; flex-wrap: wrap; gap: var(--space-6); }
@@ -223,6 +234,17 @@ button.swatch[aria-expanded='true'] { box-shadow: 0 0 0 2px var(--inset), 0 0 0 
 .keybar .btn { flex: 1; }
 
 /* ---------- Tabs: the head strip of a panel ---------- */
+/* The tools of a screen: a column, or a row where the panel is wider than high. */
+.rail { width: 100%; height: 100%; container-type: size; }
+.rail__list { display: flex; flex-direction: column; gap: var(--space-4); height: 100%; padding: var(--space-6); overflow: auto; scrollbar-width: none; }
+.rail__tool { flex-shrink: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-4); min-width: 56px; height: 52px; padding: 0 var(--space-4); border: 0; border-radius: var(--radius); background: none; color: var(--text-2); font-size: var(--type-small); }
+.rail__tool:hover { color: var(--text); }
+.rail__tool[aria-pressed='true'] { background: var(--raised); color: var(--text); }
+.rail__tool[aria-pressed='true'] .ico { color: var(--accent); }
+.rail__tool:focus-visible { outline-offset: -2px; }
+@container (orientation: landscape) { .rail__list { flex-direction: row; justify-content: safe center; align-items: center; } }
+@container (max-height: 60px) { .rail__tool { height: 100%; flex-direction: row; } }
+
 .tabs { flex-shrink: 0; display: flex; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); background: var(--inset); }
 .tabs__tab { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-6); height: 36px; padding: 0 var(--space-12); border: 0; border-right: 1px solid var(--line); background: none; color: var(--text-2); font-weight: 500; white-space: nowrap; }
 .tabs__tab:hover { color: var(--text); }
@@ -234,7 +256,9 @@ button.swatch[aria-expanded='true'] { box-shadow: 0 0 0 2px var(--inset), 0 0 0 
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: var(--space-8); padding: var(--space-4) var(--space-12) var(--space-12); }
 .cards--3 { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); }
 .card-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-6); min-width: 0; min-height: 64px; padding: var(--space-8) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-head); }
+.cards--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0; }
 .card-btn > .ico { color: var(--text-2); }
+.card-btn > small { color: var(--text-2); font-size: var(--type-small); }
 .card-btn:hover:not(:disabled) { background: var(--raised); }
 .card-btn:disabled { opacity: .45; cursor: default; }
 .ratios { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-6); }
@@ -315,6 +339,17 @@ button.swatch[aria-expanded='true'] { box-shadow: 0 0 0 2px var(--inset), 0 0 0 
 .curvebox__line { fill: none; stroke: var(--value); stroke-width: 2.5; }
 .curvebox circle { fill: var(--text); cursor: grab; }
 
+.keygraph { display: block; width: 100%; border: 1px solid var(--line); border-radius: var(--radius); background: var(--inset); touch-action: none; user-select: none; }
+.keygraph rect { fill: none; stroke: var(--line); }
+.keygraph text { fill: var(--text-3); font-family: var(--font-mono); font-size: var(--type-caption); pointer-events: none; }
+.keygraph__zero, .keygraph__arm { fill: none; stroke: var(--line-strong); }
+.keygraph__line { fill: none; stroke: var(--value); stroke-width: 2; }
+.keygraph__head { fill: none; stroke: var(--accent); }
+.keygraph__point { fill: var(--text-2); stroke: var(--inset); stroke-width: 2; cursor: grab; }
+.keygraph__point:hover { fill: var(--text); }
+.keygraph__point.is-active { fill: var(--accent); stroke: var(--text); }
+.keygraph__handle { fill: var(--text); cursor: grab; }
+
 /* ---------- Gradient ---------- */
 .gradient { display: grid; gap: var(--space-8); min-width: 0; }
 .gradient .keyable { min-width: 0; }
@@ -361,3 +396,21 @@ button.swatch[aria-expanded='true'] { box-shadow: 0 0 0 2px var(--inset), 0 0 0 
   .range--vertical::-webkit-slider-runnable-track { width: 28px; height: 100%; }
   .range--vertical::-webkit-slider-thumb { width: 24px; height: 14px; margin: 0 2px; }
 }
+
+/* ---------- A list in an order ---------- */
+.sortlist { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: var(--space-4); border-radius: var(--radius); background: var(--inset); list-style: none; }
+.sortlist__row { position: relative; display: flex; align-items: center; gap: var(--space-4); min-height: var(--control-l); padding-right: var(--space-4); border-radius: var(--radius); }
+.sortlist__row:hover { background: var(--panel); }
+.sortlist__row.is-active { background: var(--raised); box-shadow: inset 2px 0 var(--accent); }
+.sortlist__row.is-off { color: var(--text-3); }
+.sortlist__row.is-moved { opacity: .5; }
+.sortlist__row.is-before::before, .sortlist__row.is-after::before { content: ''; position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); }
+.sortlist__row.is-before::before { top: -2px; }
+.sortlist__row.is-after::before { bottom: -2px; }
+.sortlist__grip { display: grid; place-items: center; flex: none; width: 18px; height: var(--control); padding: 0; border: 0; border-radius: var(--radius-s); background: none; color: var(--text-3); cursor: grab; touch-action: none; }
+.sortlist__grip:hover:not(:disabled) { color: var(--text); }
+.sortlist__grip:disabled { opacity: .4; cursor: default; }
+.sortlist.is-dragging, .sortlist.is-dragging * { cursor: grabbing; }
+.sortlist__name { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-6); height: var(--control); padding: 0; border: 0; background: none; color: inherit; text-align: left; }
+.sortlist__name span { flex: 1; }
+.sortlist__name small { color: var(--text-3); font-size: var(--type-small); }

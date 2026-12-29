@@ -330,7 +330,7 @@ test('any value can have keyframes, and they stay with the picture', () => {
   near(none.volume, 1, 1e-9);
   assert.ok(!none.auto!.volume);
   // A value of a part that is gone does nothing.
-  assert.equal(P.posed({ ...p.items[0], auto: { 'mask.x': [{ at: 0, value: 1, ease: 'linear' }] } }, 2).mask, undefined);
+  assert.equal(P.posed({ ...p.items[0], auto: { 'masks.m.x': [{ at: 0, value: 1, ease: 'linear' }] } }, 2).masks, undefined);
 });
 
 test('the ways between two keyframes', () => {

@@ -1,26 +1,70 @@
 // Panels of the Effects screen: cutting things out, masks, following, and effect layers.
-import { useState } from 'react';
-import { EFFECTS, MASKS } from '../data/catalog';
+import { Fragment, useEffect, useState } from 'react';
+import { Icon } from '../components/Icon';
+import { BLENDS, EFFECT_GROUPS, EFFECTS } from '../data/catalog';
 import { loadPeople } from '../engine/vision';
-import { endOf, keysMoved, noAuto, placeItem, ratioValue, valuesOf, type Item, type Mask } from '../model/project';
-import { TimeSection } from './panels';
-import { Button, ColorField, IconButton, Section, Segmented, Select, SliderRow, SwitchRow } from './ui';
-import { CHROMA, keyedOf, type Editor } from './useEditor';
-
-const FULL_MASK: Mask = { shape: 'circle', x: 0.5, y: 0.5, w: 0.7, h: 0.7, turn: 0, feather: 0, invert: false };
+import { changeEffect, changeKind, dropEffect, effectName, effectOf, infoOf, moveEffect, newEffect, noEffects, resetEffect, twinEffect, withEffect } from '../model/effects';
+import { LookTools } from './colorPanels';
+import { trailOf, weakParts } from '../model/trails';
+import { endOf, intoAt, keysMoved, lengthOf, sourceAt, noAuto, placeItem, valuesOf, type Effect, type Item } from '../model/project';
+import { MasksSection } from './maskPanels';
+import { both, TimeSection } from './panels';
+import { Button, ColorField, IconButton, MenuItem, PickRow, Pop, Row, Section, Segmented, Select, SliderRow, SortList, SpanRow, SwitchRow } from './ui';
+import { CHROMA, keyedOf, tc, type Editor, type FollowWhat } from './useEditor';
 
 /** The two ways to follow. Without a mark it looks for a face. */
-function FollowButtons({ ed, what, grow }: { ed: Editor; what: 'clip' | 'mask'; grow: boolean }) {
-  const { drawing } = ed;
+export function FollowButtons({ ed, what, grow }: { ed: Editor; what: FollowWhat; grow: boolean }) {
+  const { drawing, item } = ed;
+  const [pick, setPick] = useState('');
+  // The ways that were kept on this video, or on those below it.
+  const kept = what === 'trail' || !item ? [] : ed.project.items.filter((i) => i.trails && i.at < endOf(item) && endOf(i) > item.at && (i.id === item.id ? what !== 'clip' : item.type !== 'video' || what === 'clip'))
+    .flatMap((i) => i.trails!.map((t) => ({ id: `${i.id} ${t.id}`, name: t.name })));
+  const chosen = kept.find((t) => t.id === pick) ?? kept.at(-1);
   const marking = drawing?.kind === 'follow' && drawing.what === what;
   return (
     <>
       <div className="grid2">
         <Button icon="target" className={marking ? 'is-on' : ''} onClick={() => ed.setDrawing(marking ? null : { kind: 'follow', what, grow })}>A thing</Button>
-        <Button icon="face" onClick={() => void ed.follow(what, grow)}>A face</Button>
+        <Button icon="face" disabled={!!ed.working} onClick={() => void ed.follow(what, grow)}>A face</Button>
       </div>
       {marking && <p className="hint">Drag a box around it in the picture.</p>}
+      {chosen && (
+        <PickRow label="Kept track">
+          <Select label="Kept track" value={chosen.id} options={kept.map((t) => [t.id, t.name] as const)} onChange={setPick} />
+          <Button onClick={() => { const [video, id] = chosen.id.split(' '); ed.applyTrail(video, id, what, grow); }}>Use</Button>
+        </PickRow>
+      )}
     </>
+  );
+}
+
+/** Everything that was followed in this video: where it got lost, and what helps. */
+function TracksSection({ ed, item }: { ed: Editor; item: Item }) {
+  const { trails = [] } = item;
+  const { trailId, setTrailId } = ed;
+  const trail = trailOf(item, trailId);
+  useEffect(() => () => setTrailId(null), [setTrailId]);
+  const weak = trail ? weakParts(trail, sourceAt(item, 0), sourceAt(item, lengthOf(item))) : [];
+  const again = ed.drawing?.kind === 'follow' && !!ed.drawing.trail;
+  return (
+    <Section title="Tracks" closed={!trails.length}>
+      <FollowButtons ed={ed} what="trail" grow={false} />
+      <p className="hint">Follows something and keeps its way. A mask, an effect, a text or a picture can use it.</p>
+      {!!trails.length && <Row label="Show"><Select label="Track" value={trail?.id ?? ''} options={[['', 'None'], ...trails.map((t) => [t.id, t.name] as const)]} onChange={(id) => setTrailId(id || null)} /></Row>}
+      {trail && (
+        <>
+          {weak.length ? (
+            <div className="note">
+              {weak.slice(0, 5).map((w) => <span key={w.from}><button type="button" className="link" onClick={() => { ed.engine.pause(); ed.engine.seek(item.at + intoAt(item, w.from)); }}>{tc(item.at + intoAt(item, w.from))}</button> {w.lost ? 'Not found' : 'Not sure'}<br /></span>)}
+              {weak.length > 5 && `And ${weak.length - 5} more`}
+            </div>
+          ) : <p className="hint">Found in every picture of this clip.</p>}
+          <Button icon="target" className={again ? 'is-on' : ''} disabled={!!ed.working} onClick={() => (trail.face ? void ed.follow('trail', false, undefined, trail.id) : ed.setDrawing(again ? null : { kind: 'follow', what: 'trail', grow: false, trail: trail.id }))}>Follow again from here</Button>
+          <Button icon="trash" onClick={() => ed.dropTrail(item.id, trail.id)}>Delete this track</Button>
+          <p className="hint">Drag the dot in the picture to put it right by hand. Then use the track again.</p>
+        </>
+      )}
+    </Section>
   );
 }
 
@@ -42,6 +86,10 @@ export function FollowSection({ ed, item }: { ed: Editor; item: Item }) {
 export function CutoutPanel({ ed, item }: { ed: Editor; item: Item }) {
   const { chroma } = item;
   const picking = ed.picking === 'chroma';
+  const [showing, setShowing] = useState(false);
+  const { engine } = ed;
+  const shown = showing && chroma ? item.id : null;
+  useEffect(() => { engine.showKey(shown); return () => engine.showKey(null); }, [engine, shown]);
   const turn = (on: boolean) => { ed.setPicking(false); ed.edit({ ...noAuto(item, 'chroma'), chroma: on ? CHROMA : undefined }); };
   return (
     <div className="panel-body">
@@ -60,12 +108,39 @@ export function CutoutPanel({ ed, item }: { ed: Editor; item: Item }) {
             <SliderRow label="Soft edge" min={0} max={100} value={Math.round(chroma.soft)} onChange={(soft) => ed.edit({ chroma: { ...chroma, soft } }, 'chroma-soft')} keyed={keyedOf(ed, item, 'chroma.soft')} />
             <SliderRow label="Cut the edge" min={0} max={100} value={Math.round(chroma.trim ?? 0)} onChange={(trim) => ed.edit({ chroma: { ...chroma, trim: trim || undefined } }, 'chroma-trim')} keyed={keyedOf(ed, item, 'chroma.trim')} />
             <SliderRow label="Edge color" min={0} max={100} value={Math.round(chroma.spill)} onChange={(spill) => ed.edit({ chroma: { ...chroma, spill } }, 'chroma-spill')} keyed={keyedOf(ed, item, 'chroma.spill')} />
+            <span className="caption">Clean the result</span>
+            <SwitchRow label="Show what is left, white on black" on={showing} onChange={setShowing} />
+            <SpanRow label="Black and white point" min={0} max={100} value={[Math.round(chroma.low ?? 0), Math.round(chroma.high ?? 100)]}
+              onChange={([low, high]) => ed.edit({ chroma: { ...chroma, low: low || undefined, high: high === 100 ? undefined : high } }, 'chroma-levels')} keyed={both(keyedOf(ed, item, 'chroma.low'), keyedOf(ed, item, 'chroma.high'))} />
+            <SliderRow label="Softer edge" min={0} max={100} value={Math.round(chroma.blur ?? 0)} onChange={(blur) => ed.edit({ chroma: { ...chroma, blur: blur || undefined } }, 'chroma-blur')} keyed={keyedOf(ed, item, 'chroma.blur')} normal={0} />
+            <SliderRow label="Close holes" min={0} max={100} value={Math.round(chroma.fill ?? 0)} onChange={(fill) => ed.edit({ chroma: { ...chroma, fill: fill || undefined } }, 'chroma-fill')} keyed={keyedOf(ed, item, 'chroma.fill')} normal={0} />
             <SliderRow label="Shadows" min={0} max={100} value={Math.round(chroma.shadow ?? 0)} onChange={(shadow) => ed.edit({ chroma: { ...chroma, shadow: shadow || undefined } }, 'chroma-shadow')} keyed={keyedOf(ed, item, 'chroma.shadow')} />
           </>
         )}
       </Section>
-      <MaskSection ed={ed} item={item} title="Mask" />
+      <MasksSection ed={ed} item={item} title="Masks" />
+      <MatteSection ed={ed} item={item} />
+      {item.type === 'video' && <TracksSection ed={ed} item={item} />}
     </div>
+  );
+}
+
+/** Cut out by the clip on the next layer. */
+function MatteSection({ ed, item }: { ed: Editor; item: Item }) {
+  const { matte } = item;
+  const set = (patch: Partial<NonNullable<Item['matte']>>) => ed.edit({ matte: { from: 'above', by: 'alpha', ...matte, ...patch } });
+  return (
+    <Section title="Layer matte" onReset={matte && (() => ed.edit({ matte: undefined }))}>
+      <Segmented label="Cut out by" options={['off', 'above', 'below'] as const} value={matte?.from ?? 'off'} render={(v) => (v === 'off' ? 'Off' : v === 'above' ? 'Layer above' : 'Layer below')}
+        onChange={(from) => (from === 'off' ? ed.edit({ matte: undefined }) : set({ from }))} />
+      {matte && (
+        <>
+          <Segmented label="What counts" options={['alpha', 'light'] as const} value={matte.by} render={(v) => (v === 'alpha' ? 'Its shape' : 'Its brightness')} onChange={(by) => set({ by })} />
+          <SwitchRow label="The other way around" on={!!matte.invert} onChange={(invert) => set({ invert: invert || undefined })} />
+        </>
+      )}
+      <p className="hint">This clip shows only inside the clip on the next layer, as in a text filled with a video. That clip is not seen itself.</p>
+    </Section>
   );
 }
 
@@ -92,80 +167,94 @@ function PersonSection({ ed, item }: { ed: Editor; item: Item }) {
   );
 }
 
-/** A shape that cuts a clip, or the place where an effect works. */
-function MaskSection({ ed, item, title }: { ed: Editor; item: Item; title: string }) {
-  const { mask } = item;
-  const [grow, setGrow] = useState(true);
-  const setMask = (patch: Partial<Mask>, group?: string) => ed.edit({ mask: { ...(mask ?? FULL_MASK), ...patch } }, group);
-  const media = ed.media.find((m) => m.id === item.media);
-  const drawing = ed.drawing?.kind === 'mask';
-  const choose = (shape: string) => {
-    if (mask) return setMask({ shape, points: undefined });
-    // Round shapes start really round, not as wide as the picture.
-    const r = media && media.height ? (media.width * (1 - item.crop.l - item.crop.r)) / (media.height * (1 - item.crop.t - item.crop.b)) : item.effect ? ratioValue(ed.project.ratio) : 1;
-    const long = item.effect ? 0.5 : 0.8;
-    const size = shape === 'rect' || shape === 'round' || shape === 'half' ? { w: long, h: long } : r > 1 ? { w: long / r, h: long } : { w: long, h: long * r };
-    setMask({ shape, ...size });
-  };
-  const options = [['', item.effect ? 'Everywhere' : 'None'], ...MASKS, ...(mask?.shape === 'path' ? [['path', 'Own shape'] as const] : [])] as const;
-  return (
-    <Section title={title} onReset={mask && (() => ed.edit({ ...noAuto(item, 'mask'), mask: undefined }))}>
-      <div className="optional">
-        <Select label={item.effect ? 'Place of the effect' : 'Mask shape'} value={mask?.shape ?? ''} options={options} onChange={(shape) => (shape ? choose(shape) : ed.edit({ ...noAuto(item, 'mask'), mask: undefined }))} />
-        <IconButton icon="pen" label="Draw a shape in the picture" size={15} active={drawing} onClick={() => ed.setDrawing(drawing ? null : { kind: 'mask' })} />
-      </div>
-      {drawing && <p className="hint">Draw around it with one line, or click corner by corner.</p>}
-      {mask && (
-        <>
-          <SliderRow label="Left / right" min={0} max={100} value={Math.round(mask.x * 100)} onChange={(v) => setMask({ x: v / 100 }, 'mask-x')} keyed={keyedOf(ed, item, 'mask.x')} />
-          <SliderRow label="Up / down" min={0} max={100} value={Math.round(mask.y * 100)} onChange={(v) => setMask({ y: v / 100 }, 'mask-y')} keyed={keyedOf(ed, item, 'mask.y')} />
-          {mask.shape !== 'half' && (
-            <>
-              <SliderRow label="Width" min={5} max={200} value={Math.round(mask.w * 100)} onChange={(v) => setMask({ w: v / 100 }, 'mask-w')} keyed={keyedOf(ed, item, 'mask.w')} />
-              <SliderRow label="Height" min={5} max={200} value={Math.round(mask.h * 100)} onChange={(v) => setMask({ h: v / 100 }, 'mask-h')} keyed={keyedOf(ed, item, 'mask.h')} />
-            </>
-          )}
-          <SliderRow label="Turn" min={-180} max={180} value={Math.round(mask.turn)} onChange={(turn) => setMask({ turn }, 'mask-turn')} keyed={keyedOf(ed, item, 'mask.turn')} />
-          <SliderRow label="Edge in / out" value={Math.round(mask.grow ?? 0)} onChange={(v) => setMask({ grow: v || undefined }, 'mask-grow')} keyed={keyedOf(ed, item, 'mask.grow')} />
-          <SliderRow label="Soft edge" min={0} max={100} value={Math.round(mask.feather)} onChange={(feather) => setMask({ feather }, 'mask-feather')} keyed={keyedOf(ed, item, 'mask.feather')} />
-          <SwitchRow label={item.effect ? 'Only outside' : 'Show the outside'} on={mask.invert} onChange={(invert) => setMask({ invert })} keyed={keyedOf(ed, item, 'mask.invert')} />
-          {(item.type === 'video' || item.effect) && mask.shape !== 'half' && (
-            <>
-              <span className="caption">Follow in the video</span>
-              <FollowButtons ed={ed} what="mask" grow={grow} />
-              <SwitchRow label="Change the size too" on={grow} onChange={setGrow} />
-            </>
-          )}
-        </>
-      )}
-    </Section>
-  );
+/** Every effect by its group, for a menu. */
+function EffectMenu({ onPick }: { onPick(kind: string): void }) {
+  return EFFECT_GROUPS.map((group) => (
+    <Fragment key={group}>
+      <span className="pop__title">{group}</span>
+      {EFFECTS.filter((e) => e.group === group).map((e) => <MenuItem key={e.id} onClick={() => onPick(e.id)}>{e.name}</MenuItem>)}
+    </Fragment>
+  ));
 }
 
-export function EffectPanel({ ed, item, effect }: { ed: Editor; item: Item; effect: NonNullable<Item['effect']> }) {
+/** The effects of a clip, or of an effect layer with its place, its strength and how it blends. `item` as it is at the playhead. */
+export function EffectsPanel({ ed, item }: { ed: Editor; item: Item }) {
+  const effects = item.effects ?? [];
+  const chosen = effectOf(item, ed.effectId) ?? effects[0];
+  const layer = item.type === 'effect';
+  const add = (kind: string) => { const next = newEffect(kind); ed.edit(withEffect(ed.item!, next)); ed.setEffectId(next.id); };
+  const twin = (id: string) => { const made = twinEffect(ed.item!, id); if (made) { ed.edit(made.change); ed.setEffectId(made.id); } };
   /** The keyframes stay at the same place of the video. */
   const useForAll = () => ed.change((p) => {
+    const own = ed.item!;
     const end = Math.max(...p.items.filter((i) => i.type !== 'effect').map(endOf), 1);
-    return placeItem(p, { ...item, ...keysMoved(item, (at) => at + item.at), at: 0, start: 0, end });
+    return placeItem(p, { ...own, ...keysMoved(own, (at) => at + own.at), at: 0, start: 0, end });
   });
   return (
     <div className="panel-body">
-      <header className="panel-head"><h2>Effect</h2></header>
-      <Select label="Effect" value={effect.kind} options={EFFECTS.map((e) => [e.id, e.name] as const)}
-        onChange={(kind) => ed.edit({ name: EFFECTS.find((e) => e.id === kind)!.name, effect: { ...effect, kind } })} />
-      <SliderRow label="Strength" min={0} max={100} value={Math.round(effect.amount)} onChange={(amount) => ed.edit({ effect: { ...effect, amount } }, 'amount')} keyed={keyedOf(ed, item, 'effect.amount')} />
-      {effect.kind === 'flare' && (
+      <header className="panel-head"><h2>Effects</h2>{ed.view === 'effects' && <LookTools ed={ed} effects />}</header>
+      <Section title={layer ? 'On everything below' : 'On this clip'} onReset={effects.length ? () => ed.edit(noEffects(ed.item!)) : undefined}>
+        {!effects.length && <p className="hint">{layer ? 'No effect yet. Colors in the tab Adjust change everything below this layer.' : 'No effect yet. Add one here, or drag one from the library onto the clip.'}</p>}
+        {!!effects.length && (
+          <SortList label="Effects" chosen={chosen?.id ?? null} onChoose={ed.setEffectId} onOff={(id, off) => ed.edit(changeEffect(item, id, { off: off || undefined }))} onMove={(id, to) => ed.edit(moveEffect(item, id, to))}
+            rows={effects.map((e, i) => ({
+              id: e.id, name: effectName(e.kind), off: e.off || item.effectsOff, note: `${Math.round(e.amount)}%`,
+              menu: (
+                <>
+                  <MenuItem icon="up" disabled={!i} onClick={() => ed.edit(moveEffect(item, e.id, i - 1))}>Move up</MenuItem>
+                  <MenuItem icon="down" disabled={i === effects.length - 1} onClick={() => ed.edit(moveEffect(item, e.id, i + 1))}>Move down</MenuItem>
+                  <MenuItem icon="copy" onClick={() => twin(e.id)}>Duplicate</MenuItem>
+                  <hr />
+                  <MenuItem icon="trash" onClick={() => ed.edit(dropEffect(ed.item!, e.id))}>Delete</MenuItem>
+                </>
+              ),
+            }))} />
+        )}
+        {item.effectsOff && <p className="note">All effects of this clip are off. <button type="button" className="link" onClick={ed.switchEffects}>Switch on</button></p>}
+        <Pop label="Add an effect" className="btn btn--soft" button={<><Icon name="plus" size={16} /> Add an effect</>}><EffectMenu onPick={add} /></Pop>
+        <div className="grid2">
+          <Button icon="copy" disabled={!effects.length} onClick={ed.copyEffects}>Copy effects</Button>
+          <Button icon="paste" disabled={!ed.hasEffects} onClick={ed.pasteEffects}>Paste effects</Button>
+        </div>
+      </Section>
+      {chosen && <EffectValues key={chosen.id} ed={ed} item={item} effect={chosen} />}
+      {layer && (
         <>
-          <SliderRow label="Left / right" min={0} max={100} value={Math.round((effect.x ?? 0.3) * 100)} onChange={(v) => ed.edit({ effect: { ...effect, x: v / 100 } }, 'effect-x')} keyed={keyedOf(ed, item, 'effect.x')} />
-          <SliderRow label="Up / down" min={0} max={100} value={Math.round((effect.y ?? 0.25) * 100)} onChange={(v) => ed.edit({ effect: { ...effect, y: v / 100 } }, 'effect-y')} keyed={keyedOf(ed, item, 'effect.y')} />
+          <Section title="Layer" onReset={() => ed.edit({ opacity: 1, blend: 'source-over', ...noAuto(ed.item!, 'opacity', 'blend') })}>
+            <SliderRow label="Opacity" min={0} max={100} value={Math.round(item.opacity * 100)} onChange={(v) => ed.edit({ opacity: v / 100 }, 'opacity')} keyed={keyedOf(ed, item, 'opacity')} normal={100} />
+            <Row label="Blend mode" tools><Select label="Blend mode" value={item.blend} options={BLENDS} onChange={(blend) => ed.edit({ blend })} /></Row>
+          </Section>
+          <MasksSection ed={ed} item={item} title="Where" />
+          <TimeSection ed={ed} item={item} />
+          <Button onClick={useForAll}>Use for the whole video</Button>
+          <p className="hint">This layer changes all layers below it.</p>
         </>
       )}
-      <MaskSection ed={ed} item={item} title="Where" />
-      <TimeSection ed={ed} item={item} />
-      <Button onClick={useForAll}>
-        Use for the whole video
-      </Button>
-      <p className="hint">An effect changes all layers below it.</p>
     </div>
+  );
+}
+
+function EffectValues({ ed, item, effect }: { ed: Editor; item: Item; effect: Effect }) {
+  const info = infoOf(effect.kind);
+  const path = (key: string) => `effects.${effect.id}.${key}`;
+  const set = (key: string, value: number) => ed.edit(changeEffect(item, effect.id, { [key]: value }), `effect-${key}`);
+  return (
+    <Section title={effectName(effect.kind)} onReset={() => ed.edit(resetEffect(ed.item!, effect.id))}>
+      <Row label="Kind" tools><Select label="Effect" value={effect.kind} options={EFFECTS.map((e) => [e.id, e.name] as const)} onChange={(kind) => ed.edit(changeKind(ed.item!, effect.id, kind))} /></Row>
+      <SliderRow label="Strength" min={info?.both ? -100 : 0} max={100} value={Math.round(effect.amount)} onChange={(v) => set('amount', v)} keyed={keyedOf(ed, item, path('amount'))} normal={info?.amount ?? 60} />
+      {info?.values?.map((v) => {
+        const times = v.part ? 100 : 1;
+        return (
+          <SliderRow key={v.key} label={v.label} min={v.min} max={v.max} value={Math.round((effect[v.key] ?? v.normal) * times)} onChange={(n) => set(v.key, n / times)}
+            keyed={keyedOf(ed, item, path(v.key))} normal={Math.round(v.normal * times)} />
+        );
+      })}
+      {info?.values?.some((v) => v.key === 'x') && (item.type === 'video' || item.type === 'effect') && (
+        <>
+          <span className="caption">Follow in the video</span>
+          <FollowButtons ed={ed} what="effect" grow={false} />
+        </>
+      )}
+    </Section>
   );
 }

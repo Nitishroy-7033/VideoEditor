@@ -2,15 +2,24 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Icon } from '../components/Icon';
+import { SAFE_AREAS } from '../data/catalog';
 import { boxOf, inPicture, itemsAt } from '../engine/draw';
+import { ReframeLines } from './reframe';
+import { isArea } from './subtitleTools';
+import { axesOf, PLAIN_SHAPE } from '../model/arrange';
 import { setSide, type Crop, type Side } from '../model/crop';
 import { pictureOf } from './framePanels';
 import { clearGuides, guidesOf, halfOf, snapBy } from '../model/guides';
+import { maskOf } from '../model/masks';
 import { clamp, editItem, isLocked, isVisual, keyTimes, lengthOf, noAuto, posed, ratioValue, sceneSize, valueAt, type Item } from '../model/project';
 import { LookOver } from './colorPanels';
+import { LiveStudio } from './LiveStudio';
 import { PlaceRow, resetPlace } from './editPanels';
+import { MaskBrush, MaskHandles, MaskPen } from './maskHandles';
 import { GuideLines, RULER, Rulers, useGuidePull } from './rulers';
-import { tc, usePlaying, useTime, type Editor } from './useEditor';
+import { CornerHandles } from './cornerHandles';
+import { TrailHandles } from './trailHandles';
+import { tc, usePlaying, useTime, WHOLE, type Editor } from './useEditor';
 import { rangeOf } from '../model/output';
 import { PREVIEW_SIZES, type Settings } from '../model/settings';
 import { IconButton, Menu, MenuItem, Pop } from './ui';
@@ -18,7 +27,10 @@ import { IconButton, Menu, MenuItem, Pop } from './ui';
 const MORPH = 450; // ms that a change of the ratio takes
 
 type Mode = 'move' | 'scale' | 'turn';
-interface Drag { mode: Mode; item: Item; px: number; py: number; moved: boolean }
+/** Which side or corner is dragged: -1 is left and top, 1 is right and bottom, 0 is none of the two. */
+type Grip = readonly [x: -1 | 0 | 1, y: -1 | 0 | 1];
+interface Drag { mode: Mode; item: Item; px: number; py: number; moved: boolean; grip: Grip }
+const [LEAST_ZOOM, MOST_ZOOM] = [0.1, 8];
 
 export function Preview({ ed, onOpen, onEditText, phone }: { ed: Editor; onOpen(): void; onEditText(): void; phone?: boolean }) {
   const room = useRef<HTMLDivElement>(null);
@@ -77,8 +89,12 @@ export function Preview({ ed, onOpen, onEditText, phone }: { ed: Editor; onOpen(
   useEffect(() => () => engine.setShape(null), [engine]);
 
   const { W, H } = size;
-  const k = size.w / W; // screen pixels for one scene pixel
   const scale = sceneSize(project.ratio);
+  const stage = phone ? WHOLE : ed.stage;
+  const [w, h] = stage.zoom ? [scale[0] * stage.zoom, scale[1] * stage.zoom] : [size.w, size.h]; // as it is shown
+  const k = w / W; // screen pixels for one scene pixel
+  const [tip, setTip] = useState('');
+  const pan = useStageMoves(ed, room, scene, w / scale[0], !!phone);
   const pulling = useGuidePull(ed, scene, scale);
   const mediaOf = (id?: string) => ed.media.find((m) => m.id === id);
 
@@ -94,19 +110,17 @@ export function Preview({ ed, onOpen, onEditText, phone }: { ed: Editor; onOpen(
       const item = posed(plain, time); // as it is drawn now
       const b = boxOf(item, mediaOf(item.media), W, H);
       if (!b) continue;
-      const a = (-b.turn * Math.PI) / 180;
-      const dx = (x - b.x) * Math.cos(a) - (y - b.y) * Math.sin(a);
-      const dy = (x - b.x) * Math.sin(a) + (y - b.y) * Math.cos(a);
-      if (Math.abs(dx) <= b.w / 2 && Math.abs(dy) <= b.h / 2) return item;
+      const [px, py] = inPicture(item, mediaOf(item.media), W, H, x / W, y / H);
+      if (px >= 0 && px <= 1 && py >= 0 && py <= 1) return item;
     }
     return null;
   }
 
-  const begin = (mode: Mode, item: Item) => (e: React.PointerEvent) => {
+  const begin = (mode: Mode, item: Item, grip: Grip = [1, 1]) => (e: React.PointerEvent) => {
     e.stopPropagation();
     if (isLocked(project, item)) return;
     const { x, y } = spot(e);
-    drag.current = { mode, item, px: x, py: y, moved: false };
+    drag.current = { mode, item, px: x, py: y, moved: false, grip };
     scene.current!.setPointerCapture(e.pointerId);
   };
 
@@ -114,6 +128,7 @@ export function Preview({ ed, onOpen, onEditText, phone }: { ed: Editor; onOpen(
     if (e.button) return;
     const { x, y } = spot(e);
     if (ed.picking) return ed.pickColor(clamp(x / W, 0, 1), clamp(y / H, 0, 1));
+    if (masks && maskOf(ed.item, ed.maskId)) return ed.setMaskId(null); // beside the mask: the next click is for the clips
     const found = hit(x, y);
     if (found && (e.ctrlKey || e.shiftKey)) return ed.toggleSelected(found.id);
     ed.setSelected(found?.id ?? null);
@@ -135,13 +150,32 @@ export function Preview({ ed, onOpen, onEditText, phone }: { ed: Editor; onOpen(
       let nx = d.item.x + (x - d.px) / W;
       let ny = d.item.y + (y - d.py) / H;
       // The middle and the sides of the picture snap, also when the anchor point is somewhere else.
-      const [hw, hh] = halfOf(box.w, box.h, box.turn);
+      const [hw, hh] = halfOf(box.w, box.h, box.turn, box.skewX, box.skewY);
       const own = rulers ? guidesOf(project) : { x: [], y: [] };
-      const near = previewSnap ? { x: snapBy(box.x / W + nx - d.item.x, hw / W, own.x, 7 / size.w), y: snapBy(box.y / H + ny - d.item.y, hh / H, own.y, 7 / size.h) } : { x: null, y: null };
+      const near = previewSnap ? { x: snapBy(box.x / W + nx - d.item.x, hw / W, own.x, 7 / w), y: snapBy(box.y / H + ny - d.item.y, hh / H, own.y, 7 / h) } : { x: null, y: null };
       nx += near.x?.by ?? 0;
       ny += near.y?.by ?? 0;
       setGuides({ x: near.x?.line ?? null, y: near.y?.line ?? null });
       patch = { x: clamp(nx, -0.5, 1.5), y: clamp(ny, -0.5, 1.5) };
+    } else if (d.mode === 'scale' && (!d.grip[0] || !d.grip[1] || e.shiftKey)) {
+      // Width and height on their own, along the sides of the picture, also when it is turned or slanted.
+      const [ax, ay, bx, by] = axesOf(box);
+      const all = ax * by - ay * bx;
+      if (Math.abs(all) < 1e-3) return;
+      const along = (px: number, py: number) => [(by * (px - cx) - bx * (py - cy)) / all, (ax * (py - cy) - ay * (px - cx)) / all];
+      const [from, to] = [along(d.px, d.py), along(x, y)];
+      const factor = (i: 0 | 1) => {
+        if (!d.grip[i]) return 1;
+        const long = i ? box.h : box.w;
+        const anchor = (i ? d.item.ay : d.item.ax) ?? 0.5;
+        // At the side with the anchor point it is measured from the other side.
+        const base = Math.abs(from[i]) < long * 0.15 ? ((d.grip[i] < 0 ? 1 : 0) - anchor) * long : 0;
+        return Math.max(0, (to[i] - base) / (from[i] - base || 1));
+      };
+      const least = 0.05 / d.item.scale;
+      const [scaleX, scaleY] = [clamp((d.item.scaleX ?? 1) * factor(0), least, 8 / d.item.scale), clamp((d.item.scaleY ?? 1) * factor(1), least, 8 / d.item.scale)];
+      patch = { scaleX, scaleY };
+      setTip(`${Math.round(scaleX * d.item.scale * 100)} × ${Math.round(scaleY * d.item.scale * 100)} %`);
     } else if (d.mode === 'scale') {
       // A corner that is the anchor point itself has no distance to it. There the opposite corner tells the size.
       if (Math.hypot(d.px - cx, d.py - cy) < Math.hypot(box.w, box.h) * 0.15) { cx = 2 * box.x - d.px; cy = 2 * box.y - d.py; }
@@ -151,14 +185,17 @@ export function Preview({ ed, onOpen, onEditText, phone }: { ed: Editor; onOpen(
       const to = Math.atan2(y - cy, x - cx);
       let turn = d.item.turn + ((to - from) * 180) / Math.PI;
       turn = ((((turn + 180) % 360) + 360) % 360) - 180;
-      for (const stop of [-180, -90, 0, 90, 180]) if (Math.abs(turn - stop) < 4) turn = stop;
+      if (e.shiftKey) turn = Math.round(turn / 15) * 15;
+      else for (const stop of [-180, -90, 0, 90, 180]) if (Math.abs(turn - stop) < 4) turn = stop;
       patch = { turn: Math.round(turn) };
+      setTip(`${Math.round(turn)}°`);
     }
     ed.change((p) => editItem(p, d.item.id, patch, engine.time), `${d.item.id}:${d.mode}`);
   }
 
   const up = () => {
     drag.current = null;
+    setTip('');
     setGuides({ x: null, y: null });
   };
 
@@ -172,23 +209,31 @@ export function Preview({ ed, onOpen, onEditText, phone }: { ed: Editor; onOpen(
     setMenu({ x: e.clientX, y: e.clientY, id, page: e.currentTarget.ownerDocument });
   }
 
+  const masks = ed.masking && (!phone || !!ed.item?.lens) && !!ed.item?.masks; // the handles of the masks are there, not those of the clip
   return (
-    <div className={`room ${edge ? 'has-rulers' : ''}`} ref={room}>
-      {!!edge && <Rulers w={size.w} h={size.h} scale={scale} grip={pulling.grip} />}
+    <div className={`room ${edge ? 'has-rulers' : ''} ${pan.ready ? 'is-moving' : ''}`} ref={room} onPointerDownCapture={pan.down} onPointerMoveCapture={pan.move} onPointerUpCapture={pan.up} onPointerCancelCapture={pan.up}>
+      {!!edge && <Rulers w={w} h={h} x={stage.x} y={stage.y} scale={scale} grip={pulling.grip} />}
       <div
-        ref={scene} className={`scene ${ed.picking ? 'is-picking' : ''}`} style={{ width: size.w, height: size.h }}
+        ref={scene} className={`scene ${ed.picking ? 'is-picking' : ''}`} style={{ width: w, height: h, ...(stage.zoom && { translate: `${stage.x}px ${stage.y}px` }) }}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
         onContextMenu={openMenu}
         onDoubleClick={(e) => { const { x, y } = spot(e); if (hit(x, y)?.type === 'text') onEditText(); }}
       >
         <canvas ref={(el) => { if (el) engine.setCanvas(el); }} aria-label="Preview" />
-        {lines !== 'none' && <span className={`scene__lines scene__lines--${lines}`} aria-hidden><i /><i /></span>}
+        <ReframeLines ed={ed} />
+        {isArea(lines) ? <span className="scene__lines" aria-hidden><b className="scene__area" style={{ left: `${SAFE_AREAS[lines].l * 100}%`, top: `${SAFE_AREAS[lines].t * 100}%`, right: `${SAFE_AREAS[lines].r * 100}%`, bottom: `${SAFE_AREAS[lines].b * 100}%` }}><em>{SAFE_AREAS[lines].name}</em></b></span>
+          : lines !== 'none' && <span className={`scene__lines scene__lines--${lines}`} aria-hidden><i /><i /></span>}
         {rulers && !ed.drawing && !ed.picking && <GuideLines ed={ed} scale={scale} {...pulling} />}
         {guides.x !== null && <span className="scene__guide scene__guide--x" style={{ left: `${guides.x * 100}%` }} />}
         {guides.y !== null && <span className="scene__guide scene__guide--y" style={{ top: `${guides.y * 100}%` }} />}
         {ed.item && !ed.drawing && <Way ed={ed} item={ed.item} />}
-        {ed.item && !ed.drawing && <Handles ed={ed} item={ed.item} k={k} W={W} H={H} begin={begin} />}
+        {ed.item && !ed.drawing && !(masks && maskOf(ed.item, ed.maskId)) && <Handles ed={ed} item={ed.item} k={k} W={W} H={H} begin={begin} phone={phone} />}
+        {ed.item && !ed.drawing && masks && k > 0 && <MaskHandles ed={ed} item={ed.item} k={k} W={W} H={H} setTip={setTip} />}
+        {ed.item && !ed.drawing && ed.trailId && !phone && k > 0 && <TrailHandles ed={ed} item={ed.item} k={k} W={W} H={H} />}
         {ed.drawing?.kind === 'crop' ? ed.item && <CropBox ed={ed} item={ed.item} k={k} W={W} H={H} />
+          : ed.drawing?.kind === 'corners' ? ed.item && <CornerHandles ed={ed} item={ed.item} k={k} W={W} H={H} />
+          : ed.drawing?.kind === 'mask' && ed.drawing.brush ? ed.item && <MaskBrush ed={ed} item={ed.item} k={k} W={W} H={H} wide={ed.drawing.brush.wide} />
+          : ed.drawing?.kind === 'mask' && !phone ? <MaskPen ed={ed} k={k} W={W} H={H} setTip={setTip} />
           : ed.drawing && <Pen key={ed.drawing.kind} ed={ed} kind={ed.drawing.kind} />}
         <LookOver ed={ed} />
         {ed.settings.frameMeter && <FrameMeter ed={ed} />}
@@ -209,13 +254,115 @@ export function Preview({ ed, onOpen, onEditText, phone }: { ed: Editor; onOpen(
           </button>
         )}
       </div>
-      {ed.peek && <MediaPeek key={ed.peek.id} ed={ed} />}
+      {tip && <p className="scene__note">{tip}</p>}
+      {ed.peek && !ed.studio.open && <MediaPeek key={ed.peek.id} ed={ed} />}
+      {ed.studio.open && !ed.recordView && <LiveStudio ed={ed} />}
       {menu && (
         <Menu label={menu.id ? 'Clip in the picture' : 'Preview'} at={{ left: menu.x, top: menu.y, bottom: menu.y }} page={menu.page} onClose={() => setMenu(null)}>
           {menu.id ? <PictureMenu ed={ed} onEditText={onEditText} /> : <SceneMenu ed={ed} phone={phone} />}
         </Menu>
       )}
     </div>
+  );
+}
+
+/** Zoom and movement of the preview: Ctrl and the wheel, the wheel alone, and dragging with Space or the middle button. `now`: the zoom as it is shown. */
+function useStageMoves(ed: Editor, room: React.RefObject<HTMLDivElement | null>, scene: React.RefObject<HTMLDivElement | null>, now: number, off: boolean) {
+  const [ready, setReady] = useState(false); // Space is held
+  const from = useRef<{ x: number; y: number; stage: typeof ed.stage } | null>(null);
+  const used = useRef(false);
+  const latest = useRef({ ed, now });
+  latest.current = { ed, now };
+  /** Part of the picture always stays in view. */
+  const kept = (zoom: number, x: number, y: number) => {
+    const el = room.current!;
+    const [w, h] = sceneSize(latest.current.ed.project.ratio);
+    const most = (long: number, space: number) => Math.max(0, (long * zoom + space) / 2 - 60);
+    const [mx, my] = [most(w, el.clientWidth), most(h, el.clientHeight)];
+    return { zoom, x: clamp(x, -mx, mx), y: clamp(y, -my, my) };
+  };
+  useEffect(() => {
+    if (off) return;
+    const el = room.current!;
+    const view = el.ownerDocument.defaultView!;
+    const wheel = (e: WheelEvent) => {
+      if (e.target !== el && !scene.current?.contains(e.target as Node)) return; // the live studio or a file lies over it
+      const { ed: now, now: zoom } = latest.current;
+      const zooming = e.ctrlKey || e.metaKey;
+      if (!zooming && !now.stage.zoom) return; // all of it is there, so there is nothing to move
+      e.preventDefault();
+      const { x, y } = now.stage;
+      if (!zooming) return now.setStage(kept(zoom, x - (e.shiftKey ? e.deltaY : e.deltaX), y - (e.shiftKey ? 0 : e.deltaY)));
+      const next = clamp(zoom * Math.exp(-e.deltaY / 400), LEAST_ZOOM, MOST_ZOOM);
+      // What is under the pointer stays there.
+      const r = scene.current!.getBoundingClientRect();
+      const [px, py] = [e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)];
+      now.setStage(kept(next, x + px * (1 - next / zoom), y + py * (1 - next / zoom)));
+    };
+    let over = false;
+    const enter = () => { over = true; };
+    const leave = () => { over = false; };
+    // Space plays. Over a zoomed picture it plays when it is let go, unless the picture was moved with it.
+    const down = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || !over || !latest.current.ed.stage.zoom || (e.target as HTMLElement).closest?.('input, textarea, [contenteditable]')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) { used.current = false; setReady(true); }
+    };
+    let held = false;
+    const track = (e: KeyboardEvent) => { if (e.code === 'Space') held = over && !!latest.current.ed.stage.zoom; };
+    const up = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || !held) return;
+      held = false;
+      e.preventDefault();
+      setReady(false);
+      from.current = null;
+      if (!used.current) latest.current.ed.engine.toggle();
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    el.addEventListener('pointerenter', enter);
+    el.addEventListener('pointerleave', leave);
+    view.addEventListener('keydown', down, true);
+    view.addEventListener('keydown', track, true);
+    view.addEventListener('keyup', up, true);
+    return () => {
+      el.removeEventListener('wheel', wheel);
+      el.removeEventListener('pointerenter', enter);
+      el.removeEventListener('pointerleave', leave);
+      view.removeEventListener('keydown', down, true);
+      view.removeEventListener('keydown', track, true);
+      view.removeEventListener('keyup', up, true);
+    };
+  }, [off]);
+  return {
+    ready,
+    down: (e: React.PointerEvent) => {
+      if (off || !ed.stage.zoom || !(ready || e.button === 1)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      used.current = true;
+      from.current = { x: e.clientX, y: e.clientY, stage: ed.stage };
+      room.current!.setPointerCapture(e.pointerId);
+    },
+    move: (e: React.PointerEvent) => {
+      const f = from.current;
+      if (!f) return;
+      e.stopPropagation();
+      ed.setStage(kept(f.stage.zoom!, f.stage.x + e.clientX - f.x, f.stage.y + e.clientY - f.y));
+    },
+    up: () => { from.current = null; },
+  };
+}
+
+/** How large the preview is shown. 100 %: one pixel of the video on one of the screen. */
+export function ZoomMenu({ ed }: { ed: Editor }) {
+  const { stage, setStage } = ed;
+  return (
+    <Pop label="Zoom of the preview" button={stage.zoom ? `${Math.round(stage.zoom * 100)}%` : 'Fit'}>
+      <div className="pop__title">Zoom of the preview</div>
+      <MenuItem active={!stage.zoom} onClick={() => setStage(WHOLE)}>Fit</MenuItem>
+      {[0.5, 1, 2, 4].map((zoom) => <MenuItem key={zoom} active={stage.zoom === zoom} onClick={() => setStage({ zoom, x: 0, y: 0 })}>{zoom * 100}%</MenuItem>)}
+    </Pop>
   );
 }
 
@@ -226,7 +373,7 @@ function PictureMenu({ ed, onEditText }: { ed: Editor; onEditText(): void }) {
   const locked = isLocked(ed.project, item);
   const one = ed.selection.length < 2;
   const picture = item.type === 'video' || item.type === 'image';
-  const fit = (to: Item['fit']) => ed.edit({ ...noAuto(item, 'x', 'y', 'scale', 'fit'), fit: to, x: 0.5, y: 0.5, ax: undefined, ay: undefined, scale: 1 });
+  const fit = (to: Item['fit']) => ed.edit({ ...noAuto(item, 'x', 'y', 'scale', 'scaleX', 'scaleY', 'skewX', 'skewY', 'fit'), ...PLAIN_SHAPE, fit: to, x: 0.5, y: 0.5, ax: undefined, ay: undefined, scale: 1 });
   return (
     <>
       {one && item.type === 'text' && <><MenuItem icon="pencil" disabled={locked} onClick={onEditText}>Edit text</MenuItem><hr /></>}
@@ -249,7 +396,7 @@ function PictureMenu({ ed, onEditText }: { ed: Editor; onEditText(): void }) {
   );
 }
 
-const HELP_LINES: Record<Settings['guides'], string> = { none: 'None', thirds: 'Thirds', center: 'Middle', safe: 'Safe area' };
+const HELP_LINES: Record<Settings['guides'], string> = { none: 'None', thirds: 'Thirds', center: 'Middle', safe: 'Safe area', shorts: SAFE_AREAS.shorts.name, reels: SAFE_AREAS.reels.name, tiktok: SAFE_AREAS.tiktok.name };
 /** A right-click beside every clip. */
 function SceneMenu({ ed, phone }: { ed: Editor; phone?: boolean }) {
   const { rulers, guides } = ed.settings;
@@ -431,21 +578,30 @@ function Way({ ed, item }: { ed: Editor; item: Item }) {
   );
 }
 
-function Handles({ ed, item: plain, k, W, H, begin }: {
-  ed: Editor; item: Item; k: number; W: number; H: number; begin(mode: Mode, item: Item): (e: React.PointerEvent) => void;
+const GRIPS: [string, Grip][] = [['tl', [-1, -1]], ['tr', [1, -1]], ['bl', [-1, 1]], ['br', [1, 1]]];
+const SIDE_GRIPS: [string, Grip, string][] = [['t', [0, -1], 'Height'], ['r', [1, 0], 'Width'], ['b', [0, 1], 'Height'], ['l', [-1, 0], 'Width']];
+/** The turn and the slant of a box around its middle. */
+const placeOf = (b: { turn: number; skewX?: number; skewY?: number }) => `translate(-50%, -50%) matrix(${axesOf(b).join()}, 0, 0)`;
+
+function Handles({ ed, item: plain, k, W, H, begin, phone }: {
+  ed: Editor; item: Item; k: number; W: number; H: number; phone?: boolean; begin(mode: Mode, item: Item, grip?: Grip): (e: React.PointerEvent) => void;
 }) {
   const time = useTime(ed.engine);
   const item = posed(plain, time);
   const shown = itemsAt(ed.project, Math.min(time, ed.total - 0.001)).some((d) => d.item.id === item.id);
   const b = shown ? boxOf(item, ed.media.find((m) => m.id === item.media), W, H) : null;
   if (!b) return null;
+  // A slanted box has handles that are not slanted.
+  const slant = b.skewX || b.skewY ? new DOMMatrix([...axesOf({ turn: 0, skewX: b.skewX, skewY: b.skewY }), 0, 0]).inverse() : null;
+  const straight = slant && !Number.isNaN(slant.a) ? { transform: `matrix(${slant.a}, ${slant.b}, ${slant.c}, ${slant.d}, 0, 0)` } : undefined;
   return (
     <>
-    <div className="handles" style={{ left: b.x * k, top: b.y * k, width: b.w * k, height: b.h * k, transform: `translate(-50%, -50%) rotate(${b.turn}deg)` }}>
+    <div className="handles" style={{ left: b.x * k, top: b.y * k, width: b.w * k, height: b.h * k, transform: placeOf(b) }}>
       {!isLocked(ed.project, item) && (
         <>
-          {['tl', 'tr', 'bl', 'br'].map((c) => <span key={c} className={`handles__dot--${c}`} onPointerDown={begin('scale', item)} />)}
-          <span className="handles__turn" title="Turn" onPointerDown={begin('turn', item)} />
+          {!phone && SIDE_GRIPS.map(([c, grip, name]) => <span key={c} className={`handles__side handles__side--${c}`} style={straight} title={name} onPointerDown={begin('scale', item, grip)} />)}
+          {GRIPS.map(([c, grip]) => <span key={c} className={`handles__dot--${c}`} style={straight} title={phone ? undefined : 'Size. Shift: width and height on their own'} onPointerDown={begin('scale', item, grip)} />)}
+          <span className="handles__turn" style={straight} title={phone ? 'Turn' : 'Turn. Shift: steps of 15°'} onPointerDown={begin('turn', item)} />
         </>
       )}
     </div>
@@ -499,7 +655,7 @@ function CropBox({ ed, item: plain, k, W, H }: { ed: Editor; item: Item; k: numb
   const end = () => { start.current = null; };
   return (
     <div className="scene__catch" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => { e.stopPropagation(); ed.setDrawing(null); }}>
-      <div className="cropbox" style={{ left: b.x * k, top: b.y * k, width: b.w * k, height: b.h * k, transform: `translate(-50%, -50%) rotate(${b.turn}deg)` }}>
+      <div className="cropbox" style={{ left: b.x * k, top: b.y * k, width: b.w * k, height: b.h * k, transform: placeOf(b) }}>
         <i className="cropbox__third" aria-hidden />
         {CROP_HANDLES.map((h) => (
           <span key={h} className={`cropbox__h cropbox__h--${h}`} onPointerDown={begin(h)} onPointerMove={move} onPointerUp={end} onPointerCancel={end} />

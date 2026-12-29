@@ -1,0 +1,31 @@
+// Looks at the mock in Chrome and tries every new part once.
+import { chromium } from 'playwright-core';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+const dir = '.claude/reviews/visual-phase1/design';
+const b = await chromium.launch({ channel: 'chrome' });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+p.setDefaultTimeout(5000);
+const errors = []; p.on('pageerror', (e) => errors.push(String(e))); p.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+await p.goto(pathToFileURL(resolve(dir, 'mock.html')).href); await p.waitForTimeout(500);
+const shot = (n) => p.screenshot({ path: `${dir}/shots/${n}.png` });
+const val = (n) => p.getByLabel(n, { exact: true }).inputValue();
+const drag = async (name, dx, dy, { shift, nth = 0 } = {}) => { const r = await p.locator(`[data-handle="${name}"] rect`).nth(nth).boundingBox(); const [x, y] = [r.x + r.width / 2, r.y + r.height / 2]; if (shift) await p.keyboard.down('Shift'); await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + dx, y + dy, { steps: 5 }); await p.mouse.up(); if (shift) await p.keyboard.up('Shift'); };
+const step = async (name, fn) => { try { console.log(name, JSON.stringify(await fn())); } catch (e) { console.log('FAIL', name, e.message.split('\n')[0]); } };
+await shot('1-masks');
+await step('soft edge', async () => { const a = await val('Soft edge value'); await drag('Soft edge', 0, -20); return [a, await val('Soft edge value')]; });
+await step('turn with shift', async () => { await drag('Turn the mask. Shift: steps of 15°', -60, -40, { shift: true }); return val('Turn value'); });
+await step('width', async () => { const a = await val('Width'); await drag('Width of the mask', 40, 0); return [a, await val('Width')]; });
+await step('undo x3', async () => { for (let i = 0; i < 3; i++) await p.getByRole('button', { name: 'Undo' }).click(); return [await val('Soft edge value'), await val('Turn value'), await val('Width')]; });
+await step('only both', async () => { await p.getByRole('option', { name: /Mask 2/ }).click(); await p.getByRole('radio', { name: /Only both/ }).click(); await shot('2-only-both'); await p.getByRole('radio', { name: /Take away/ }).click(); return 'ok'; });
+await step('pen', async () => {
+  await p.getByRole('button', { name: 'Draw a mask' }).click();
+  const r = await p.locator('.mock__view').boundingBox(); const at = (x, y) => [r.x + r.width * x, r.y + r.height * y];
+  await p.mouse.click(...at(0.6, 0.3));
+  await p.mouse.move(...at(0.85, 0.3)); await p.mouse.down(); await p.mouse.move(...at(0.9, 0.42), { steps: 4 }); await p.mouse.up();
+  await p.mouse.click(...at(0.75, 0.65)); await p.mouse.move(...at(0.65, 0.5)); await shot('3-pen'); await p.mouse.click(...at(0.6, 0.3)); await p.waitForTimeout(200); await shot('4-own-shape');
+  return [await p.locator('.mlist__row').count(), await p.locator('[data-handle^="Point"]').count()]; });
+await step('zoom', async () => { await p.mouse.move(700, 400); await p.keyboard.down('Control'); await p.mouse.wheel(0, -500); await p.keyboard.up('Control'); await p.waitForTimeout(150); const z = await p.locator('[data-zoom]').textContent(); await shot('5-zoom'); await p.keyboard.press('0'); return [z, await p.locator('[data-zoom]').textContent()]; });
+await step('clip', async () => { await p.getByRole('tab', { name: 'Video' }).click(); await drag('Width', -120, 0, { nth: 0 }); return [await val('Width value'), await val('Height value')]; });
+await step('slant, crop, blend', async () => { const f = p.getByLabel('Slant sideways value'); await f.fill('15'); await f.press('Enter'); await p.getByRole('combobox', { name: 'Shape of the crop' }).click(); await p.locator('[data-value="1.3333"]').click(); await p.getByRole('radio', { name: /px/ }).click(); await p.getByRole('combobox', { name: 'Blend' }).click(); await p.locator('[data-value="hard-light"]').click(); await shot('6-clip'); return p.locator('text=pixels are left').textContent(); });
+console.log('errors', errors); await b.close();

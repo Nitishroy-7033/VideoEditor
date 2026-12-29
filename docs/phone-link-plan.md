@@ -4,14 +4,16 @@ Date: 2026-12-28. CreatorCam is in `E:\Camera`, OneClick is this project.
 
 | Step | Feature | State |
 |---|---|---|
-| 1 | Send a Studio project from CreatorCam to OneClick, as a file or over Wi-Fi | Built, not tried on a phone |
-| 2 | The same look in both apps: a sent project brings its looks as LUTs, and the camera copies "Your LUTs" of OneClick | Built, not tried on a phone |
-| 3 | Script to rough cut: OneClick listens to the videos and puts the last good take of each line in the order of the script. The phone sends the text of its teleprompter along | Built, not tried on a phone |
-| 4 | Shoot list: OneClick asks for a shot (also for lines of the script that nobody said), the new clip lands in that place | Built, not tried on a phone |
-| 5 | Phones as live cameras: several are seen in OneClick, recorded together and put in step by their sound | Built, not tried on a phone |
-| 6 | Steady picture from the motion sensor of the phone | Built, not tried on a phone |
+| 1 | Send a Studio project from CreatorCam to OneClick, as a file or over Wi-Fi | Built. Tried on a phone over Wi-Fi: clips, look and order arrive. The way with a file is not tried |
+| 2 | The same look in both apps: a sent project brings its looks as LUTs, and the camera copies "Your LUTs" of OneClick | Built. Tried on a phone, both directions |
+| 3 | Script to rough cut: OneClick listens to the videos and puts the last good take of each line in the order of the script. The phone sends the text of its teleprompter along | Built. The text of the teleprompter arrives. A rough cut of a spoken take is not tried on a phone |
+| 4 | Shoot list: OneClick asks for a shot (also for lines of the script that nobody said), the new clip lands in that place | Built. Tried on a phone: asked, recorded, sent, and it lands at its place |
+| 5 | Phones as live cameras: several are seen in OneClick, recorded together and put in step by their sound | Built. Does not work through the hotspot of the phone, see below. Not tried again in a normal Wi-Fi |
+| 6 | Steady picture from the motion sensor of the phone | Built. Tried on a phone. The motion is only in clips that were recorded with Stabilization off |
 
-All steps still have to be tried on a real phone.
+Tried on 2026-12-29 with one phone (TECNO LJ7, Android 16). The line went over USB debugging (`adb reverse`), because the Windows firewall of that computer blocked the way in. So the way through the Wi-Fi itself was not part of the test.
+
+**Live cameras and the hotspot.** The computer was in the hotspot of the phone. The offer arrived, but no picture: the phone names only its address in the other Wi-Fi, not the one of its hotspot. OneClick now says so after 12 seconds, and it says "is a live camera now" only when the picture is really there.
 
 ## Rules
 
@@ -63,3 +65,17 @@ Fonts become the closest ones of Windows. The black cut is made of a fade and ke
 ## Tests
 
 `npm run test:phone` starts the built app and plays the phone (`tests/phone.mjs`). Chrome plays two live cameras. `TurnTrailTest.kt` writes its box to the file in `ONECLICK_TRAIL`. `ComputerLinkTest.kt` in CreatorCam talks to the real receiver when `ONECLICK_LINK` has its port and key.
+
+## Live recording
+
+The data channel of a live camera carries JSON.
+
+| Way | Message | Meaning |
+|---|---|---|
+| To the phone | `{onAir}`, `{facing}`, `{bye}` | Somebody looks, turn the camera, the connection ends |
+| To the phone | `{clock: n}` | Answered at once with `{clock: n, at}`, the clock of the phone in milliseconds |
+| To the phone | `{record: {on, take, project}}` | Start or stop the recording on the phone |
+| From the phone | `{recording: {take, on, at, lost}}` | `at` is the first picture by the clock of the phone, `lost` means there is no own recording |
+| From the phone | `{state: {camera, records, power: {battery, charging, free, hot}}}` | The parts can come apart |
+
+The recording is sent as a package with `take: {id, project, device, after, more}`. `device` is the id the phone always uses. A long recording can be several files: `after` is the start of a file in seconds from the first one, `more` says that another one follows.

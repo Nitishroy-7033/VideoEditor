@@ -1,7 +1,8 @@
 // The work behind the buttons of the sound panels: everything that has to listen to the sound first, or writes a file.
-import type { SoundKind, SoundQuality } from '../engine/listen';
+import type { SoundKind, SoundQuality, SoundShape, Step } from '../engine/listen';
 import { crossfade, cutOut, isSound, LOUDEST, louder, mostVolume, onlyClip, repeatItem, shiftItem } from '../model/audio';
-import { clamp, endOf, isLocked, itemById, withLinks, type Item, type Project } from '../model/project';
+import { cleaned, enhanced, needsOf, notEnhanced, VOICE_LUFS, type Needs, type Strength } from '../model/enhance';
+import { clamp, endOf, isLocked, itemById, linkItems, noAuto, withLinks, type Item, type Project } from '../model/project';
 import { getPlatform, type SaveFile } from '../platform';
 import type { Editor } from './useEditor';
 
@@ -9,7 +10,7 @@ const listen = () => import('../engine/listen');
 export const minus = (v: number, digits = 1) => v.toFixed(digits).replace('-', '−');
 
 /** Runs a job that takes a moment, and shows how far it is. Undefined when it did not work. */
-async function slowly<T>(ed: Editor, text: string, work: (told: (done: number) => void) => Promise<T>): Promise<T | undefined> {
+export async function slowly<T>(ed: Editor, text: string, work: (told: (done: number) => void) => Promise<T>): Promise<T | undefined> {
   if (ed.working) { ed.say('Wait until the other clip is ready'); return; }
   ed.engine.pause();
   ed.setWorking({ text, done: 0 });
@@ -61,6 +62,79 @@ export async function setLoudness(ed: Editor, ids: string[] | null, target: numb
   ed.say(`Set to ${minus(target, 0)} LUFS`, true);
 }
 
+/* ---------- Voice ---------- */
+
+/** What the voice of a clip needs. Tells why when there is nothing to do. */
+async function listenTo(ed: Editor, item: Item, told: (done: number) => void): Promise<Needs> {
+  const media = ed.media.find((m) => m.id === item.media && m.url);
+  if (!media) throw new Error('The file of this clip is missing');
+  const heard = await (await listen()).hearClip(item, media, told);
+  if (!heard) throw new Error('This clip has no sound');
+  return needsOf(heard);
+}
+
+/** Null when this clip cannot be worked on now, and that was told. */
+function heardClip(ed: Editor, id: string): Item | null {
+  const item = itemById(ed.project, id);
+  if (!item || !isSound(item)) return null;
+  if (isLocked(ed.project, item)) { ed.say('This layer is locked'); return null; }
+  if (!mostVolume(item, 0)) { ed.say('This clip is muted. Select the clip with its sound'); return null; }
+  return item;
+}
+
+/** Cleans a voice and makes it clear, even and loud enough: only what it needs, in one step. */
+export async function enhanceVoice(ed: Editor, id: string, how: Strength) {
+  const was = ed.project;
+  const item = heardClip(ed, id);
+  if (!item) return;
+  const done = await slowly(ed, 'Listening to the voice', async (told) => {
+    const needs = await listenTo(ed, item, (d) => told(d * 0.6));
+    if (!needs.voice) return { needs, next: null };
+    let next = enhanced(item, needs, how);
+    const measure = async (i: Item, from: number) => (await listen()).measureMix(onlyClip({ ...was, items: was.items.map((x) => (x.id === id ? i : x)) }, id)!, ed.media, (d) => told(from + d * 0.2));
+    const now = await measure(next, 0.6);
+    if (!now) return { needs, next: null };
+    const by = 10 ** ((VOICE_LUFS - now.lufs) / 20);
+    const loudest = mostVolume(next);
+    if (by > 1 && (now.peak * by > 0.95 || loudest * by > LOUDEST)) {
+      // Louder would cut off the loudest moments, so the limiter lifts it. Its answer is measured, because it holds some of it back.
+      next = { ...next, fx: { ...next.fx, limit: clamp((next.fx?.limit ?? 0) + (Math.log10(by) * 2000) / 18, 0, 100) } };
+      const limited = await measure(next, 0.8);
+      const rest = limited ? Math.min(10 ** ((VOICE_LUFS - limited.lufs) / 20), 0.95 / limited.peak, LOUDEST / loudest) : 1;
+      next = { ...louder(next, rest), enhanced: { ...next.enhanced!, by: rest } };
+    } else next = { ...louder(next, by), enhanced: { ...next.enhanced!, by } };
+    return { needs, next };
+  });
+  if (!done) return;
+  const { needs, next } = done;
+  if (!next) return ed.say('This does not sound like a voice, so nothing was changed. "Even loudness" works for every sound.');
+  let fits = true;
+  ed.change((p) => { fits = same(p, was, [id]); return fits ? { ...p, items: p.items.map((i) => (i.id === id ? next : i)) } : p; });
+  if (!fits) return ed.say(CHANGED);
+  const what = [needs.noise && 'noise', needs.hum && 'hum', needs.wind && 'wind', needs.hiss && 'sharp S', (needs.low || needs.high) && 'clearer', needs.press && 'even volume', 'loudness'].filter(Boolean);
+  ed.say(`Voice enhanced: ${what.join(', ')}`, true);
+}
+
+export function stopEnhance(ed: Editor, id: string) {
+  ed.change((p) => ({ ...p, items: p.items.map((i) => (i.id === id ? notEnhanced(i) : i)) }));
+}
+
+/** Finds out how much noise, hum and wind there is, and takes it away. */
+export async function removeNoise(ed: Editor, id: string) {
+  const was = ed.project;
+  const item = heardClip(ed, id);
+  if (!item) return;
+  const needs = await slowly(ed, 'Listening to the noise', (told) => listenTo(ed, item, told));
+  if (!needs) return;
+  // Without pauses the noise cannot be told from the sound itself, so it gets a careful amount.
+  const found = needs.voice ? needs : { ...needs, noise: 30, hum: 0, wind: 0 };
+  if (!found.noise && !found.hum && !found.wind) return ed.say('No noise was found in this clip', true);
+  let fits = true;
+  ed.change((p) => { fits = same(p, was, [id]); return fits ? { ...p, items: p.items.map((i) => (i.id === id ? { ...i, ...cleaned(i, found) } : i)) } : p; });
+  if (!fits) return ed.say(CHANGED);
+  ed.say(`Less ${[found.noise && 'noise', found.hum && 'hum', found.wind && 'wind'].filter(Boolean).join(', ')}`, true);
+}
+
 /* ---------- Two clips ---------- */
 
 /** The clip that stays, and the one that moves: the sound next to a video, else the one that was selected last. */
@@ -78,8 +152,22 @@ export const SYNC_WAYS = [['sound', 'Sound'], ['start', 'Starts'], ['end', 'Ends
 const markerIn = (p: Project, i: Item) => p.markers.find((m) => m >= i.at && m < endOf(i));
 const names = (list: Item[]) => list.map((i) => `"${i.name}"`).join(', ');
 
+export const percent = (score: number) => `${Math.round(score * 100)}%`;
+
+/** The sound clip takes the place of the sound of the video. The video is only muted, so its own sound can come back. */
+const useSound = (p: Project, [video, sound]: [Item, Item]): Project =>
+  linkItems({ ...p, items: p.items.map((i) => (i.id === video.id ? { ...i, ...noAuto(i, 'volume'), volume: 0 } : i)) }, [video.id, sound.id]);
+
+/** "Sync recordings" with one clip selected: the only other recording is the one that is meant. */
+export function syncWithOther(ed: Editor, item: Item) {
+  const others = ed.project.items.filter((i) => isSound(i) && i.media !== item.media && !withLinks(ed.project, [item.id]).includes(i.id));
+  if (others.length !== 1) return ed.say(others.length ? 'Hold Ctrl and click the other recording, then sync both' : 'Put the other recording on the timeline first');
+  ed.select([item.id, others[0].id]);
+  ed.say('Both recordings are selected. Choose how to put them in step');
+}
+
 /** Puts all selected clips in step. The video with sound stays, else the first selected clip; the others move. Linked clips move together. */
-export async function syncClips(ed: Editor, way: SyncWay) {
+export async function syncClips(ed: Editor, way: SyncWay, use = false) {
   const was = ed.project;
   const all = ed.selection.map((id) => itemById(was, id)).filter((i): i is Item => !!i);
   if (all.length < 2) return ed.say('Select two or more clips first');
@@ -94,9 +182,11 @@ export async function syncClips(ed: Editor, way: SyncWay) {
   }
   if (!movers.length) return ed.say('These clips are linked. Unlink them first.');
   const missed: Item[] = [];
+  const unsure: { item: Item; by: number; score: number }[] = [];
   const locked = movers.filter((i) => withLinks(was, [i.id]).some((id) => isLocked(was, itemById(was, id)!)));
   const free = movers.filter((i) => !locked.includes(i));
   const shifts = new Map<string, number>();
+  const scores: number[] = [];
   if (way === 'sound') {
     const file = (i: Item) => ed.media.find((m) => m.id === i.media && m.url);
     if (!anchor || !isSound(anchor) || !file(anchor)) return ed.say(`"${anchor?.name}" has no sound to compare with`);
@@ -107,13 +197,16 @@ export async function syncClips(ed: Editor, way: SyncWay) {
     });
     if (!can.length) return ed.say('Select clips with sound and the same speed first');
     const found = await slowly(ed, `Comparing the sound of ${can.length + 1} clips`, async (told) => {
-      const out: (number | null)[] = [];
+      const out: (Step | null)[] = [];
       for (const [k, i] of can.entries()) out.push(await (await listen()).matchClips(anchor, file(anchor)!, i, file(i)!, (d) => told((k + d) / can.length)));
       return out;
     });
     if (found === undefined) return;
-    can.forEach((i, k) => (found[k] === null ? missed.push(i) : shifts.set(i.id, found[k]!)));
-    if (!shifts.size) return ed.say('No match was found. The clips do not seem to have the same sound.');
+    can.forEach((i, k) => {
+      const step = found[k];
+      if (!step) missed.push(i); else if (step.sure) { shifts.set(i.id, step.by); scores.push(step.score); } else unsure.push({ item: i, by: step.by, score: step.score });
+    });
+    if (!shifts.size && !unsure.length) return ed.say('No match was found. The clips do not seem to have the same sound.');
   } else {
     const mark = anchor && way === 'marker' ? markerIn(was, anchor) : undefined;
     if (way === 'marker' && mark === undefined) return ed.say(`Put a marker inside "${anchor!.name}" first`);
@@ -121,6 +214,21 @@ export async function syncClips(ed: Editor, way: SyncWay) {
       const by = way === 'start' ? anchor!.at - i.at : way === 'end' ? endOf(anchor!) - endOf(i) : way === 'playhead' ? ed.engine.time - i.at : (() => { const m = markerIn(was, i); return m === undefined ? null : mark! - m; })();
       if (by === null) missed.push(i); else shifts.set(i.id, by);
     }
+  }
+  const pair = use ? pairOf(ed) : null;
+  if (unsure.length) {
+    // Nothing is moved to a doubtful place without a question.
+    ed.setDoubt({ names: names(unsure.map((u) => u.item)), score: Math.min(...unsure.map((u) => u.score)), go: () => {
+      let next: Project | null = ed.now();
+      if (next.id !== was.id || !unsure.every((u) => itemById(next!, u.item.id)?.at === u.item.at)) return ed.say(CHANGED);
+      for (const u of unsure) next = next && shiftItem(next, u.item.id, u.by);
+      if (!next) return ed.say('It would end before the start of the timeline');
+      const done = pair ? useSound(next, pair) : next;
+      ed.change(() => done);
+      ed.engine.seek(Math.max(...[anchor!, ...unsure.map((u) => itemById(done, u.item.id)!)].map((i) => i.at)));
+      ed.say('Moved. Play it to check, or undo it', true);
+    } });
+    if (!shifts.size) return;
   }
   let fits = true;
   const early: Item[] = [];
@@ -134,11 +242,13 @@ export async function syncClips(ed: Editor, way: SyncWay) {
       const done = shiftItem(next, id, by);
       if (done) { next = done; moved++; } else early.push(itemById(p, id)!);
     }
-    return next;
+    return pair && !early.length ? useSound(next, pair) : next;
   });
   if (!fits) return ed.say(CHANGED);
   const notes = [
     moved ? `${moved} clip${moved > 1 ? 's' : ''} moved into step${anchor ? ` with "${anchor.name}"` : ''}` : 'The clips are in step already',
+    scores.length ? `${percent(Math.min(...scores))} alike` : '',
+    pair && !early.length ? 'The video uses this sound now' : '',
     missed.length ? `${way === 'marker' ? 'No marker inside' : 'No match for'} ${names(missed)}` : '',
     locked.length ? `On a locked layer: ${names(locked)}` : '',
     early.length ? `Would end before the start of the timeline: ${names(early)}` : '',
@@ -171,7 +281,7 @@ export function cutPauses(ed: Editor, item: Item, cuts: [number, number][]) {
 const plainName = (name: string) => name.replace(/\.\w{2,4}$/, '');
 
 /** One file for each clip, or one of the whole project. All places are asked for first, so nobody has to wait for the next question. */
-export async function saveSound(ed: Editor, ids: string[] | null, kind: SoundKind, quality: SoundQuality) {
+export async function saveSound(ed: Editor, ids: string[] | null, kind: SoundKind, quality: SoundQuality, shape?: SoundShape) {
   const jobs = (ids ? ids.map((id) => ({ name: plainName(itemById(ed.project, id)?.name ?? ''), project: onlyClip(ed.project, id) })) : [{ name: ed.project.name, project: ed.project }])
     .filter((j): j is { name: string; project: Project } => !!j.project);
   if (!jobs.length) return ed.say('Select a clip with sound first');
@@ -191,7 +301,7 @@ export async function saveSound(ed: Editor, ids: string[] | null, kind: SoundKin
       const count = files.length;
       while (files.length) {
         const { project, file } = files[0];
-        if (await writeSound(project, ed.media, kind, quality, file, (d) => told((count - files.length + d) / count), !!ids)) places.push(await file.done());
+        if (await writeSound(project, ed.media, kind, quality, file, (d) => told((count - files.length + d) / count), !!ids, shape)) places.push(await file.done());
         else { silent++; await file.cancel(); }
         files.shift();
       }
@@ -205,4 +315,24 @@ export async function saveSound(ed: Editor, ids: string[] | null, kind: SoundKin
   const without = silent > 1 ? `${silent} clips have no sound` : `${jobs.length > 1 ? 'One clip' : ids ? 'This clip' : 'This project'} has no sound`;
   if (places.length) ed.say(`${places.length > 1 ? `${places.length} sounds saved` : `Saved: ${places[0]}`}${silent ? `. ${without}` : ''}`, true);
   else if (silent) ed.say(without);
+}
+
+/** The sound of the file as it is, only for the used part. Nothing is written again, so nothing is lost. */
+export async function copyOriginal(ed: Editor, item: Item) {
+  const media = ed.media.find((m) => m.id === item.media && m.url);
+  if (!media) return ed.say('The file of this clip is missing');
+  const { copyKind, copySound } = await listen();
+  await slowly(ed, 'Saving the sound', async (told) => {
+    const kind = await copyKind(media);
+    if (!kind) throw new Error('The sound of this file cannot be copied. Choose another kind of file');
+    const file = await getPlatform().save(`${plainName(item.name)}.${kind.end}`, kind.type);
+    if (!file) return;
+    let done = false;
+    try {
+      done = await copySound(media, [item.start, item.end], file, told);
+      if (done) ed.say(`Saved: ${await file.done()}`, true); else ed.say('This clip has no sound');
+    } finally {
+      if (!done) await file.cancel().catch(() => {});
+    }
+  });
 }

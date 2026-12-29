@@ -75,4 +75,4 @@ export const FEATURES: { group: string; list: Feature[] }[] = [
   ] },
 ];
 
-export const SCREENS = [['film', 'edit', 'Edit'], ['volume', 'audio', 'Audio'], ['wheels', 'color', 'Color'], ['sparkles', 'effects', 'Effects'], ['export', 'export', 'Export']] as const;
+export const SCREENS = [['film', 'edit', 'Edit'], ['volume', 'audio', 'Audio'], ['wheels', 'color', 'Color'], ['sparkles', 'effects', 'Effects'], ['captions', 'subtitles', 'Subtitles'], ['export', 'export', 'Export']] as const;

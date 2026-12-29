@@ -26,7 +26,7 @@ export const loadFaces = once(async (): Promise<FaceDetector> => {
   return vision.FaceDetector.createFromOptions(files, { baseOptions: { modelAssetPath: model('face'), delegate: 'CPU' }, runningMode: 'IMAGE', minDetectionConfidence: 0.4 });
 });
 
-export const needsPeople = (p: Project) => !people && p.items.some((i) => i.person);
+export const needsPeople = (p: Project) => !people && p.items.some((i) => i.person || [i, ...(i.parts ?? [])].some((v) => v.masks?.some((m) => m.shape === 'person')));
 /** Everything that has to be there before this project can be drawn. */
 export const prepare = async (p: Project) => { if (needsPeople(p)) await loadPeople(); };
 

@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { broken, fromCamera, readCamera, readTable, type CamClip, type CamPackage } from '../src/model/fromCamera.ts';
 import { endOf } from '../src/model/project.ts';
 import { answerCamera, forCamera } from '../src/model/toCamera.ts';
-import { parseCube } from '../src/model/lut.ts';
+import { parseCube, type Lut } from '../src/model/lut.ts';
 import { openZip, writeZip } from '../src/model/zip.ts';
 // @ts-expect-error a plain script
 import { connect, send } from './phone.mjs';
@@ -50,8 +50,9 @@ test('a look keeps its strength, and Adjust values go into the table', () => {
   assert.equal(luts.length, 2);
   assert.deepEqual(project.items.map((i) => i.grade!.lut!.amount), [0.4, 0.7, 1]);
   const red = (32) * 4;
-  assert.deepEqual([...luts[0].data.subarray(red, red + 3)], [128, 0, 51]);
-  assert.deepEqual([...luts[1].data.subarray(red, red + 3)], [96, 0, 77]); // half strength first (0.75, 0, 0.1), then the matrix
+  const bytes = (l: Lut, at: number) => [...l.data.subarray(at, at + 3)].map((v) => Math.round(v * 255));
+  assert.deepEqual(bytes(luts[0], red), [128, 0, 51]);
+  assert.deepEqual(bytes(luts[1], red), [96, 0, 77]); // half strength first (0.75, 0, 0.1), then the matrix
 });
 
 test('a table of the phone is read as it was written', () => {
@@ -61,8 +62,8 @@ test('a table of the phone is read as it was written', () => {
   for (let i = 0; i < 8; i++) [i & 1, (i >> 1) & 1, (i >> 2) & 1].forEach((on, c) => v.setFloat32(28 + (i * 3 + c) * 4, 1 - on));
   const table = readTable(new Uint8Array(v.buffer));
   const { luts } = fromCamera(pack({ clips: [clip('1', { look: '/x.lut' })] }, { looks: { '/x.lut': { name: 'Negative', file: 0 } } }), ids, [table]);
-  assert.deepEqual([...luts[0].data.subarray(0, 4)], [255, 255, 255, 255]);
-  assert.deepEqual([...luts[0].data.subarray(8 * 4, 8 * 4 + 3)], [191, 255, 255]);
+  assert.deepEqual([...luts[0].data.subarray(0, 4)], [1, 1, 1, 1]);
+  assert.deepEqual([...luts[0].data.subarray(8 * 4, 8 * 4 + 3)], [0.75, 1, 1]);
   assert.throws(() => readTable(new Uint8Array(10)), /damaged/);
 });
 

@@ -116,7 +116,7 @@ test('keyframes: delete keeps a value, copy and paste to another clip', () => {
 });
 
 test('keyframes: names of the values', () => {
-  assert.deepEqual(['adjust.exposure', 'mask.feather', 'scale', 'frame.borderColor', 'text.size'].map(nameOf), ['Exposure', 'Mask feather', 'Size', 'Frame border color', 'Text size']);
+  assert.deepEqual(['adjust.exposure', 'masks.ab.feather', 'scale', 'frame.borderColor', 'text.size'].map((path) => nameOf(path)), ['Exposure', 'Mask soft edge', 'Size', 'Frame border color', 'Text size']);
 });
 
 test('finder: by name and by other words, the best one first', () => {

@@ -12,11 +12,11 @@ export function forCamera(lut: Lut): CamLut {
   const on = (v: number, c: number) => {
     const at = (v / (size - 1)) * (lut.size - 1);
     const from = Math.min(lut.size - 2, Math.floor(at));
-    return Math.round(lut.data[from * 4 + c] + (lut.data[from * 4 + 4 + c] - lut.data[from * 4 + c]) * (at - from));
+    return lut.data[from * 4 + c] + (lut.data[from * 4 + 4 + c] - lut.data[from * 4 + c]) * (at - from);
   };
   let n = 0;
   for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++, n++) {
-    for (let c = 0; c < 3; c++) rgb[n * 3 + c] = lut.cube ? lut.data[n * 4 + c] : on([r, g, b][c], c);
+    for (let c = 0; c < 3; c++) rgb[n * 3 + c] = Math.round(Math.max(0, Math.min(1, lut.cube ? lut.data[n * 4 + c] : on([r, g, b][c], c))) * 255);
   }
   let text = '';
   for (let i = 0; i < rgb.length; i += 0x8000) text += String.fromCharCode(...rgb.subarray(i, i + 0x8000));

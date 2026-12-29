@@ -1,43 +1,74 @@
-// Phones as live cameras: CreatorCam sends its picture over the Wi-Fi, and all phones are recorded at once. See docs/phone-link-plan.md.
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import type { Media } from '../model/media';
-import * as P from '../model/project';
-import type { History, Project } from '../model/project';
+// Phones as live cameras: CreatorCam sends its picture over the Wi-Fi. What they are recorded to is in studioTools.ts. See docs/live-studio-plan.md.
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-// Not H.264: the encoder of the computer sometimes starts late or not at all, and then the file has only sound.
-const TYPES = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
-const RATE = 12e6;
 const SEARCH = 2000; // ms to find the ways to the phone
 const MOST = 6;
-const NEAR = 0.8; // seconds that two phones can be apart. A match farther away is a sound that only repeats
+const PING = 5000; // ms between two looks at the clock of a phone
+const PATIENCE = 12000; // ms until the picture of a phone has to be there
+const START = 4000; // ms a phone has to start its own recording
 
-export interface LivePhone { id: string; name: string; stream: MediaStream; /** The picture goes through. */ on: boolean; front?: boolean }
-interface Line { pc: RTCPeerConnection; ctl?: RTCDataChannel }
+/** How the phone is. Older phones do not tell it. */
+export interface Power { battery?: number; charging?: boolean; /** Free bytes. */ free?: number; hot?: boolean }
+export interface LivePhone {
+  id: string; name: string; stream: MediaStream; /** The picture goes through. */ on: boolean; front?: boolean;
+  /** It can record in full quality on itself at the same time. */
+  records?: boolean;
+  power?: Power;
+}
+/** What the phone tells of its own recording. `at`: `performance.now()` here at its first picture. */
+export interface OwnRecording { take: string; on: boolean; at?: number; lost?: boolean }
+interface Line { pc: RTCPeerConnection; ctl?: RTCDataChannel; /** Its clock is this many ms ahead. `way`: how long the best question took. */ clock?: { ahead: number; way: number }; ping?: number }
 
-interface Parts {
-  history: RefObject<History>;
-  media: RefObject<Media[]>;
-  change(fn: (p: Project) => Project): void;
-  importFiles(files: Iterable<File>): Promise<string[]>;
-  say(text: string, ok?: boolean): void;
+interface Said {
+  state?: { camera?: { facing?: string }; power?: Power; records?: boolean };
+  clock?: number;
+  at?: number;
+  recording?: { take: string; on: boolean; at?: number; lost?: boolean };
 }
 
-export function useLive({ history, media, change, importFiles, say }: Parts) {
+export function useLive({ say }: { say(text: string, ok?: boolean): void }) {
   const [phones, setPhones] = useState<LivePhone[]>([]);
-  /** When the recording began, or null. */
-  const [liveSince, setLiveSince] = useState<number | null>(null);
-  const [saving, setSaving] = useState(false);
   const lines = useRef(new Map<string, Line>());
-  const takes = useRef<{ name: string; rec: MediaRecorder; parts: Blob[]; begun: number; done: Promise<void> }[]>([]);
+  /** Phones the user was told about: seen, or that their picture does not get through. */
+  const told = useRef(new Map<string, 'seen' | 'lost'>());
+  const waits = useRef(new Map<string, (r: OwnRecording | null) => void>());
+  /** Gets everything a phone says about its own recording. */
+  const onRecording = useRef<((id: string, r: OwnRecording) => void) | null>(null);
   const patch = useCallback((id: string, p: Partial<LivePhone>) => setPhones((all) => all.map((x) => (x.id === id ? { ...x, ...p } : x))), []);
-  const tell = (id: string, command: object) => { const c = lines.current.get(id)?.ctl; if (c?.readyState === 'open') c.send(JSON.stringify(command)); };
+  const tell = useCallback((id: string, command: object) => {
+    const c = lines.current.get(id)?.ctl;
+    if (c?.readyState !== 'open') return false;
+    c.send(JSON.stringify(command));
+    return true;
+  }, []);
 
   const drop = useCallback((id: string) => {
-    lines.current.get(id)?.pc.close();
+    const line = lines.current.get(id);
+    clearInterval(line?.ping);
+    line?.pc.close();
     lines.current.delete(id);
     setPhones((all) => all.filter((x) => x.id !== id));
   }, []);
-  useEffect(() => { const all = lines.current; return () => { for (const l of all.values()) l.pc.close(); all.clear(); }; }, []);
+  useEffect(() => { const all = lines.current; return () => { for (const l of all.values()) { clearInterval(l.ping); l.pc.close(); } all.clear(); }; }, []);
+
+  const listen = useCallback((id: string, line: Line, said: Said) => {
+    const { camera, power, records } = said.state ?? {};
+    if (camera?.facing) patch(id, { front: camera.facing === 'front' });
+    if (power && typeof power === 'object') patch(id, { power });
+    if (records !== undefined) patch(id, { records: records === true });
+    if (typeof said.clock === 'number' && typeof said.at === 'number') {
+      const now = performance.now();
+      const way = now - said.clock;
+      // The answer that took the shortest way tells the clock best.
+      if (way >= 0 && (!line.clock || way < line.clock.way)) line.clock = { way, ahead: said.at - (said.clock + now) / 2 };
+    }
+    const r = said.recording;
+    if (r && typeof r.take === 'string') {
+      const own: OwnRecording = { take: r.take, on: r.on === true, lost: r.lost === true, at: typeof r.at === 'number' && line.clock ? r.at - line.clock.ahead : undefined };
+      waits.current.get(id)?.(own.on ? own : null);
+      onRecording.current?.(id, own);
+    }
+  }, [patch]);
 
   /** A phone asks to be shown. Gives the answer for its connection, or null for anything that is not a phone. */
   const answerLive = useCallback(async (json: string) => {
@@ -45,6 +76,7 @@ export function useLive({ history, media, change, importFiles, say }: Parts) {
     if (typeof id !== 'string' || typeof offer !== 'string') return null;
     if (!lines.current.has(id) && lines.current.size >= MOST) return null;
     drop(id); // the same phone again
+    const label = String(name ?? '').slice(0, 40).trim() || 'Phone';
     const pc = new RTCPeerConnection();
     const line: Line = { pc };
     lines.current.set(id, line);
@@ -53,20 +85,26 @@ export function useLive({ history, media, change, importFiles, say }: Parts) {
     pc.ontrack = (e) => stream.addTrack(e.track);
     pc.ondatachannel = ({ channel }) => {
       line.ctl = channel;
-      const begin = () => channel.send(JSON.stringify({ onAir: true })); // a stream waits until somebody looks
+      const ask = () => { if (channel.readyState === 'open') channel.send(JSON.stringify({ clock: performance.now() })); };
+      const begin = () => {
+        channel.send(JSON.stringify({ onAir: true })); // a stream waits until somebody looks
+        for (let i = 0; i < 5; i++) setTimeout(ask, i * 200);
+        line.ping = window.setInterval(ask, PING);
+      };
       if (channel.readyState === 'open') begin(); else channel.onopen = begin;
       channel.onmessage = (e) => {
-        try {
-          const { facing } = (JSON.parse(e.data) as { state?: { camera?: { facing?: string } } }).state?.camera ?? {};
-          if (facing && own()) patch(id, { front: facing === 'front' });
-        } catch { /* a newer phone may say other things */ }
+        try { if (own()) listen(id, line, JSON.parse(e.data)); } catch { /* a newer phone may say other things */ }
       };
     };
     pc.onconnectionstatechange = () => {
       if (!own()) return;
-      if (pc.connectionState === 'connected') patch(id, { on: true });
+      if (pc.connectionState === 'connected') {
+        patch(id, { on: true });
+        if (told.current.get(id) !== 'seen') say(`${label} is a live camera now. Open the live studio to record it`, true);
+        told.current.set(id, 'seen');
+      }
       if (pc.connectionState === 'disconnected') patch(id, { on: false });
-      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') drop(id);
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') { drop(id); told.current.delete(id); }
     };
     try {
       await pc.setRemoteDescription({ type: 'offer', sdp: offer });
@@ -82,82 +120,28 @@ export function useLive({ history, media, change, importFiles, say }: Parts) {
       throw e;
     }
     if (!own()) return null;
-    const label = String(name ?? '').slice(0, 40).trim() || 'Phone';
     setPhones((all) => [...all, { id, name: label, stream, on: pc.connectionState === 'connected' }]);
-    say(`${label} is a live camera now. See the library page "Phone"`, true);
+    // The offer comes over another line than the picture, so an answer does not yet mean that there is a picture.
+    setTimeout(() => {
+      if (!own() || pc.connectionState === 'connected' || told.current.has(id)) return;
+      told.current.set(id, 'lost');
+      say(`The picture of ${label} does not get through. Put the phone and this computer in the same Wi-Fi. The phone's own hotspot does not work for this`);
+    }, PATIENCE);
     return { answer: pc.localDescription!.sdp };
-  }, [drop, patch, say]);
+  }, [drop, listen, patch, say]);
 
-  const recordLive = useCallback(() => {
-    if (takes.current.length) return;
-    const type = TYPES.find((t) => MediaRecorder.isTypeSupported(t));
-    for (const p of phones.filter((x) => x.on)) {
-      try {
-        const rec = new MediaRecorder(p.stream, { mimeType: type, videoBitsPerSecond: RATE });
-        const parts: Blob[] = [];
-        rec.ondataavailable = (e) => { if (e.data.size) parts.push(e.data); };
-        // It also stops by itself, when the phone goes away. What there is until then is kept.
-        const done = new Promise<void>((r) => { rec.onstop = () => r(); });
-        rec.start(1000);
-        takes.current.push({ name: p.name, rec, parts, begun: performance.now(), done });
-      } catch {
-        say(`${p.name} cannot be recorded`);
-      }
-    }
-    if (takes.current.length) setLiveSince(Date.now());
-  }, [phones, say]);
-
-  /** Ends the recording and puts one clip for each phone behind the video, each on its own layer and in step. */
-  const stopLive = useCallback(async () => {
-    const all = takes.current;
-    if (!all.length || saving) return;
-    setSaving(true);
-    try {
-      for (const t of all) if (t.rec.state !== 'inactive') t.rec.stop();
-      await Promise.all(all.map((t) => t.done));
-      const good = all.filter((t) => t.parts.length);
-      const time = new Date().toTimeString().slice(0, 5).replace(':', '-');
-      const names = good.map((t, i) => (good.findIndex((x) => x.name === t.name) === i ? t.name : `${t.name} ${i + 1}`));
-      const owner = history.current.now.id;
-      const items: { item: P.Item; file: Media }[] = [];
-      for (const [i, t] of good.entries()) {
-        const kind = t.rec.mimeType.split(';')[0];
-        const [id] = await importFiles([new File(t.parts, `${names[i]} ${time}.webm`, { type: kind })]);
-        const file = media.current.find((m) => m.id === id);
-        if (file) items.push({ file, item: P.newItem({ type: 'video', name: file.name, media: file.id, end: file.duration, source: file.duration, at: (t.begun - all[0].begun) / 1000 }) });
-      }
-      const moved = () => { if (history.current.now.id === owner) return false; say('Another project was opened, so the recording is only in the library'); return true; };
-      if (!items.length) return say('Nothing was recorded');
-      if (moved()) return;
-      const start = P.totalLength(history.current.now);
-      const [first, ...others] = items;
-      // The way through the air takes a different time for each phone. The same sound puts them exactly in step.
-      const unsure: string[] = [];
-      const { matchClips } = await import('../engine/listen');
-      for (const o of others) {
-        const by = await matchClips(first.item, first.file, o.item, o.file, () => {}, NEAR).catch(() => null);
-        if (by === null) unsure.push(o.item.name); else o.item = { ...o.item, at: o.item.at + by };
-      }
-      if (moved()) return;
-      const early = Math.min(...items.map((x) => x.item.at));
-      change((p) => items.reduce((q, { item, file }, i) => {
-        const empty = !q.items.some((x) => x.type === 'video' || x.type === 'image');
-        const sized = !i && empty ? { ...q, ratio: P.ratioFor(file.width, file.height) } : q;
-        return P.placeItem(sized, { ...item, at: start + item.at - early });
-      }, p));
-      say(unsure.length ? `Recorded. ${unsure.map((n) => `"${n}"`).join(', ')} may be a moment off, because the sound did not match` : `Recorded ${items.length === 1 ? 'one camera' : `${items.length} cameras, in step`}`, !unsure.length);
-    } catch (e) {
-      say(`The recording could not be added: ${e instanceof Error ? e.message : 'something went wrong'}`);
-    } finally {
-      takes.current = [];
-      setLiveSince(null);
-      setSaving(false);
-    }
-  }, [change, history, importFiles, media, saving, say]);
-
-  const turnLive = useCallback((p: LivePhone) => tell(p.id, { facing: p.front ? 'back' : 'front' }), []);
+  const turnLive = useCallback((p: LivePhone) => { tell(p.id, { facing: p.front ? 'back' : 'front' }); }, [tell]);
   /** Lets the phone go, so it can be used again. */
-  const endLive = useCallback((id: string) => { tell(id, { onAir: false, bye: true }); setTimeout(() => drop(id), 200); }, [drop]);
+  const endLive = useCallback((id: string) => { tell(id, { onAir: false, bye: true }); told.current.delete(id); setTimeout(() => drop(id), 200); }, [drop, tell]);
 
-  return { answerLive, live: { phones, since: liveSince, saving, recordLive, stopLive, turnLive, endLive } };
+  /** Starts the recording on the phone itself. Null when it cannot or does not answer in time. */
+  const startOn = useCallback((id: string, take: string, project: string) => new Promise<OwnRecording | null>((resolve) => {
+    if (!tell(id, { record: { on: true, take, project } })) return resolve(null);
+    const done = (r: OwnRecording | null) => { if (r && r.take !== take) return; clearTimeout(late); waits.current.delete(id); resolve(r); };
+    const late = setTimeout(() => done(null), START);
+    waits.current.set(id, done);
+  }), [tell]);
+  const stopOn = useCallback((id: string, take: string) => tell(id, { record: { on: false, take } }), [tell]);
+
+  return { answerLive, live: { phones, turnLive, endLive, startOn, stopOn, onRecording } };
 }

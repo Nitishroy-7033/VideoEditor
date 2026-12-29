@@ -1,45 +1,70 @@
 // Everything that can be chosen from a list: looks, effects, transitions, fonts, templates, shapes and sounds.
-import type { TextStyle } from '../model/project';
+import type { LookStep } from '../model/light';
+import type { Spoken, TextStyle, Transition } from '../model/project';
 
-/** Each step is a CSS filter: name, value that changes nothing, value at full strength, unit. */
-export type LookStep = [name: string, none: number, full: number, unit?: string];
+/** Each step: what it does, the value that changes nothing, the value at full strength. */
 export const FILTERS: { id: string; name: string; steps: LookStep[] }[] = [
   { id: 'none', name: 'None', steps: [] },
   { id: 'vivid', name: 'Vivid', steps: [['saturate', 1, 1.6], ['contrast', 1, 1.1]] },
-  { id: 'charm', name: 'Charm', steps: [['sepia', 0, 0.25], ['saturate', 1, 1.3], ['hue-rotate', 0, -15, 'deg']] },
-  { id: 'sky', name: 'Sky', steps: [['hue-rotate', 0, 190, 'deg'], ['saturate', 1, 1.2]] },
+  { id: 'charm', name: 'Charm', steps: [['sepia', 0, 0.25], ['saturate', 1, 1.3], ['hue', 0, -15]] },
+  { id: 'sky', name: 'Sky', steps: [['hue', 0, 190], ['saturate', 1, 1.2]] },
   { id: 'beauty', name: 'Beauty', steps: [['brightness', 1, 1.1], ['contrast', 1, 0.9], ['saturate', 1, 1.1]] },
   { id: 'art', name: 'Art', steps: [['sepia', 0, 0.5], ['contrast', 1, 1.2]] },
-  { id: 'blue', name: 'Blue', steps: [['hue-rotate', 0, 200, 'deg'], ['saturate', 1, 1.4], ['brightness', 1, 0.95]] },
+  { id: 'blue', name: 'Blue', steps: [['hue', 0, 200], ['saturate', 1, 1.4], ['brightness', 1, 0.95]] },
   { id: 'food', name: 'Food', steps: [['saturate', 1, 1.3], ['brightness', 1, 1.05], ['sepia', 0, 0.15]] },
-  { id: 'warm', name: 'Warm', steps: [['sepia', 0, 0.35], ['saturate', 1, 1.4], ['hue-rotate', 0, -20, 'deg']] },
-  { id: 'mono', name: 'Mono', steps: [['grayscale', 0, 1], ['contrast', 1, 1.15]] },
+  { id: 'warm', name: 'Warm', steps: [['sepia', 0, 0.35], ['saturate', 1, 1.4], ['hue', 0, -20]] },
+  { id: 'mono', name: 'Mono', steps: [['grey', 0, 1], ['contrast', 1, 1.15]] },
   { id: 'fade', name: 'Fade', steps: [['contrast', 1, 0.75], ['brightness', 1, 1.12], ['saturate', 1, 0.75]] },
-  { id: 'noir', name: 'Noir', steps: [['grayscale', 0, 1], ['contrast', 1, 1.6], ['brightness', 1, 0.85]] },
-  { id: 'golden', name: 'Golden', steps: [['sepia', 0, 0.45], ['saturate', 1, 1.7], ['brightness', 1, 1.05], ['hue-rotate', 0, -8, 'deg']] },
-  { id: 'cold', name: 'Cold', steps: [['sepia', 0, 0.3], ['hue-rotate', 0, 175, 'deg'], ['saturate', 1, 0.9], ['contrast', 1, 1.1]] },
+  { id: 'noir', name: 'Noir', steps: [['grey', 0, 1], ['contrast', 1, 1.6], ['brightness', 1, 0.85]] },
+  { id: 'golden', name: 'Golden', steps: [['sepia', 0, 0.45], ['saturate', 1, 1.7], ['brightness', 1, 1.05], ['hue', 0, -8]] },
+  { id: 'cold', name: 'Cold', steps: [['sepia', 0, 0.3], ['hue', 0, 175], ['saturate', 1, 0.9], ['contrast', 1, 1.1]] },
   { id: 'retro', name: 'Retro', steps: [['sepia', 0, 0.4], ['contrast', 1, 0.85], ['saturate', 1, 1.25], ['brightness', 1, 1.08]] },
-  { id: 'sunset', name: 'Sunset', steps: [['sepia', 0, 0.35], ['hue-rotate', 0, -35, 'deg'], ['saturate', 1, 1.8]] },
-  { id: 'dream', name: 'Dream', steps: [['brightness', 1, 1.18], ['contrast', 1, 0.82], ['saturate', 1, 1.2], ['blur', 0, 0.8, 'px']] },
+  { id: 'sunset', name: 'Sunset', steps: [['sepia', 0, 0.35], ['hue', 0, -35], ['saturate', 1, 1.8]] },
+  { id: 'dream', name: 'Dream', steps: [['brightness', 1, 1.18], ['contrast', 1, 0.82], ['saturate', 1, 1.2], ['blur', 0, 0.8]] },
   { id: 'punch', name: 'Punch', steps: [['contrast', 1, 1.45], ['saturate', 1, 1.35]] },
   { id: 'matte', name: 'Matte', steps: [['contrast', 1, 0.8], ['saturate', 1, 0.6], ['brightness', 1, 1.05]] },
-  { id: 'night', name: 'Night', steps: [['brightness', 1, 0.62], ['contrast', 1, 1.2], ['sepia', 0, 0.3], ['hue-rotate', 0, 185, 'deg']] },
+  { id: 'night', name: 'Night', steps: [['brightness', 1, 0.62], ['contrast', 1, 1.2], ['sepia', 0, 0.3], ['hue', 0, 185]] },
 ];
 
-export function lookCss(id: string, amount = 1): string {
-  const steps = FILTERS.find((f) => f.id === id)?.steps ?? [];
-  return steps.map(([name, none, full, unit = '']) => `${name}(${(none + (full - none) * amount).toFixed(3)}${unit})`).join(' ');
+/** A number of an effect besides its strength. `part`: it is kept from 0 to 1 (as `normal` is) and shown from 0 to 100. */
+export interface EffectValue { key: 'x' | 'y' | 'size' | 'angle' | 'from' | 'bend' | 'fringe' | 'dark'; label: string; min: number; max: number; normal: number; part?: true }
+export interface EffectInfo {
+  id: string; name: string; group: string;
+  /** Its strength in the beginning. Without it: 60. */
+  amount?: number;
+  /** The strength goes both ways, from -100. */
+  both?: true;
+  values?: EffectValue[];
 }
-
-export const EFFECTS = [
-  { id: 'blur', name: 'Blur' }, { id: 'glow', name: 'Glow' }, { id: 'vignette', name: 'Vignette' }, { id: 'grain', name: 'Film grain' },
-  { id: 'bars', name: 'Cinema bars' }, { id: 'mono', name: 'Black & white' }, { id: 'invert', name: 'Negative' }, { id: 'shake', name: 'Shake' },
-  { id: 'pulse', name: 'Zoom pulse' }, { id: 'flash', name: 'Flash' }, { id: 'glitch', name: 'Glitch' }, { id: 'rgb', name: 'Color split' },
-  { id: 'pixel', name: 'Pixelate' }, { id: 'mirror', name: 'Mirror' },
-  { id: 'vhs', name: 'VHS tape' }, { id: 'old', name: 'Old film' }, { id: 'scan', name: 'Screen lines' }, { id: 'leak', name: 'Light leak' },
-  { id: 'snow', name: 'Snow' }, { id: 'rain', name: 'Rain' }, { id: 'confetti', name: 'Confetti' }, { id: 'focus', name: 'Soft edges' },
-  { id: 'spot', name: 'Spotlight' }, { id: 'rush', name: 'Zoom blur' }, { id: 'strobe', name: 'Strobe' }, { id: 'wave', name: 'Waves' },
-  { id: 'kaleido', name: 'Kaleidoscope' }, { id: 'flare', name: 'Lens flare' }, { id: 'fisheye', name: 'Fisheye' }, { id: 'lens', name: 'Color fringe' },
+const at = (x: number, y: number): EffectValue[] => [
+  { key: 'x', label: 'Left / right', min: 0, max: 100, normal: x, part: true }, { key: 'y', label: 'Up / down', min: 0, max: 100, normal: y, part: true },
+];
+const angle = (normal: number): EffectValue => ({ key: 'angle', label: 'Angle', min: -180, max: 180, normal });
+const size = (normal: number, min = 5, label = 'Size'): EffectValue => ({ key: 'size', label, min, max: 100, normal, part: true });
+export const EFFECT_GROUPS = ['Blur', 'Bend', 'Light', 'Style', 'Move', 'Weather', 'Cleanup'];
+export const EFFECTS: EffectInfo[] = [
+  { id: 'blur', name: 'Blur', group: 'Blur' }, { id: 'dirblur', name: 'Direction blur', group: 'Blur', values: [angle(0)] },
+  { id: 'spinblur', name: 'Round blur', group: 'Blur', values: at(0.5, 0.5) }, { id: 'rush', name: 'Zoom blur', group: 'Blur', values: at(0.5, 0.5) },
+  { id: 'focus', name: 'Soft edges', group: 'Blur', values: at(0.5, 0.5) },
+  { id: 'twirl', name: 'Twirl', group: 'Bend', both: true, values: [...at(0.5, 0.5), size(0.5)] }, { id: 'bulge', name: 'Bulge', group: 'Bend', values: [...at(0.5, 0.5), size(0.4)] },
+  { id: 'pinch', name: 'Pinch', group: 'Bend', values: [...at(0.5, 0.5), size(0.4)] }, { id: 'ripple', name: 'Ripple', group: 'Bend', values: [...at(0.5, 0.5), size(0.12, 2, 'Wave width')] },
+  { id: 'wave', name: 'Waves', group: 'Bend' }, { id: 'fisheye', name: 'Fisheye', group: 'Bend' }, { id: 'mirror', name: 'Mirror', group: 'Bend' }, { id: 'kaleido', name: 'Kaleidoscope', group: 'Bend' },
+  { id: 'glow', name: 'Glow', group: 'Light' }, { id: 'bloom', name: 'Bloom', group: 'Light', values: [{ key: 'from', label: 'Brighter than', min: 0, max: 100, normal: 60 }, size(0.4, 1)] },
+  { id: 'flare', name: 'Lens flare', group: 'Light', values: at(0.3, 0.25) }, { id: 'leak', name: 'Light leak', group: 'Light' }, { id: 'spot', name: 'Spotlight', group: 'Light' },
+  { id: 'vignette', name: 'Vignette', group: 'Light' }, { id: 'flash', name: 'Flash', group: 'Light' }, { id: 'strobe', name: 'Strobe', group: 'Light' },
+  { id: 'mono', name: 'Black & white', group: 'Style' }, { id: 'invert', name: 'Negative', group: 'Style' }, { id: 'posterize', name: 'Posterize', group: 'Style' },
+  { id: 'edges', name: 'Edges', group: 'Style' }, { id: 'emboss', name: 'Emboss', group: 'Style', values: [angle(45)] },
+  { id: 'halftone', name: 'Halftone', group: 'Style', values: [{ key: 'size', label: 'Dot size', min: 4, max: 60, normal: 14 }, angle(45)] },
+  { id: 'pixel', name: 'Pixelate', group: 'Style' }, { id: 'rgb', name: 'Color split', group: 'Style' }, { id: 'lens', name: 'Color fringe', group: 'Style' },
+  { id: 'glitch', name: 'Glitch', group: 'Style' }, { id: 'vhs', name: 'VHS tape', group: 'Style' }, { id: 'old', name: 'Old film', group: 'Style' },
+  { id: 'grain', name: 'Film grain', group: 'Style' }, { id: 'scan', name: 'Screen lines', group: 'Style' }, { id: 'bars', name: 'Cinema bars', group: 'Style' },
+  { id: 'shake', name: 'Shake', group: 'Move' }, { id: 'pulse', name: 'Zoom pulse', group: 'Move' },
+  { id: 'snow', name: 'Snow', group: 'Weather' }, { id: 'rain', name: 'Rain', group: 'Weather' }, { id: 'confetti', name: 'Confetti', group: 'Weather' },
+  {
+    id: 'lensfix', name: 'Lens fix', group: 'Cleanup', amount: 100, values: [
+      { key: 'bend', label: 'Straight lines', min: -100, max: 100, normal: 0 }, { key: 'fringe', label: 'Color edges', min: -100, max: 100, normal: 0 }, { key: 'dark', label: 'Brighter corners', min: 0, max: 100, normal: 0 },
+    ],
+  },
 ];
 
 export const TRANSITIONS = [
@@ -78,11 +103,11 @@ export const MOVES: { name: string; from: { scale: number; x: number; y: number 
 ];
 
 export const MASKS = [
-  ['circle', 'Circle'], ['rect', 'Rectangle'], ['round', 'Rounded'], ['heart', 'Heart'], ['star', 'Star'], ['diamond', 'Diamond'], ['polygon', 'Polygon'], ['half', 'Half'],
+  ['circle', 'Circle'], ['rect', 'Rectangle'], ['round', 'Rounded'], ['heart', 'Heart'], ['star', 'Star'], ['diamond', 'Diamond'], ['polygon', 'Polygon'], ['half', 'Half'], ['linear', 'Fade'], ['radial', 'Round fade'], ['person', 'Person'],
 ] as const;
 
 /** Shapes that a crop can keep: width / height. 0 is free. */
-export const CROP_RATIOS = [['0', 'Free'], ['1.7778', '16:9'], ['0.5625', '9:16'], ['1', '1:1'], ['0.8', '4:5']] as const;
+export const CROP_RATIOS = [['0', 'Free'], ['1.7778', '16:9'], ['0.5625', '9:16'], ['1', '1:1'], ['0.8', '4:5'], ['1.3333', '4:3']] as const;
 
 /**
  * Ready looks for the edge of a picture. `circle` makes the shape round, `ratio` crops to that shape, the rest is set as it is.
@@ -101,8 +126,8 @@ export const EQ_PRESETS = [
 ];
 
 export const BLENDS = [
-  ['source-over', 'Normal'], ['screen', 'Screen'], ['multiply', 'Multiply'], ['overlay', 'Overlay'], ['lighten', 'Lighten'],
-  ['darken', 'Darken'], ['difference', 'Difference'],
+  ['source-over', 'Normal'], ['darken', 'Darken'], ['multiply', 'Multiply'], ['color-burn', 'Color burn'], ['lighten', 'Lighten'], ['screen', 'Screen'], ['color-dodge', 'Color dodge'], ['lighter', 'Add'],
+  ['overlay', 'Overlay'], ['soft-light', 'Soft light'], ['hard-light', 'Hard light'], ['difference', 'Difference'], ['exclusion', 'Exclusion'],
 ] as const;
 
 export const FONTS = ['Segoe UI', 'Arial', 'Arial Black', 'Verdana', 'Trebuchet MS', 'Georgia', 'Times New Roman', 'Impact', 'Courier New', 'Comic Sans MS'];
@@ -143,6 +168,42 @@ export const CAPTION_LOOKS: { name: string; y: number; style: Partial<TextStyle>
   { name: 'Grow', y: 0.8, style: { size: 66, weight: 800, textCase: 'uppercase', border: '#000000', borderWidth: 7, spoken: { kind: 'grow', color: '#4ADE80' } } },
   { name: 'One word', y: 0.7, style: { size: 130, weight: 800, textCase: 'uppercase', border: '#000000', borderWidth: 9, spoken: { kind: 'one', color: '#FFFFFF' } } },
 ];
+
+/** Ready-made styles of the Subtitles screen. */
+export interface SubtitleLook { name: string; x?: number; y: number; style: Partial<TextStyle>; tIn?: Transition; tOut?: Transition }
+const EDGED: Partial<TextStyle> = { border: '#000000', borderWidth: 6 };
+export const SUBTITLE_LOOKS: SubtitleLook[] = [
+  { name: 'Minimal', y: 0.88, style: { size: 46, weight: 500, shadowAlpha: 60, wrap: 42 } },
+  { name: 'Creator Bold', y: 0.74, style: { ...EDGED, size: 92, weight: 800, font: 'Arial Black', textCase: 'uppercase', borderWidth: 9, wrap: 16, spoken: { kind: 'grow', color: '#FFE14D', grow: 12, seconds: 0.1 } }, tIn: { kind: 'pop', seconds: 0.2 } },
+  { name: 'Podcast', y: 0.82, style: { size: 58, weight: 700, back: '#111114', backAlpha: 75, pad: 45, round: 35, shadowAlpha: 0, wrap: 32, spoken: { kind: 'color', color: '#FFB84D', dim: 60, seconds: 0.12 } } },
+  { name: 'Karaoke', y: 0.82, style: { ...EDGED, size: 66, weight: 800, wrap: 28, spoken: { kind: 'karaoke', color: '#FFE14D', dim: 55, line: true } } },
+  { name: 'Cinematic', y: 0.9, style: { size: 44, weight: 400, font: 'Georgia', spacing: 1, color: '#F4EBD8', shadowAlpha: 70, wrap: 46 }, tIn: { kind: 'fade', seconds: 0.35 }, tOut: { kind: 'fade', seconds: 0.35 } },
+  { name: 'News', y: 0.88, style: { size: 50, weight: 700, back: '#B3121D', pad: 35, round: 0, shadowAlpha: 0, wrap: 40 } },
+  { name: 'Documentary', y: 0.88, style: { size: 46, weight: 500, back: '#000000', backAlpha: 55, pad: 35, round: 8, shadowAlpha: 0, wrap: 42 }, tIn: { kind: 'fade', seconds: 0.2 }, tOut: { kind: 'fade', seconds: 0.2 } },
+  { name: 'Social Pop', y: 0.7, style: { ...EDGED, size: 80, weight: 800, borderWidth: 7, wrap: 18, spoken: { kind: 'box', color: '#7C3AED', seconds: 0.08 } }, tIn: { kind: 'bounce', seconds: 0.35, power: 12 } },
+  { name: 'Lower Third', x: 0.28, y: 0.84, style: { size: 48, weight: 600, align: 'left', back: '#14161A', backAlpha: 85, bar: '#38BDF8', pad: 45, shadowAlpha: 0, wrap: 30 }, tIn: { kind: 'left', seconds: 0.35, power: 15 } },
+];
+/** Ways to move. Each one sets the said word, the start and the end, and leaves the rest of the look. */
+export interface SubtitleMove { name: string; note: string; spoken?: Spoken; reveal?: TextStyle['reveal']; tIn?: Transition; tOut?: Transition; keywords?: boolean }
+export const SUBTITLE_MOVES: SubtitleMove[] = [
+  { name: 'None', note: 'Stands still' },
+  { name: 'Word by word', note: 'The said word has a color', spoken: { kind: 'color', color: '#FFB84D', seconds: 0.1 } },
+  { name: 'Karaoke', note: 'Fills up, the others are dim', spoken: { kind: 'karaoke', color: '#FFE14D', dim: 50, line: true } },
+  { name: 'Pop in', note: 'Each word pops up when said', spoken: { kind: 'show', color: '#FFFFFF', enter: 'pop', seconds: 0.22 } },
+  { name: 'Emphasis', note: 'Large, colored keywords', spoken: { kind: 'keys', color: '#4ADE80', grow: 25 }, keywords: true },
+  { name: 'Word reveal', note: 'Each word rises when said', spoken: { kind: 'show', color: '#FFFFFF', enter: 'rise', seconds: 0.25 } },
+  { name: 'Phrase', note: 'A box follows the phrase', spoken: { kind: 'phrase', color: '#7C3AED', seconds: 0.12 } },
+  { name: 'Fade', note: 'Comes and goes softly', tIn: { kind: 'fade', seconds: 0.25 }, tOut: { kind: 'fade', seconds: 0.25 } },
+  { name: 'Bounce', note: 'Drops in and bounces', tIn: { kind: 'bounce', seconds: 0.5, power: 15 } },
+  { name: 'Slide', note: 'Slides in from below', tIn: { kind: 'up', seconds: 0.3, power: 10 }, tOut: { kind: 'fade', seconds: 0.15 } },
+  { name: 'Typewriter', note: 'Letter by letter', reveal: { kind: 'letters', seconds: 1 } },
+];
+/** What the buttons of each app cover, as parts of a vertical picture. They change with the app and the phone, so these are careful values. */
+export const SAFE_AREAS = {
+  shorts: { name: 'YouTube Shorts', l: 0.06, t: 0.15, r: 0.13, b: 0.2 },
+  reels: { name: 'Instagram Reels', l: 0.06, t: 0.12, r: 0.12, b: 0.22 },
+  tiktok: { name: 'TikTok', l: 0.06, t: 0.08, r: 0.14, b: 0.2 },
+};
 
 /** Languages for automatic captions. The first one lets the model find out. */
 export const LANGUAGES = [
@@ -255,29 +316,58 @@ export const EMOJI = [...'😀😂😍😎🤔😱😭🥳👍👏🙏💪🔥�
 
 type Synth = (t: number, noise: number) => number;
 const tone = (hz: number, t: number) => Math.sin(2 * Math.PI * hz * t);
+const RATE = 44100;
+/** A tone that falls to `low`. `more` hertz higher at the start, and so fast. */
+const sweep = (t: number, low: number, more: number, fast: number) => Math.sin(2 * Math.PI * (low * t + (more * (1 - Math.exp(-t * fast))) / fast));
+/** Takes high tones away. The smaller `k`, the more of them. */
+const soft = () => { let v = 0; return (x: number, k: number) => (v += (x - v) * k); };
+const ends = (t: number, seconds: number) => Math.min(1, t / 0.5, (seconds - t) / 0.5);
 /** Small sounds made by the app itself, so there is something to use without any file. */
-export const SOUNDS: { name: string; seconds: number; synth: Synth }[] = [
-  { name: 'Pop', seconds: 0.25, synth: (t) => tone(700 - 1600 * t, t) * Math.exp(-t * 22) },
-  { name: 'Click', seconds: 0.12, synth: (t, n) => n * Math.exp(-t * 90) },
-  { name: 'Ding', seconds: 1.6, synth: (t) => (tone(1175, t) + 0.5 * tone(2350, t) + 0.25 * tone(3525, t)) * 0.5 * Math.exp(-t * 3.2) },
-  { name: 'Whoosh', seconds: 0.9, synth: (t, n) => n * 0.6 * Math.sin(Math.PI * Math.min(1, t / 0.9)) ** 3 },
-  { name: 'Boom', seconds: 1.8, synth: (t) => tone(38 + 60 * Math.exp(-t * 9), t) * Math.exp(-t * 2.4) },
-  { name: 'Beat (8 s)', seconds: 8, synth: (t, n) => {
+export const SOUND_GROUPS = ['Hits', 'Moves', 'Signals', 'Rooms', 'Music'] as const;
+/** `start` is for a sound that remembers what came before, as a filter does. */
+export const SOUNDS: { name: string; group: (typeof SOUND_GROUPS)[number]; seconds: number; synth?: Synth; start?(): Synth }[] = [
+  { name: 'Pop', group: 'Hits', seconds: 0.25, synth: (t) => tone(700 - 1600 * t, t) * Math.exp(-t * 22) },
+  { name: 'Click', group: 'Hits', seconds: 0.12, synth: (t, n) => n * Math.exp(-t * 90) },
+  { name: 'Ding', group: 'Signals', seconds: 1.6, synth: (t) => (tone(1175, t) + 0.5 * tone(2350, t) + 0.25 * tone(3525, t)) * 0.5 * Math.exp(-t * 3.2) },
+  { name: 'Whoosh', group: 'Moves', seconds: 0.9, synth: (t, n) => n * 0.6 * Math.sin(Math.PI * Math.min(1, t / 0.9)) ** 3 },
+  { name: 'Boom', group: 'Hits', seconds: 1.8, synth: (t) => tone(38 + 60 * Math.exp(-t * 9), t) * Math.exp(-t * 2.4) },
+  { name: 'Beat (8 s)', group: 'Music', seconds: 8, synth: (t, n) => {
     const kick = t % 0.5;
     const hat = (t + 0.25) % 0.5;
     const snare = (t + 0.5) % 1;
     return 0.8 * tone(45 + 90 * Math.exp(-kick * 30), kick) * Math.exp(-kick * 9) + 0.16 * n * Math.exp(-hat * 60) + 0.3 * n * Math.exp(-snare * 18);
   } },
-  { name: 'Calm pad (12 s)', seconds: 12, synth: (t) => {
+  { name: 'Calm pad (12 s)', group: 'Music', seconds: 12, synth: (t) => {
     const chord = [[220, 277.2, 329.6], [196, 246.9, 293.7], [174.6, 220, 261.6]][Math.floor(t / 4) % 3];
     const local = t % 4;
     return chord.reduce((sum, hz) => sum + tone(hz, t) + 0.3 * tone(hz * 2.003, t), 0) * 0.14 * Math.min(1, local / 0.8, (4 - local) / 0.8);
   } },
+  { name: 'Impact', group: 'Hits', seconds: 2.5, start: () => { const low = soft(); return (t, n) => 0.75 * sweep(t, 34, 110, 7) * Math.exp(-t * 1.8) + 0.5 * low(n, 0.25) * Math.exp(-t * 12); } },
+  { name: 'Deep hit', group: 'Hits', seconds: 3.5, synth: (t) => 0.9 * sweep(t, 28, 50, 4) * Math.exp(-t * 1.1) + 0.2 * tone(56, t) * Math.exp(-t * 2) },
+  { name: 'Knock', group: 'Hits', seconds: 0.7, synth: (t) => [0, 0.22].reduce((sum, at) => sum + (t < at ? 0 : 0.8 * tone(190, t - at) * Math.exp(-(t - at) * 38)), 0) },
+  { name: 'Riser', group: 'Moves', seconds: 4, start: () => { const low = soft(); let turn = 0; return (t, n) => { const k = t / 4; turn += (2 * Math.PI * 110 * 8 ** k) / RATE; return k * k * (0.3 * Math.sin(turn) + 0.7 * low(n, 0.03 + 0.4 * k)) * Math.min(1, (4 - t) / 0.03); }; } },
+  { name: 'Short riser', group: 'Moves', seconds: 1.5, start: () => { const low = soft(); return (t, n) => { const k = t / 1.5; return 1.0 * k ** 3 * low(n, 0.04 + 0.5 * k) * Math.min(1, (1.5 - t) / 0.02); }; } },
+  { name: 'Fall', group: 'Moves', seconds: 2.5, start: () => { let turn = 0; return (t) => { turn += (2 * Math.PI * 900 * 0.06 ** (t / 2.5)) / RATE; return 0.5 * Math.sin(turn) * Math.min(1, t / 0.02, (2.5 - t) / 0.6); }; } },
+  { name: 'Fast whoosh', group: 'Moves', seconds: 0.45, start: () => { const low = soft(); return (t, n) => { const k = Math.sin((Math.PI * t) / 0.45); return 1.1 * k ** 2 * low(n, 0.05 + 0.5 * k); }; } },
+  { name: 'Slow whoosh', group: 'Moves', seconds: 2, start: () => { const low = soft(); return (t, n) => { const k = Math.sin((Math.PI * t) / 2); return 1.7 * k ** 2 * low(n, 0.02 + 0.15 * k); }; } },
+  { name: 'Success', group: 'Signals', seconds: 1.4, synth: (t) => [523.3, 659.3, 784].reduce((sum, hz, i) => sum + (t < i * 0.11 ? 0 : 0.3 * tone(hz, t) * Math.exp(-(t - i * 0.11) * 4) * Math.min(1, (t - i * 0.11) / 0.005)), 0) },
+  { name: 'Error', group: 'Signals', seconds: 0.6, synth: (t) => 0.35 * (tone(196, t) + 0.5 * tone(392, t)) * (t % 0.3 < 0.2 ? Math.min(1, (t % 0.3) / 0.005, (0.2 - (t % 0.3)) / 0.02) : 0) },
+  { name: 'Beep', group: 'Signals', seconds: 0.4, synth: (t) => 0.5 * tone(1000, t) * Math.min(1, t / 0.005, (0.4 - t) / 0.01) },
+  { name: 'Clock (10 s)', group: 'Signals', seconds: 10, synth: (t, n) => { const k = t % 1; return (0.5 * n + 0.4 * tone(t % 2 < 1 ? 2100 : 1700, k)) * Math.exp(-k * 130); } },
+  { name: 'Quiet room (20 s)', group: 'Rooms', seconds: 20, start: () => { const [one, two] = [soft(), soft()]; return (_t, n) => 0.12 * two(one(n, 0.05), 0.05); } },
+  { name: 'Wind (15 s)', group: 'Rooms', seconds: 15, start: () => { const [one, two] = [soft(), soft()]; return (t, n) => { const k = 0.55 + 0.3 * tone(1 / 7.5, t) + 0.15 * tone(0.4, t); return 3 * k * two(one(n, 0.01 + 0.03 * k), 0.06) * ends(t, 15); }; } },
+  { name: 'Rain (15 s)', group: 'Rooms', seconds: 15, start: () => { const low = soft(); let drop = 0; return (t, n) => { drop = Math.abs(n) > 0.9995 ? 1 : drop * 0.994; return (0.16 * (n - low(n, 0.12)) + 0.35 * drop * n) * ends(t, 15); }; } },
+  { name: 'Slow beat (8 s)', group: 'Music', seconds: 8, synth: (t, n) => {
+    const [kick, snare, hat] = [t % 2 < 1.5 ? (t % 2) % 0.75 : 9, (t + 1) % 2, t % 0.25];
+    return 0.85 * sweep(kick, 42, 80, 28) * Math.exp(-kick * 7) + 0.32 * n * Math.exp(-snare * 14) + 0.1 * n * Math.exp(-hat * 70);
+  } },
+  { name: 'Dark drone (15 s)', group: 'Music', seconds: 15, synth: (t) => 0.22 * [55, 55.3, 82.4, 110.4].reduce((sum, hz, i) => sum + tone(hz, t) * (0.7 + 0.3 * tone(0.07 + i * 0.03, t)), 0) * ends(t, 15) },
 ];
 
 export function makeSound(index: number): File {
-  const { name, seconds, synth } = SOUNDS[index];
-  const rate = 44100;
+  const { name, seconds, start } = SOUNDS[index];
+  const synth = start?.() ?? SOUNDS[index].synth!;
+  const rate = RATE;
   const n = Math.floor(seconds * rate);
   const view = new DataView(new ArrayBuffer(44 + n * 2));
   const word = (at: number, s: string) => [...s].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
@@ -295,6 +385,9 @@ export function makeSound(index: number): File {
 export const ACCENTS = [['#E0B65A', 'Gold'], ['#FF7A3D', 'Orange'], ['#FF4D6D', 'Red'], ['#F062C0', 'Pink'], ['#A78BFA', 'Purple'], ['#4D9FFF', 'Blue'], ['#22C7C7', 'Turquoise'], ['#3FDC8F', 'Green'], ['#F3F3F5', 'White']] as const;
 export const NEW_COLORS = { brand: ['#FF7A3D', '#FFC23D', '#FFFFFF', '#111111'], brandMore: '#3D8BFF', shape: '#FF7A3D', edge: '#000000', screen: '#00B140' };
 
+/** Shapes a finished video can get. */
+export const RATIO_SHAPES: readonly string[] = ['16:9', '9:16', '1:1', '4:5', '4:3', '3:2', '21:9'];
+
 /** The tile of each ready-made export: an icon on a color of that place. Plain icons, not the logos of the brands. */
 export const PRESET_TILES: Record<string, { icon: string; color: string }> = {
   youtube: { icon: 'play', color: '#e5383b' },
@@ -302,6 +395,9 @@ export const PRESET_TILES: Record<string, { icon: string; color: string }> = {
   reel: { icon: 'camera', color: '#c13584' },
   story: { icon: 'image', color: '#8a3ab9' },
   tiktok: { icon: 'music', color: '#25c2c8' },
+  youtube4k: { icon: 'play', color: '#a4161a' },
+  feed: { icon: 'image', color: '#e1306c' },
+  x: { icon: 'x', color: '#3a3d45' },
   facebook: { icon: 'share', color: '#1877f2' },
   linkedin: { icon: 'person', color: '#0a66c2' },
   custom: { icon: 'sliders', color: '#5b5e66' },

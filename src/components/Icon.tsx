@@ -6,11 +6,11 @@ import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
   ArrowDownLeft, ArrowDownRight, ArrowRightFromLine, ArrowRightToLine, ArrowUpLeft, ArrowUpRight, AudioLines, Blend, Bookmark, Camera, Captions, Check, ChevronDown, CircleArrowDown, ChevronLeft, ChevronsLeft, ChevronUp, CircleQuestionMark, Clapperboard, Cloud, Contrast, Copy, Crop,
   Diamond, Ellipsis, Flag, ExternalLink, Eye, EyeOff, Film, FlipHorizontal2, FlipVertical2, FolderOpen, Funnel, Gauge, House, Image, Keyboard, LayoutDashboard,
-  Group, LayoutTemplate, Link2, Link2Off, Lock, LockOpen, Magnet, Maximize2, Mic, Minimize2, Minus, MousePointer2, MoveHorizontal, Music, Palette, PanelBottom, PanelRight,
-  Pause, Pencil, PenTool, PictureInPicture2, Pin, Pipette, Play, Plus, RectangleHorizontal, Redo2, Replace, Rewind, RotateCw, RotateCcw, Scissors, ScrollText, Search, Settings, Shapes, Share2, SkipBack,
+  Group, GripVertical, LayoutTemplate, Link2, Link2Off, Lock, LockOpen, Magnet, Maximize2, Mic, Minimize2, Minus, MousePointer2, MoveHorizontal, Music, Palette, PanelBottom, PanelRight,
+  Languages, Pause, Pencil, PenTool, PictureInPicture2, Pin, Pipette, Play, Plus, RectangleHorizontal, Redo2, Replace, Rewind, RotateCw, RotateCcw, Scissors, ScrollText, Search, Settings, Shapes, Share2, SkipBack,
   ScanFace, SkipForward, SlidersHorizontal, Snowflake, Sparkles, Square, SquareDashed, SquareSplitHorizontal, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart,
-  Columns2, Images, ImagePlus, Paintbrush, PaintRoller, Rainbow, Spline,
-  Target, Trash2, Type, UserRound, Undo2, UnfoldVertical, Ungroup, Upload, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut, FileMusic, History, Archive, FileUp, BetweenVerticalStart, SeparatorVertical, ChevronsLeftRight, ArrowLeftRight, ArrowBigRightDash, ArrowDownToLine, SquarePlay, Layers, Smartphone, ClipboardPaste, Ruler, type LucideIcon,
+  Columns2, SplitSquareHorizontal, Images, ImagePlus, Paintbrush, PaintRoller, Rainbow, Spline,
+  Target, Trash2, Type, UserRound, Undo2, UnfoldVertical, Ungroup, Upload, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut, FileMusic, History, Archive, FileUp, BetweenVerticalStart, SeparatorVertical, ChevronsLeftRight, ArrowLeftRight, ArrowBigRightDash, ArrowDownToLine, SquarePlay, Star, Layers, Smartphone, ClipboardPaste, Ruler, Webcam, Monitor, Radio, type LucideIcon,
 } from 'lucide-react';
 
 const ICONS: Record<string, LucideIcon> = {
@@ -19,16 +19,16 @@ const ICONS: Record<string, LucideIcon> = {
   search: Search, filter: Funnel, check: Check, down: ChevronDown, update: CircleArrowDown, up: ChevronUp, crop: Crop, expand: Maximize2, shrink: Minimize2, undo: Undo2, redo: Redo2,
   split: SquareSplitHorizontal, trash: Trash2, bookmark: Bookmark, pin: Pin, mic: Mic, cursor: MousePointer2, zoomIn: ZoomIn, zoomOut: ZoomOut, lock: Lock, unlock: LockOpen,
   eye: Eye, eyeOff: EyeOff, volume: Volume2, mute: VolumeX, plus: Plus, minus: Minus, x: X, sliders: SlidersHorizontal, skipBack: SkipBack, skipFwd: SkipForward,
-  film: Film, logo: Clapperboard, wand: WandSparkles, alignLeft: TextAlignStart, alignCenter: TextAlignCenter, alignRight: TextAlignEnd, justify: TextAlignJustify,
+  star: Star, film: Film, logo: Clapperboard, wand: WandSparkles, alignLeft: TextAlignStart, alignCenter: TextAlignCenter, alignRight: TextAlignEnd, justify: TextAlignJustify,
   dropper: Pipette, rotate: RotateCw, reset: RotateCcw, speed: Gauge, captions: Captions, fade: Blend, adjust: Contrast, wheels: Palette, chevronsLeft: ChevronsLeft,
   ratio: RectangleHorizontal, stop: Square, square: Square, restore: Copy, copy: Copy, scissors: Scissors, magnet: Magnet, detach: FileMusic, flipX: FlipHorizontal2,
   flipY: FlipVertical2, dock: PanelBottom, float: PictureInPicture2, popout: ExternalLink, keyboard: Keyboard, layout: LayoutDashboard, shapes: Shapes, key: Diamond,
-  freeze: Snowflake, reverse: Rewind, replace: Replace, camera: Camera, mask: SquareDashed, more: Ellipsis, link: Link2, unlink: Link2Off, height: UnfoldVertical,
+  grip: GripVertical, freeze: Snowflake, reverse: Rewind, replace: Replace, camera: Camera, mask: SquareDashed, more: Ellipsis, link: Link2, unlink: Link2Off, height: UnfoldVertical,
   fitWidth: MoveHorizontal, pen: PenTool, face: ScanFace, target: Target, person: UserRound, play: Play, pause: Pause, rangeIn: ArrowRightFromLine, rangeOut: ArrowRightToLine, log: ScrollText,
   cornerTL: ArrowUpLeft, cornerTR: ArrowUpRight, cornerBL: ArrowDownLeft, cornerBR: ArrowDownRight, merge: Group, unmerge: Ungroup,
   placeLeft: AlignStartVertical, placeCenter: AlignCenterVertical, placeRight: AlignEndVertical, placeTop: AlignStartHorizontal, placeMiddle: AlignCenterHorizontal, placeBottom: AlignEndHorizontal,
-  curve: Spline, compare: Columns2, falseColors: Rainbow, still: ImagePlus, stills: Images, copyGrade: Paintbrush, pasteGrade: PaintRoller,
-  history: History, backup: Archive, openFile: FileUp, phone: Smartphone, paste: ClipboardPaste, ruler: Ruler,
+  language: Languages, curve: Spline, compare: SplitSquareHorizontal, beside: Columns2, falseColors: Rainbow, still: ImagePlus, stills: Images, copyGrade: Paintbrush, pasteGrade: PaintRoller,
+  history: History, backup: Archive, openFile: FileUp, phone: Smartphone, paste: ClipboardPaste, ruler: Ruler, webcam: Webcam, screen: Monitor, live: Radio,
   ripple: BetweenVerticalStart, roll: SeparatorVertical, slip: ChevronsLeftRight, slide: ArrowLeftRight, insert: ArrowBigRightDash, overwrite: ArrowDownToLine, source: SquarePlay, proxy: Layers, chapter: Flag,
 };
 const FILLED = new Set(['play', 'pause', 'skipBack', 'skipFwd']);

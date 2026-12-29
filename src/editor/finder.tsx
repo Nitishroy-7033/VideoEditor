@@ -1,10 +1,12 @@
 // The action finder: type what you want to do and press Enter. It runs the same actions as the keys.
+import { enhanceVoice, removeNoise } from './audioTools';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ACTIONS, findActions, keyOf, type ActionId, type Findable } from '../model/settings';
 import { keyText } from './SettingsPage';
+import { filmed } from '../model/speakers';
 import { MAX_ZOOM, MIN_ZOOM } from './Timeline';
 import { Search } from './ui';
-import type { Editor } from './useEditor';
+import { WHOLE, type Editor } from './useEditor';
 
 /** What each action does. The keys and the finder both use this. */
 export function runsOf(now: Editor): Record<ActionId, () => void> {
@@ -23,11 +25,16 @@ export function runsOf(now: Editor): Record<ActionId, () => void> {
     freeze: () => void now.freeze(), select: () => now.setTool('select'), cut: () => now.setTool('cut'),
     ripple: () => now.setTool('ripple'), roll: () => now.setTool('roll'), slip: () => now.setTool('slip'), slide: () => now.setTool('slide'),
     insert: () => now.placeSource('insert', now.item?.track), overwrite: () => now.placeSource('overwrite', now.item?.track),
-    viewEdit: () => now.setView('edit'), viewAudio: () => now.setView('audio'), viewColor: () => now.setView('color'), viewEffects: () => now.setView('effects'), viewExport: () => now.setView('export'),
+    viewEdit: () => now.setView('edit'), viewAudio: () => now.setView('audio'), viewColor: () => now.setView('color'), viewEffects: () => now.setView('effects'), viewSubtitles: () => now.setView('subtitles'), viewExport: () => now.setView('export'),
     snap: () => now.setSettings({ snap: !settings.snap }),
     zoomIn: () => now.setZoom((z) => Math.min(MAX_ZOOM, z * 1.25)), zoomOut: () => now.setZoom((z) => Math.max(MIN_ZOOM, z / 1.25)),
     save: () => void now.save(), export: () => { if (now.total) now.setExporting(true); }, settings: () => now.setAdjusting(true), find: () => now.setFinding(true),
+    fitPreview: () => now.setStage(WHOLE),
     rulers: () => now.setSettings({ rulers: !settings.rulers }),
+    studio: () => { if (!now.studio.running) now.studio.setOpen(!now.studio.open); },
+    camera1: () => now.studio.showAngle(1), camera2: () => now.studio.showAngle(2), camera3: () => now.studio.showAngle(3),
+    camera4: () => now.studio.showAngle(4), camera5: () => now.studio.showAngle(5), camera6: () => now.studio.showAngle(6),
+    camera7: () => now.studio.showAngle(7), camera8: () => now.studio.showAngle(8), camera9: () => now.studio.showAngle(9),
   };
 }
 
@@ -37,9 +44,11 @@ function moreOf(ed: Editor): (Findable & { run(): void })[] {
   const sound = item?.type === 'video' || item?.type === 'audio';
   return [
     ...(sound && !ed.working ? [{ id: 'reverse', group: 'Edit', name: item.forward ? 'Play forward' : 'Reverse', words: 'backwards', run: () => void ed.reverse() }] : []),
+    ...(sound && !ed.working ? [{ id: 'enhance', group: 'Sound', name: 'Enhance voice', words: 'audio clean clear speech improve', run: () => void enhanceVoice(ed, item.id, 'balanced') }, { id: 'noise', group: 'Sound', name: 'Remove noise', words: 'audio clean hum hiss fan denoise', run: () => void removeNoise(ed, item.id) }] : []),
     ...(item?.type === 'video' ? [{ id: 'detach', group: 'Edit', name: 'Put sound on its own layer', words: 'detach audio separate', run: ed.detach }] : []),
     ...(ed.selection.length > 1 && !ed.working ? [{ id: 'merge', group: 'Edit', name: 'Merge into one clip', words: 'join combine', run: () => void ed.merge() }] : []),
     ...(ed.total ? [{ id: 'picture', group: 'Project', name: 'Save this picture', words: 'snapshot screenshot image', run: () => void ed.snapshot() }] : []),
+    ...(filmed(ed.project).length > 1 && !ed.working && !ed.studio.running ? [{ id: 'speakers', group: 'Cameras', name: 'Cut by who speaks', words: 'podcast multicam angle automatic voice switch', run: () => ed.studio.setAsking(true) }] : []),
     { id: 'new', group: 'Project', name: 'New project', run: () => void ed.newProject() },
     { id: 'home', group: 'Project', name: 'All projects', words: 'home open', run: () => void ed.goHome() },
   ];

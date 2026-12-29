@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { drawnMask, fewer, followKeys, followMask, pathKeys, steady, type Spot } from '../src/model/follow.ts';
+import { fewer, followKeys, followMask, pathKeys, steady, type Spot } from '../src/model/follow.ts';
+import { drawnMask } from '../src/model/masks.ts';
 import { newItem, posed, type Steady } from '../src/model/project.ts';
 import { steadyPoint } from '../src/model/steady.ts';
 
@@ -32,12 +33,13 @@ test('a clip keeps its distance to what it follows, and can grow with it', () =>
 });
 
 test('a mask follows with keyframes for its place, and for its size only when asked', () => {
-  const item = newItem({ type: 'video', name: 'V', at: 2, end: 1, mask: { shape: 'circle', x: 0.2, y: 0.5, w: 0.1, h: 0.2, turn: 0, feather: 0, invert: false } });
+  const item = newItem({ type: 'video', name: 'V', at: 2, end: 1, masks: [{ id: 'other', name: 'Mask 1', how: 'add', shape: 'rect', x: 0.5, y: 0.5, w: 1, h: 1, turn: 0, feather: 0, invert: false }, { id: 'm', name: 'Mask 2', how: 'both', shape: 'circle', x: 0.2, y: 0.5, w: 0.1, h: 0.2, turn: 0, feather: 0, invert: false }] });
   const spots = line(30).map((s) => ({ ...s, time: s.time + 2 }));
-  const own = { ...item, ...followMask(item, spots, 2, true) };
-  const { mask } = posed(own, 2 + 29 / 30);
+  const own = { ...item, ...followMask(item, 'm', spots, 2, true) };
+  const [other, mask] = posed(own, 2 + 29 / 30).masks!;
+  assert.equal(other.x, 0.5, 'the other mask stays');
   assert.ok(Math.abs(mask!.x - 0.49) < 0.005 && Math.abs(mask!.w - 0.1 * (1 + 29 / 30)) < 0.005);
-  assert.deepEqual(Object.keys(followMask(item, spots, 2, false).auto!), ['mask.x', 'mask.y']);
+  assert.deepEqual(Object.keys(followMask(item, 'm', spots, 2, false).auto!), ['masks.m.x', 'masks.m.y']);
 });
 
 test('a drawn line becomes a box and points inside it, and a drawn way becomes keyframes at an even speed', () => {

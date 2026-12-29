@@ -1,8 +1,10 @@
-// The home page: every project of this device as a tile, and tiles that start a new one in a chosen shape.
+// The home page: the last project large, the ways to start beside it, and every other project as a tile.
 import { useRef, useState } from 'react';
 import { AppLogo, Icon } from '../components/Icon';
 import type { Saved } from '../model/db';
 import { totalLength } from '../model/project';
+import { QuickBusy, RecentExports, ShortTile, StorageLine, useQuickStart } from '../features/quickstart';
+import { recordProject } from '../features/record';
 import { WindowButtons } from './DesktopEditor';
 import { PhoneButton } from './PhoneDialog';
 import { SettingsPage } from './SettingsPage';
@@ -10,7 +12,7 @@ import { Button, IconButton, MenuItem, Pop, Search, Select } from './ui';
 import { tc, type Editor } from './useEditor';
 import { VersionsDialog } from './VersionsDialog';
 
-/** The shapes a new project can start with. The plain "New project" tile uses the ratio of the settings. */
+/** The shapes a new project can start with. The plain "New project" action uses the ratio of the settings. */
 const SHAPES = [
   ['16:9', 'Landscape', 'YouTube and screens'],
   ['9:16', 'Vertical', 'Reels, Shorts, TikTok'],
@@ -19,6 +21,7 @@ const SHAPES = [
 ] as const;
 const SORTS = [['changed', 'Last changed'], ['made', 'Newest first'], ['name', 'Name']] as const;
 type Sort = (typeof SORTS)[number][0];
+const SHOWN = [['', 'All shapes'], ...SHAPES.map(([ratio, name]) => [ratio, name] as const)] as const;
 const SORT = 'video-editor:home-sort';
 const readSort = (): Sort => SORTS.find(([id]) => id === localStorage.getItem(SORT))?.[0] ?? 'changed';
 
@@ -54,16 +57,23 @@ function changedText(t: number) {
 export function HomePage({ ed, phone }: { ed: Editor; phone?: boolean }) {
   const [find, setFind] = useState('');
   const [sort, setSortState] = useState(readSort);
+  const [shape, setShape] = useState<string>('');
+  const quick = useQuickStart(ed);
   const setSort = (v: string) => { localStorage.setItem(SORT, v); setSortState(v as Sort); };
   const start = async (ratio?: string) => { await ed.newProject(ratio); ed.setHome(false); };
+  const startRecording = async () => { await ed.openNew(recordProject()); ed.setRecordView(true); ed.setHome(false); };
+  const canLive = !!window.desktop?.liveStart;
   const file = useRef<HTMLInputElement>(null);
   const openBackup = async (f?: File) => { if (f && (await ed.openBackup(f))) ed.setHome(false); };
 
   const words = find.trim().toLowerCase();
   const shown = ed.projects
-    .filter((p) => !words || p.name.toLowerCase().includes(words))
+    .filter((p) => (!words || p.name.toLowerCase().includes(words)) && (!shape || p.project.ratio === shape))
     .sort((a, b) => (sort === 'name' ? a.name.localeCompare(b.name, undefined, { numeric: true }) : sort === 'made' ? b.project.created - a.project.created : b.changed - a.changed));
   const count = ed.projects.length;
+  // While searching, every match is in the grid, so the last project is found like the others.
+  const last = words || shape ? undefined : ed.projects.find((p) => p.id === ed.project.id);
+  const others = last ? shown.filter((p) => p.id !== last.id) : shown;
 
   return (
     <div className={`home ${phone ? 'home--phone' : ''}`}>
@@ -76,24 +86,37 @@ export function HomePage({ ed, phone }: { ed: Editor; phone?: boolean }) {
         <WindowButtons />
       </header>
 
-      <main className="home__body">
+      <main className="home__body" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (e.dataTransfer.files.length) void quick.start(e.dataTransfer.files); }}>
         <div className="home__inner">
           <div className="home__hello">
             <h2 className="home__title">{count ? 'Welcome back' : 'Make your first video'}</h2>
-            <p className="hint">Projects are saved on this device by themselves.</p>
+            <p className="hint">Projects are saved on this device by themselves. Drop a video anywhere on this page to start with it.</p>
           </div>
 
-          <section className="home__section" aria-labelledby="home-new">
-            <h3 id="home-new" className="caption">Start a new video</h3>
-            <div className="home__new">
-              <button type="button" className="newtile newtile--main" aria-label="New project" title={`New project in ${ed.settings.ratio}`} onClick={() => void start()}>
+          <div className={`home__top ${last ? '' : 'home__top--alone'}`}>
+            {last && <ProjectTile key={last.id} ed={ed} p={last} hero />}
+            <div className="home__actions">
+              {!phone && (
+                <button type="button" className="newtile" aria-label={canLive ? 'Record or go live' : 'New recording'} title={`Screen, cameras and microphones together. ${canLive ? 'Edit it afterwards, or stream it to YouTube, Instagram and others' : 'Then straight into the editor'}`} onClick={() => void startRecording()}>
+                  <span className="newtile__plus newtile__plus--rec"><Icon name="live" size={22} /></span>
+                  <span className="newtile__text"><b>{canLive ? 'Record or go live' : 'New recording'}</b><small>Screen, cameras and microphones</small></span>
+                </button>
+              )}
+              <button type="button" className="newtile" aria-label="New project" title={`New project in ${ed.settings.ratio}`} onClick={() => void start()}>
                 <span className="newtile__plus"><Icon name="plus" size={22} /></span>
                 <span className="newtile__text"><b>New project</b><small>{ed.settings.ratio}, as in the settings</small></span>
               </button>
+              <ShortTile quick={quick} />
+            </div>
+          </div>
+
+          <section className="home__section" aria-labelledby="home-new">
+            <h3 id="home-new" className="caption">New in a shape</h3>
+            <div className="home__shapes">
               {SHAPES.map(([ratio, name, note]) => (
-                <button key={ratio} type="button" className="newtile" aria-label={`New ${name.toLowerCase()} project, ${ratio}`} onClick={() => void start(ratio)}>
-                  <span className="newtile__shape"><i style={fit(ratio, 56 / 40)} /></span>
-                  <span className="newtile__text"><b>{name} <span className="newtile__ratio">{ratio}</span></b><small>{note}</small></span>
+                <button key={ratio} type="button" className="newtile newtile--shape" aria-label={`New ${name.toLowerCase()} project, ${ratio}`} title={note} onClick={() => void start(ratio)}>
+                  <span className="newtile__shape"><i style={fit(ratio, 1)} /></span>
+                  <span className="newtile__text"><b>{name} <span className="newtile__ratio">{ratio}</span></b></span>
                 </button>
               ))}
             </div>
@@ -101,27 +124,28 @@ export function HomePage({ ed, phone }: { ed: Editor; phone?: boolean }) {
 
           <section className="home__section" aria-labelledby="home-all">
             <div className="home__head">
-              <h3 id="home-all" className="caption">Your projects <span className="home__count">{count}</span></h3>
+              <h3 id="home-all" className="caption">{last ? 'Other projects' : 'Your projects'} <span className="home__count">{last ? count - 1 : count}</span></h3>
               <span className="grow" />
               {count > 0 && (
                 <div className="home__tools">
                   <Button icon="openFile" title="Opens a .vproj file from Save backup, or from CreatorCam" onClick={() => file.current?.click()}>Open backup</Button>
                   <Search value={find} label="Search projects" onChange={setFind} />
+                  <Select label="Shape of the projects" value={shape} options={SHOWN} onChange={setShape} />
                   <Select label="Sort projects" value={sort} options={SORTS} onChange={setSort} />
                 </div>
               )}
             </div>
-            {shown.length ? (
+            {others.length ? (
               <div className="home__grid">
-                {shown.map((p) => <ProjectTile key={p.id} ed={ed} p={p} />)}
+                {others.map((p) => <ProjectTile key={p.id} ed={ed} p={p} />)}
               </div>
-            ) : (
+            ) : last ? null : (
               <div className="home__empty">
                 <Icon name={count ? 'search' : 'film'} size={28} />
                 {count ? (
                   <>
-                    <b>No project matches "{find.trim()}"</b>
-                    <Button onClick={() => setFind('')}>Show all projects</Button>
+                    <b>{words ? `No project matches "${find.trim()}"` : 'No project has this shape'}</b>
+                    <Button onClick={() => { setFind(''); setShape(''); }}>Show all projects</Button>
                   </>
                 ) : (
                   <>
@@ -133,15 +157,20 @@ export function HomePage({ ed, phone }: { ed: Editor; phone?: boolean }) {
               </div>
             )}
           </section>
+
+          {!phone && <RecentExports />}
+          <StorageLine again={count} onManage={() => ed.setAdjusting(true)} />
         </div>
       </main>
       <input ref={file} type="file" accept=".vproj" aria-label="Backup file" hidden onChange={(e) => { void openBackup(e.target.files?.[0]); e.target.value = ''; }} />
+      <QuickBusy quick={quick} />
       {ed.adjusting && <SettingsPage ed={ed} />}
     </div>
   );
 }
 
-function ProjectTile({ ed, p }: { ed: Editor; p: Saved }) {
+/** `hero`: the large card of the last project, to go on with it. */
+function ProjectTile({ ed, p, hero }: { ed: Editor; p: Saved; hero?: boolean }) {
   const [renaming, setRenaming] = useState(false);
   const [asking, setAsking] = useState(false);
   const [versions, setVersions] = useState(false);
@@ -153,22 +182,24 @@ function ProjectTile({ ed, p }: { ed: Editor; p: Saved }) {
   const picture = pictureOf(p);
 
   return (
-    <article className={`ptile ${last ? 'is-last' : ''}`} aria-label={p.name}>
+    <article className={`ptile ${last ? 'is-last' : ''} ${hero ? 'ptile--hero' : ''}`} aria-label={p.name}>
       <button type="button" className="ptile__open" aria-label={`Open ${p.name}`} onClick={() => void open()}>
         <span className="ptile__frame" style={{ ...fit(p.project.ratio), backgroundImage: picture ? `url(${picture})` : undefined }}>
           {!picture && <Icon name="film" size={22} />}
         </span>
         <span className="ptile__tag">{p.project.ratio}</span>
-        {last && <span className="ptile__tag ptile__tag--last">Last open</span>}
+        {last && !hero && <span className="ptile__tag ptile__tag--last">Last open</span>}
         {length > 0 && <span className="ptile__length">{tc(length, false)}</span>}
       </button>
       <div className="ptile__foot">
+        {hero && <span className="caption ptile__go">Continue editing</span>}
         {renaming ? (
           <NameField name={p.name} onDone={(name) => { setRenaming(false); if (name !== p.name) void ed.renameProject(p.id, name); }} />
         ) : (
           <b className="ptile__name" title={`${p.name} (double-click to rename)`} onDoubleClick={() => setRenaming(true)}>{p.name}</b>
         )}
         <small className="ptile__meta">{clips} clip{clips === 1 ? '' : 's'} · {changedText(p.changed)}</small>
+        {hero && <Button variant="primary" icon="play" onClick={() => void open()}>Open project</Button>}
         <Pop label={`More for ${p.name}`} className="ibtn ptile__more" arrow={false} button={<Icon name="more" size={16} />}>
           <MenuItem icon="play" onClick={() => void open()}>Open</MenuItem>
           <MenuItem icon="pencil" onClick={() => setRenaming(true)}>Rename</MenuItem>

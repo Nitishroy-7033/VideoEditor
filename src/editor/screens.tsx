@@ -1,9 +1,8 @@
-// The special panels of the Audio and Color screens. The wheels and curves are in colorPanels.tsx, the Export screen in exportPanels.tsx.
-import { useEffect, useRef, useState } from 'react';
+// The mixer of the Audio screen. The scopes are in scopes.tsx, the wheels and curves are in colorPanels.tsx, the Export screen in exportPanels.tsx.
+import { useEffect, useRef } from 'react';
 import { updateTrack, type Track } from '../model/project';
-import { token } from './look';
 import { LoudnessNumbers } from './meters';
-import { Button, Range, Select } from './ui';
+import { Button, Range } from './ui';
 import type { Editor } from './useEditor';
 
 /* ---------- Mixer ---------- */
@@ -77,84 +76,5 @@ function Level({ name, track, value, onChange }: { name: string; track?: string;
       </div>
       <output>{decibel(value)} dB</output>
     </>
-  );
-}
-
-/* ---------- Scopes ---------- */
-
-const SCOPES = [['wave', 'Brightness'], ['parade', 'Red, green, blue'], ['bars', 'Histogram'], ['vector', 'Color circle']] as const;
-type Scope = (typeof SCOPES)[number][0];
-let lastScope: Scope = 'parade';
-const [SW, SH] = [192, 108]; // the picture that is measured
-const [W, H] = [384, 200]; // the drawing
-
-function measure(kind: Scope, data: Uint8ClampedArray, out: ImageData) {
-  const px = out.data;
-  px.fill(0);
-  const dot = (x: number, y: number, c: number, by: number) => {
-    x = Math.round(x); y = Math.round(y);
-    if (x < 0 || y < 0 || x >= W || y >= H) return;
-    const i = (y * W + x) * 4;
-    px[i + c] = Math.min(255, px[i + c] + by);
-    px[i + 3] = 255;
-  };
-  const up = (v: number) => (1 - v / 255) * (H - 1);
-  if (kind === 'bars') {
-    const count = [0, 1, 2].map(() => new Float32Array(W));
-    for (let i = 0; i < data.length; i += 4) for (let c = 0; c < 3; c++) count[c][Math.round((data[i + c] / 255) * (W - 1))]++;
-    // Fewer values than columns: the empty ones between them are filled from their neighbors.
-    const soft = count.map((a) => a.map((_, x) => (a[x - 1] ?? 0) + a[x] * 2 + (a[x + 1] ?? 0)));
-    // One flat color would press everything else down, so the highest columns are cut.
-    const most = Math.max(1, soft.flatMap((a) => [...a]).sort((a, b) => b - a)[12] * 1.05);
-    soft.forEach((a, c) => a.forEach((n, x) => { for (let y = H - 1; y >= H - Math.min(1, n / most) * (H - 4); y--) dot(x, y, c, 190); }));
-    return;
-  }
-  for (let i = 0; i < data.length; i += 4) {
-    const x = (i / 4) % SW;
-    const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
-    if (kind === 'wave') {
-      const y = up(0.2126 * r + 0.7152 * g + 0.0722 * b);
-      for (let c = 0; c < 3; c++) for (const s of [0, 1]) dot(x * 2 + s, y, c, 55);
-    } else if (kind === 'parade') {
-      [r, g, b].forEach((v, c) => { dot(((x / SW + c) / 3) * W, up(v), c, 90); for (let o = 0; o < 3; o++) if (o !== c) dot(((x / SW + c) / 3) * W, up(v), o, 25); });
-    } else {
-      const [u, v] = [r - (g + b) / 2, ((g - b) * Math.sqrt(3)) / 2]; // red to the right, like the wheels
-      const [px1, py1] = [W / 2 + (u / 255) * (H / 2 - 4), H / 2 - (v / 255) * (H / 2 - 4)];
-      [r, g, b].forEach((value, c) => { dot(px1, py1, c, 30 + value / 3); });
-    }
-  }
-}
-
-export function Scopes({ ed }: { ed: Editor }) {
-  const { engine } = ed;
-  const [kind, setKindState] = useState<Scope>(lastScope);
-  const setKind = (k: string) => { lastScope = k as Scope; setKindState(lastScope); };
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const ctx = canvas.current!.getContext('2d')!;
-    const image = ctx.createImageData(W, H);
-    let seen = -1;
-    const look = () => {
-      if (engine.drawn === seen) return;
-      const data = engine.sample(SW, SH);
-      if (!data) return;
-      seen = engine.drawn;
-      measure(kind, data, image);
-      ctx.putImageData(image, 0, 0);
-      ctx.strokeStyle = token('--tint-2');
-      ctx.beginPath();
-      if (kind === 'vector') { for (const r of [0.33, 0.66, 1]) { ctx.moveTo(W / 2 + r * (H / 2 - 4), H / 2); ctx.arc(W / 2, H / 2, r * (H / 2 - 4), 0, 7); } }
-      else for (let i = 0; i <= 4; i++) { const y = Math.min(H - 0.5, 0.5 + (i * H) / 4); ctx.moveTo(0, y); ctx.lineTo(W, y); }
-      ctx.stroke();
-    };
-    look();
-    const timer = setInterval(look, 100);
-    return () => clearInterval(timer);
-  }, [engine, kind]);
-  return (
-    <div className="screen">
-      <header className="screen__head"><h2>Scopes</h2><Select label="Scope" value={kind} options={SCOPES} onChange={setKind} /></header>
-      <div className="scopes"><canvas ref={canvas} width={W} height={H} aria-label="Color measurement of the picture" style={{ objectFit: kind === 'vector' ? 'contain' : 'fill' }} /></div>
-    </div>
   );
 }

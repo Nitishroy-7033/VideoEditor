@@ -5,10 +5,13 @@ import {
 import { isUsed, tailOf } from '../model/audio';
 import { Limiter, LoudnessMeter } from '../model/loudness';
 import type { Media } from '../model/media';
-import { bitsText, CODEC_NAME, fitted, KINDS, SOUND_NAME, soundBits, videoBits, type Codec, type Encoder, type Kind, type Output, type Part, type SoundCodec } from '../model/output';
-import { endOf, lengthOf, noAuto, sceneSize, sourceAt, totalLength, trackLevel, type Item, type Project } from '../model/project';
+import { avcCode, bitsText, CODEC_NAME, fitted, KINDS, SOUND_NAME, soundBits, videoBits, type Codec, type Encoder, type Kind, type Output, type Part, type SoundCodec } from '../model/output';
+import { isReframed, shapeOf } from '../model/reframe';
+import { endOf, hasColors, lengthOf, noAuto, sceneSize, sourceAt, totalLength, trackLevel, type Item, type Project } from '../model/project';
 import type { SaveFile } from '../platform';
-import { drawScene, itemsAt, type Source } from './draw';
+import { canColor, isGraded } from './chroma';
+import { itemsAt, type Source } from './draw';
+import { findLooks, painter } from './reframe';
 import { openPicture, openSound, type PictureReader, type SoundReader } from './files';
 import { loadEffects } from './effects';
 import { Chain, loudness, panner } from './sound';
@@ -38,7 +41,8 @@ async function pickVideo(o: Output, ratio: string): Promise<(VideoEncodingConfig
       for (const constant of new Set([o.constant, false])) {
         const how = { quality: new Quality({ bitrate, bitrateMode: constant ? 'constant' : 'variable' }), hardwareAcceleration: HARDWARE[encoder] } as const;
         // The see-through parts are written as a second picture, so the encoder itself need not know them.
-        if (await canEncodeVideo(codec, { width, height, frameRate: o.fps, ...how })) return { codec, constant, ...how, alpha: o.clear ? 'keep' : 'discard', keyFrameInterval: o.keySeconds };
+        const code = codec === 'avc' ? avcCode(o.profile, width, height, o.fps, bitrate) : undefined;
+        for (const extra of code ? [{ fullCodecString: code }, {}] : [{}]) if (await canEncodeVideo(codec, { width, height, frameRate: o.fps, ...how, ...extra })) return { codec, constant, ...how, ...extra, ...(o.fast && { latencyMode: 'realtime' as const }), alpha: o.clear ? 'keep' : 'discard', keyFrameInterval: o.keySeconds };
       }
     }
   }
@@ -53,7 +57,8 @@ export async function whatWorks(ratio: string, o: Output): Promise<Able> {
   const those = async <T,>(list: readonly T[], ok: (x: T) => Promise<boolean>) => { const found = await Promise.all(list.map(ok)); return list.filter((_, i) => found[i]); };
   const [codecs, sounds, encoders] = await Promise.all([
     those(['avc', 'hevc', 'vp9', 'av1'] as const, (c) => can(c, 'auto')),
-    getEncodableAudioCodecs(['aac', 'opus', 'pcm-s16'], { numberOfChannels: 2, sampleRate: RATE, quality: new Quality({ bitrate: 128000 }) }),
+    // MP3 has an encoder of its own, that is loaded when it is needed.
+    getEncodableAudioCodecs(['aac', 'opus', 'pcm-s16'], { numberOfChannels: 2, sampleRate: RATE, quality: new Quality({ bitrate: 128000 }) }).then((all) => [...all, 'mp3' as const]),
     those(['auto', 'graphics', 'processor'] as const, (e) => can(o.codec, e)),
   ]);
   return { codecs, sounds: sounds as SoundCodec[], encoders };
@@ -78,7 +83,7 @@ channel.port1.onmessage = () => { const all = rested; rested = []; for (const do
 const rest = () => new Promise<void>((done) => { rested.push(done); channel.port2.postMessage(0); });
 
 /** Left and right, or both in one. */
-function channelsOf(piece: AudioBuffer, mono: boolean): Float32Array[] {
+export function channelsOf(piece: AudioBuffer, mono: boolean): Float32Array[] {
   const [left, right] = [piece.getChannelData(0), piece.getChannelData(1)];
   return mono ? [left.map((v, i) => (v + right[i]) / 2)] : [left, right];
 }
@@ -86,7 +91,7 @@ function channelsOf(piece: AudioBuffer, mono: boolean): Float32Array[] {
 export async function exportVideo(part: Part, media: Media[], wish: Output, file: Pick<SaveFile, 'write'>, run: Run) {
   const o = fitted(wish);
   const { from, to } = part;
-  const p: Project = o.clear ? { ...part.project, background: { kind: 'color', color: 'transparent' } } : part.project;
+  let p: Project = o.clear ? { ...part.project, background: { kind: 'color', color: 'transparent' } } : part.project;
   const log = run.log ?? (() => {});
   const files = new Map(media.filter((m) => m.url).map((m) => [m.id, m]));
   const mediaOf = (id?: string) => (id ? files.get(id) : undefined);
@@ -94,15 +99,26 @@ export async function exportVideo(part: Part, media: Media[], wish: Output, file
   const lost = new Set(p.items.filter((i) => i.media && !files.has(i.media) && i.at < to && endOf(i) > from).map((i) => i.name));
   if (lost.size) log(`Missing, so not in the video: ${[...lost].join(', ')}`, true);
 
+  const colored = (i: Item) => !!i.chroma || (!i.gradeOff && isGraded(i)) || Object.keys(i.auto ?? {}).some((path) => (i.gradeOff ? /^chroma/ : /^(adjust|wheels|grade|filter|chroma|parts)/).test(path));
+  if (!canColor() && p.items.some((i) => hasColors(i) && colored(i))) throw new Error('The graphics card of this device cannot make the colors of this project');
+
   const total = to - from;
-  const [w, h] = sceneSize(p.ratio, o.short);
+  const ratio = shapeOf(p, o);
+  if (isReframed(p, o) && o.frame === 'smart' && !p.looks?.length) {
+    log('Looking for the people and what moves');
+    const { looks, faces } = await findLooks(p, media, from, to, run.signal, () => {});
+    log(faces ? 'It follows the faces' : 'No face was found, so it follows what moves');
+    p = { ...p, looks };
+  }
+  const [w, h] = sceneSize(ratio, o.short);
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
   const kind = KINDS[o.kind];
 
-  const found = await pickVideo(o, p.ratio);
+  const paint = painter(ctx, p, o, mediaOf);
+  const found = await pickVideo(o, ratio);
   if (!found) throw new Error('This device cannot make a video of this size. Try a smaller one');
   const { constant, ...how } = found;
   if (how.codec !== o.codec) log(`${CODEC_NAME[o.codec]} cannot be made here in this size, so ${CODEC_NAME[how.codec as Codec]} was used`, true);
@@ -117,13 +133,14 @@ export async function exportVideo(part: Part, media: Media[], wish: Output, file
   });
   const next = async () => { await run.wait?.(); run.signal.throwIfAborted(); };
   try {
-    log(`${kind.name}, ${w} x ${h}, ${o.fps} frames a second, ${bitsText(videoBits(p.ratio, { ...o, codec: how.codec as Codec }))} ${constant ? 'constant' : 'variable'}, key frame every ${o.keySeconds} s${o.clear ? ', no background' : ''}`);
+    log(`${kind.name}, ${w} x ${h}, ${o.fps} frames a second, ${bitsText(videoBits(ratio, { ...o, codec: how.codec as Codec }))} ${constant ? 'constant' : 'variable'}, key frame every ${o.keySeconds} s${o.clear ? ', no background' : ''}`);
     const video = new CanvasSource(canvas, { ...how, onEncoderConfig: (c) => log(`Video codec: ${CODEC_NAME[how.codec as Codec]} (${c.codec}), encoder: ${c.hardwareAcceleration === 'prefer-hardware' ? 'graphics card' : c.hardwareAcceleration === 'prefer-software' ? 'processor' : 'automatic'}`) });
     output.addVideoTrack(video, { frameRate: o.fps });
     let sound: AudioBufferSource | null = null;
     let level: Limiter | null = null;
     let before = 0; // of the progress
-    if (await mixer.open()) {
+    if (!o.silent && (await mixer.open())) {
+      if (o.sound === 'mp3' && !(await canEncodeAudio('mp3'))) (await import('@mediabunny/mp3-encoder')).registerMp3Encoder();
       const channels = o.mono ? 1 : 2;
       let own: SoundCodec | null = null;
       let quality: Quality;
@@ -153,7 +170,8 @@ export async function exportVideo(part: Part, media: Media[], wish: Output, file
         if (Number.isFinite(now)) { level = new Limiter(RATE, 10 ** (by / 20)); log(`Loudness: ${now.toFixed(1)} LUFS, changed by ${by.toFixed(1)} dB for ${o.lufs} LUFS`); }
         else log('Loudness: there is nothing to hear, so nothing was changed', true);
       }
-    } else log('No sound in this part');
+    } else log(o.silent ? 'Without sound, as chosen' : 'No sound in this part');
+    const withSound = !!sound;
     await output.start();
 
     const hear = async (data: Float32Array[]) => {
@@ -176,7 +194,7 @@ export async function exportVideo(part: Part, media: Media[], wish: Output, file
         if (level && heard >= to) await hear(level.flush());
       }
       const shown = await pictures.at(time);
-      drawScene(ctx, p, time, mediaOf, (item) => shown.get(item.id) ?? null);
+      paint(time, (item) => shown.get(item.id) ?? null);
       await video.add(i / o.fps, 1 / o.fps);
       run.onProgress(before + ((1 - before) * (i + 1)) / count, i + 1);
       // The editor is used at the same time, so it gets a turn many times a second.
@@ -184,6 +202,7 @@ export async function exportVideo(part: Part, media: Media[], wish: Output, file
     }
     run.signal.throwIfAborted();
     await output.finalize();
+    return { width: w, height: h, seconds: count / o.fps, sound: withSound };
   } catch (e) {
     if (output.state !== 'finalized') await output.cancel().catch(() => {});
     throw e;
@@ -267,9 +286,12 @@ export class Mixer {
       const b = Math.min(to, endOf(item));
       const source = ctx.createBufferSource();
       let offset: number;
-      if (item.speed === 1 && !item.ramp && !isUsed(item, 'pitch')) {
-        const start = item.start + a - item.at;
-        const got = await this.readers.get(item.media!)!.range(start, start + b - a + 0.05);
+      let run = 1;
+      // So little faster or slower, as for a clock that runs differently, nobody hears a change of the pitch.
+      if (Math.abs(item.speed - 1) < 0.001 && !item.ramp && !isUsed(item, 'pitch')) {
+        run = item.speed;
+        const start = item.start + (a - item.at) * run;
+        const got = await this.readers.get(item.media!)!.range(start, start + (b - a) * run + 0.05);
         if (!got) continue;
         source.buffer = got.buffer;
         offset = start - got.from;
@@ -287,7 +309,8 @@ export class Mixer {
       const curve = Float32Array.from({ length: steps }, (_, i) => loudness(this.p, item, a + ((b - a) * i) / (steps - 1), this.mediaOf));
       chain.gain.gain.setValueCurveAtTime(curve, a - base, b - a);
       source.connect(chain.input);
-      source.start(a - base, Math.max(0, offset), b - a);
+      if (run !== 1) source.playbackRate.value = run;
+      source.start(a - base, Math.max(0, offset), (b - a) * run);
     }
     const mixed = await ctx.startRendering();
     const skip = Math.round((from - base) * RATE);
