@@ -16,7 +16,10 @@ export const PAGE = 'page:';
 export const PAGES = ['Media', 'Text', 'Effects', 'Transitions', 'Projects', 'Templates', 'Brand Kit', 'Assets', 'Audio', 'Help'];
 
 /** Every screen keeps its own layout. The first one has the name from before there were several. */
-const keyFor = (view: View) => (view === 'edit' ? 'video-editor:layout' : `video-editor:layout:${view}:${VERSION[view]}`);
+/** A screen outside the editor that uses the same panels: its own place to keep the layout, its panels, and how they start. */
+export interface DockSetup { key: string; panels: [string, string][]; build(api: DockviewApi): void }
+const SETUPS: Record<string, DockSetup> = {};
+const keyFor = (view: string) => SETUPS[view] ? SETUPS[view].key : (view === 'edit' ? 'video-editor:layout' : `video-editor:layout:${view}:${VERSION[view as Exclude<View, 'edit'>]}`);
 /** Goes up when a screen gets a new panel, else a stored layout would hide it. */
 const VERSION: Record<Exclude<View, 'edit'>, number> = { audio: 5, color: 8, effects: 5, subtitles: 1, export: 5 };
 const OWN = 'video-editor:layouts';
@@ -33,9 +36,9 @@ const themeFor = (gap: number): DockviewTheme => ({ name: 'editor', className: '
 
 /* ---------- Ready-made layouts ---------- */
 
-function add(api: DockviewApi, id: string, position?: Place, size: { initialWidth?: number; initialHeight?: number } = {}) {
+export function add(api: DockviewApi, id: string, position?: Place, size: { initialWidth?: number; initialHeight?: number } = {}) {
   const page = id.startsWith(PAGE);
-  const title = page ? id.slice(PAGE.length) : MAIN_PANELS.find(([p]) => p === id)![1];
+  const title = page ? id.slice(PAGE.length) : [...MAIN_PANELS, ...Object.values(SETUPS).flatMap((s) => s.panels)].find(([p]) => p === id)![1];
   return api.addPanel({
     id, title, component: page ? 'page' : id, params: page ? { page: title } : undefined, minimumWidth: id === 'tools' ? 68 : 180, minimumHeight: id === 'timeline' ? 72 : id === 'tools' ? 48 : 120, position, ...size,
   });
@@ -118,7 +121,7 @@ const OTHERS: Record<Exclude<View, 'edit'>, (api: DockviewApi) => void> = {
     sides(api, { queue: 290, export: 360 });
   },
 };
-const presetsOf = (view: View) => (view === 'edit' ? PRESETS : [{ name: 'Standard', build: OTHERS[view] }]);
+const presetsOf = (view: string) => (SETUPS[view] ? [{ name: 'Standard', build: SETUPS[view].build }] : view === 'edit' ? PRESETS : [{ name: 'Standard', build: OTHERS[view as Exclude<View, 'edit'>] }]);
 
 /* ---------- Where a panel belongs when it comes back ---------- */
 
@@ -144,7 +147,7 @@ const HOME: Record<Exclude<MainPanel, 'timeline'>, [string, Direction][]> = {
 function homeOf(api: DockviewApi, id: string): Place | undefined {
   if (id === 'timeline') return { direction: 'below' };
   const wishes = id.startsWith(PAGE) ? ([['library', 'within'], ...HOME.library] as [string, Direction][]) : HOME[id as keyof typeof HOME];
-  const found = wishes.find(([ref]) => ref !== id && api.getPanel(ref)?.api.location.type === 'grid');
+  const found = (wishes ?? []).find(([ref]) => ref !== id && api.getPanel(ref)?.api.location.type === 'grid');
   return found && { referencePanel: found[0], direction: found[1] };
 }
 
@@ -229,9 +232,11 @@ const noMenu = () => [];
 /* ---------- Dock and its state ---------- */
 
 interface Prefs { locked: boolean }
-interface OwnLayout { name: string; view?: View; data: SerializedDockview }
+interface OwnLayout { name: string; view?: string; data: SerializedDockview }
 
-export function useDock(say: (text: string, ok?: boolean) => void, view: View) {
+/** `setups` names screens that are not views of the editor, as Record and Go live. */
+export function useDock(say: (text: string, ok?: boolean) => void, view: string, setups?: Record<string, DockSetup>) {
+  if (setups) Object.assign(SETUPS, setups);
   const [api, setApi] = useState<DockviewApi | null>(null);
   const [open, setOpen] = useState<string[]>([]);
   const [inFront, setInFront] = useState<string[]>([]);
@@ -239,12 +244,12 @@ export function useDock(say: (text: string, ok?: boolean) => void, view: View) {
   const [prefs, setPrefsState] = useState<Prefs>(() => ({ locked: false, ...read<Partial<Prefs>>(PREFS, {}) }));
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const shown = useRef(view); // the screen whose panels are there now
+  const shown = useRef<string>(view); // the screen whose panels are there now
   const store = (from: DockviewApi) => {
     clearTimeout(timer.current);
     localStorage.setItem(keyFor(shown.current), JSON.stringify(from.toJSON()));
   };
-  const load = (to: DockviewApi, next: View) => {
+  const load = (to: DockviewApi, next: string) => {
     const saved = read<SerializedDockview | null>(keyFor(next), null);
     to.clear();
     try {
@@ -330,7 +335,7 @@ function Empty() {
 
 /* ---------- Layout menu ---------- */
 
-export function LayoutMenu({ dock: d }: { dock: Dock }) {
+export function LayoutMenu({ dock: d, panels }: { dock: Dock; /** The panels of a screen outside the editor. */ panels?: [string, string][] }) {
   const [name, setName] = useState('');
   const save = () => { if (name.trim()) { d.saveAs(name.trim()); setName(''); } };
   return (
@@ -349,13 +354,15 @@ export function LayoutMenu({ dock: d }: { dock: Dock }) {
         <Button disabled={!name.trim()} onClick={save}>Save</Button>
       </form>
       <span className="pop__title">Panels</span>
-      {MAIN_PANELS.map(([id, title]) => (
+      {(panels ?? MAIN_PANELS).map(([id, title]) => (
         <MenuItem key={id} icon={d.open.includes(id) ? 'eye' : 'eyeOff'} active={d.open.includes(id)} onClick={() => d.toggle(id)}>{title}</MenuItem>
       ))}
-      <span className="pop__title">Also as its own panel</span>
-      <div className="chips">
-        {PAGES.map((p) => <button key={p} type="button" aria-pressed={d.open.includes(PAGE + p)} className={`chip ${d.open.includes(PAGE + p) ? 'is-active' : ''}`} onClick={() => d.toggle(PAGE + p)}>{p}</button>)}
-      </div>
+      {!panels && <>
+        <span className="pop__title">Also as its own panel</span>
+        <div className="chips">
+          {PAGES.map((p) => <button key={p} type="button" aria-pressed={d.open.includes(PAGE + p)} className={`chip ${d.open.includes(PAGE + p) ? 'is-active' : ''}`} onClick={() => d.toggle(PAGE + p)}>{p}</button>)}
+        </div>
+      </>}
       <hr />
       <MenuItem icon={d.prefs.locked ? 'lock' : 'unlock'} active={d.prefs.locked} onClick={() => d.setPrefs({ locked: !d.prefs.locked })}>{d.prefs.locked ? 'Layout is locked' : 'Lock the layout'}</MenuItem>
     </Pop>

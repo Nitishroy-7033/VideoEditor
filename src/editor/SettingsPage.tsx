@@ -9,7 +9,7 @@ import { fileSizes } from '../model/db';
 import { keepSettings, onSettings, readSettings } from '../features/record';
 import type { Dock } from './Dock';
 import { QUALITIES, QUALITY_NAME, RATES, SIZES, SIZE_NAME } from './exportPanels';
-import { Button, ColorField, IconButton, Range, Search, Segmented, Select, ShareBar, Switch } from './ui';
+import { Note, Button, ColorField, IconButton, Range, Search, Segmented, Select, ShareBar, Switch } from './ui';
 import type { Editor } from './useEditor';
 
 const PAGES = [['wand', 'Appearance'], ['layout', 'Layout'], ['height', 'Timeline'], ['play', 'Preview'], ['plus', 'New clips'], ['export', 'Export'], ['keyboard', 'Shortcuts'], ['webcam', 'Recording'], ['live', 'Live'], ['folder', 'Storage'], ['shapes', 'Design system']] as const;
@@ -144,6 +144,10 @@ export function SettingsPage({ ed, dock, more = [] }: { ed: Editor; dock?: Dock;
     ) })),
     { page: 'Shortcuts', title: 'All shortcuts', hint: 'Gives every action its normal key again.', words: 'reset keys', control: <Button disabled={!Object.keys(s.keys).length} onClick={() => set({ keys: {} })}>Normal keys</Button> },
 
+    ...(window.desktop?.foldersList ? [
+      { page: 'Storage' as const, title: 'Folder for recordings', hint: 'Every finished recording and kept live stream is saved here as a video file, by itself. Without a folder they are only in the project.', words: 'save output directory record live', control: <FolderButtons kind="recordings" />, wide: <FolderPath kind="recordings" /> },
+      { page: 'Storage' as const, title: 'Folder for exports', hint: 'Exports are saved here at once, without asking where. Without a folder the app asks each time.', words: 'save output directory export render', control: <FolderButtons kind="exports" />, wide: <FolderPath kind="exports" /> },
+    ] : []),
     { page: 'Storage', title: 'Used on this device', hint: `${ed.projects.length} project${ed.projects.length === 1 ? '' : 's'} with their files.`, words: 'space disk', control: <Used again={ed.toast} />, wide: <Shares again={ed.toast} /> },
     { page: 'Storage', title: 'Unused files', hint: 'Removes files that no project uses any more.', words: 'clean space', control: <Button icon="trash" disabled={ed.busy > 0} onClick={() => void ed.cleanStorage()}>Clean up</Button> },
     { page: 'Storage', title: 'Copy of the settings', hint: 'To use the same settings on another device.', words: 'backup import export file', control: (
@@ -247,6 +251,34 @@ function KeyButton({ name, value, normal, onChange }: { name: string; value: str
       </button>
     </>
   );
+}
+
+type Folders = Awaited<ReturnType<NonNullable<typeof window.desktop>['foldersList']>>;
+let folders: Folders | null = null;
+const folderWatchers = new Set<() => void>();
+const reloadFolders = async () => { folders = await window.desktop!.foldersList(); folderWatchers.forEach((f) => f()); };
+function useFolders() {
+  const now = useSyncExternalStore((f) => { folderWatchers.add(f); if (!folders) void reloadFolders(); return () => { folderWatchers.delete(f); }; }, () => folders);
+  return now;
+}
+
+/** Choose, open or forget a folder that the app saves into by itself. */
+function FolderButtons({ kind }: { kind: 'recordings' | 'exports' }) {
+  const now = useFolders()?.[kind];
+  const bridge = window.desktop!;
+  return (
+    <>
+      {now?.there && <IconButton icon="popout" label="Open the folder" size={14} onClick={() => void bridge.foldersOpen(kind)} />}
+      {now && <IconButton icon="x" label="Stop saving there" size={14} onClick={() => void bridge.foldersForget(kind).then(reloadFolders)} />}
+      <Button icon="folder" onClick={() => void bridge.foldersChoose(kind).then(reloadFolders)}>{now ? 'Change' : 'Choose'}</Button>
+    </>
+  );
+}
+
+function FolderPath({ kind }: { kind: 'recordings' | 'exports' }) {
+  const now = useFolders()?.[kind];
+  if (!now) return null;
+  return now.there ? <p className="folderrow__path">{now.path}</p> : <Note bad>This folder is gone: {now.path}. Choose it again, or another one.</Note>;
 }
 
 /** What the files on this device are. */

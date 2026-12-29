@@ -8,8 +8,10 @@ export interface PictureOf { id: string; stream: MediaStream; place: Place; crop
 export interface SoundOf { id: string; stream: MediaStream; on: boolean; /** The Mute button counts for it. */ mic: boolean }
 /** Something over the picture: text, or files with their addresses. */
 export interface OverOf { id: string; kind: 'text' | 'image' | 'slides' | 'media' | 'sound'; place: Place; seen: boolean; text?: string; urls?: string[]; /** Width by height. */ shape?: number; seconds?: number }
-/** Everything from the lowest to the top one. */
-export interface Scene { color: string; pictures: PictureOf[]; sounds: SoundOf[]; overs: OverOf[] }
+/** How one scene changes into the next. `ms`: how long it takes. */
+export interface SceneMove { kind: 'cut' | 'fade' | 'slide' | 'push' | 'zoom' | 'wipe'; ms: number }
+/** Everything from the lowest to the top one. `moved` goes up with each change of scene, which then comes in with `move`. */
+export interface Scene { color: string; pictures: PictureOf[]; sounds: SoundOf[]; overs: OverOf[]; moved?: number; move?: SceneMove }
 
 /** One thing in the picture, for the worker. `from`: the pictures of a source, or a still. */
 export interface Layer { from: string; place: Place; crop?: Crop; /** `whole`: all of it is seen in its box. `own`: as large as it is. */ fit: 'fill' | 'whole' | 'own'; shape?: number }

@@ -80,7 +80,7 @@ export function useStudio({ engine, history, media, loaded, proxies, change, imp
 
   const links = linkedTracks(project);
   const active = open || !!running || starting;
-  const { sources, looked, lookAgain, tryAgain } = useSources(phones, active || links.length > 0, active ? links.filter((t) => !t.source!.off).map((t) => t.source!.device) : [], !!running || holding, say, Object.fromEntries(links.flatMap((t) => (t.source!.want ? [[t.source!.device, t.source!.want]] : []))));
+  const { sources, looked, lookAgain, tryAgain } = useSources(phones, active || links.length > 0, active ? links.filter((t) => !t.source!.off || t.source!.kept).map((t) => t.source!.device) : [], !!running || holding, say, Object.fromEntries(links.flatMap((t) => (t.source!.want ? [[t.source!.device, t.source!.want]] : []))));
   const latest = useRef({ sources, onAir });
   latest.current = { sources, onAir };
 
@@ -198,7 +198,8 @@ export function useStudio({ engine, history, media, loaded, proxies, change, imp
     const hows = new Map<string, How>();
     try {
       const fresh = phonesToo && linkPhones();
-      const wish = linkedTracks(history.current.now).filter((t) => !t.locked && !t.source!.off);
+      // A source of another scene is recorded too, so a change of scene can be undone in the editor.
+      const wish = linkedTracks(history.current.now).filter((t) => !t.locked && (!t.source!.off || t.source!.kept));
       if (!wish.length) return say('Link a layer to a camera or a microphone first, with the button at the layer');
       const find = (t: Track) => latest.current.sources.find((s) => s.id === t.source!.device);
       for (const until = performance.now() + READY; performance.now() < until;) {

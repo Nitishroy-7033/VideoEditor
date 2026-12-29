@@ -8,7 +8,7 @@ import { KIND_NAMES, type Preset, type PresetKind } from '../model/presets';
 import { isLocked, itemById } from '../model/project';
 import { Icon } from '../components/Icon';
 import { LutCard, useLutPictures } from './colorPanels';
-import { Button, IconButton, MenuItem, Pop, Search, Section, Tabs } from './ui';
+import { Note, Button, IconButton, MenuItem, Pop, Search, Section, Tabs } from './ui';
 import type { Editor } from './useEditor';
 
 type Page = 'luts' | 'colors' | PresetKind;
@@ -114,7 +114,7 @@ function LutPage({ ed, find }: { ed: Editor; find: string }) {
         <input className="textline" aria-label="Name of the new LUT" placeholder="Name, like Blue night" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void save(); }} />
         <Button variant="primary" icon="plus" disabled={!name.trim() || !item} title="Change the colors of a clip with wheels, curves and light first" onClick={() => void save()}>Save colors as LUT</Button>
         <p className="hint">{item ? 'Keeps all colors of the selected clip as one LUT: wheels, curves, light, tint, filter and its LUT.' : 'Select a video or picture whose colors you changed.'}</p>
-        {now && !hasLut(now) && <p className="note note--bad">The LUT of this clip is not on this device. Import it again.</p>}
+        {now && !hasLut(now) && <Note bad>The LUT of this clip is not on this device. Import it again.</Note>}
       </div>
       <div className="panel-body">
       <Section title={`Your LUTs${luts.length ? ` (${luts.length})` : ''}`}>

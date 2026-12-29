@@ -9,7 +9,7 @@ import { trailOf, weakParts } from '../model/trails';
 import { endOf, intoAt, keysMoved, lengthOf, sourceAt, noAuto, placeItem, valuesOf, type Effect, type Item } from '../model/project';
 import { MasksSection } from './maskPanels';
 import { both, TimeSection } from './panels';
-import { Button, ColorField, IconButton, MenuItem, PickRow, Pop, Row, Section, Segmented, Select, SliderRow, SortList, SpanRow, SwitchRow } from './ui';
+import { Note, Button, ColorField, IconButton, MenuItem, PickRow, Pop, Row, Section, Segmented, Select, SliderRow, SortList, SpanRow, SwitchRow } from './ui';
 import { CHROMA, keyedOf, tc, type Editor, type FollowWhat } from './useEditor';
 
 /** The two ways to follow. Without a mark it looks for a face. */
@@ -54,10 +54,10 @@ function TracksSection({ ed, item }: { ed: Editor; item: Item }) {
       {trail && (
         <>
           {weak.length ? (
-            <div className="note">
+            <Note>
               {weak.slice(0, 5).map((w) => <span key={w.from}><button type="button" className="link" onClick={() => { ed.engine.pause(); ed.engine.seek(item.at + intoAt(item, w.from)); }}>{tc(item.at + intoAt(item, w.from))}</button> {w.lost ? 'Not found' : 'Not sure'}<br /></span>)}
               {weak.length > 5 && `And ${weak.length - 5} more`}
-            </div>
+            </Note>
           ) : <p className="hint">Found in every picture of this clip.</p>}
           <Button icon="target" className={again ? 'is-on' : ''} disabled={!!ed.working} onClick={() => (trail.face ? void ed.follow('trail', false, undefined, trail.id) : ed.setDrawing(again ? null : { kind: 'follow', what: 'trail', grow: false, trail: trail.id }))}>Follow again from here</Button>
           <Button icon="trash" onClick={() => ed.dropTrail(item.id, trail.id)}>Delete this track</Button>
@@ -210,7 +210,7 @@ export function EffectsPanel({ ed, item }: { ed: Editor; item: Item }) {
               ),
             }))} />
         )}
-        {item.effectsOff && <p className="note">All effects of this clip are off. <button type="button" className="link" onClick={ed.switchEffects}>Switch on</button></p>}
+        {item.effectsOff && <Note>All effects of this clip are off. <button type="button" className="link" onClick={ed.switchEffects}>Switch on</button></Note>}
         <Pop label="Add an effect" className="btn btn--soft" button={<><Icon name="plus" size={16} /> Add an effect</>}><EffectMenu onPick={add} /></Pop>
         <div className="grid2">
           <Button icon="copy" disabled={!effects.length} onClick={ed.copyEffects}>Copy effects</Button>

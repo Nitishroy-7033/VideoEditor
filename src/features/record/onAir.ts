@@ -30,7 +30,7 @@ function sceneOf(ed: Editor, extras: Extra[]): Scene {
 
 export function useOnAir(ed: Editor, rec: Record_) {
   const [mode, setMode] = useState(lastSide);
-  const scene = sceneOf(ed, rec.extras);
+  const scene = { ...sceneOf(ed, rec.extras), moved: rec.scenes.moved, move: rec.scenes.move };
   const { studio } = ed;
   const { setHolding } = studio;
   const live = useLive(ed, scene, async () => { if (studio.running) await rec.stop(); });

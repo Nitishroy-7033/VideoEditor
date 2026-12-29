@@ -15,7 +15,7 @@ import { AdjustPanel } from './colorPanels';
 import { AnchorSection, CornerRow, LayoutSection, MergeSection, OwnRatio, PlaceRow, resetPlace, ScenesSection, SteadySection } from './editPanels';
 import { BorderSection, CropSection, LooksSection, PerspectiveSection, ShadowSection, ShapeSection } from './framePanels';
 import { CutoutPanel, EffectsPanel, FollowSection } from './effectPanels';
-import { Button, ColorField, CurveBox, GradientField, IconButton, Keyable, MenuItem, NumField, PairRow, PinGroup, Pop, Row, Section, Segmented, Select, SliderRow, SwitchRow, type Keyed } from './ui';
+import { Note, Button, ColorField, CurveBox, GradientField, IconButton, Keyable, MenuItem, NumField, PairRow, PinGroup, Pop, Row, Section, Segmented, Select, SliderRow, SwitchRow, type Keyed } from './ui';
 import { between, keyedOf, tc, useTimeIf, type Editor, type Tab, type View } from './useEditor';
 
 /** What each screen is for. Its panel shows only these tabs. A clip that has none of them shows all of its own. */
@@ -59,7 +59,7 @@ export function Inspector({ ed, tab }: { ed: Editor; tab: Tab }) {
   const locked = ed.project.tracks.find((t) => t.id === item.track)?.locked;
   return (
     <fieldset className="panel-lock" disabled={locked} key={item.id}>
-      {locked && <p className="note">This layer is locked. Unlock it on the timeline to change this clip.</p>}
+      {locked && <Note>This layer is locked. Unlock it on the timeline to change this clip.</Note>}
       {own === 'clip' && <ClipPanel ed={ed} item={item} />}
       {own === 'file' && (
         <div className="panel-body">

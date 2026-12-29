@@ -48,13 +48,22 @@ export interface TrackSource {
   device: string; name: string; picture: boolean; sound: boolean;
   /** It stays in the list, but is not recorded. */
   off?: boolean;
+  /** It belongs to another scene of the record view: open and recorded, but not in this scene. */
+  kept?: boolean;
   /** Where it is in the picture: its center from 0 to 1, and its size as `scale` of a clip. */
   place?: { x: number; y: number; scale: number };
   /** Only a part of it, as `crop` of a clip. */
   crop?: { l: number; t: number; r: number; b: number };
   /** Of a camera: the height of its picture and how many a second. */
   want?: { height: number; fps: number };
+  /** What the stream and the recording do to its sound and picture. See src/features/filters. */
+  filters?: SourceFilters;
 }
+/** The voice of a microphone: a preset and four parts that can be switched. */
+export interface VoiceFilter { preset: string; noise: boolean; low: boolean; even: boolean; clear: boolean }
+/** The colors of a camera: a look and four amounts from -100 to 100. */
+export interface PictureFilter { look: string; brightness: number; contrast: number; saturation: number; warmth: number }
+export interface SourceFilters { voice?: VoiceFilter; picture?: PictureFilter }
 
 export const LOWEST = 24;
 export const HIGHEST = 200;

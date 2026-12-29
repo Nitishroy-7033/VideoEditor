@@ -15,11 +15,25 @@ const STEP = 0.01;
 const LEAST_PART = 0.05;
 
 /** `live`: the shape that viewers get, and `performance.now()` when the stream began. */
+const MOVE_CLASSES = ['move--fade', 'move--slide', 'move--push', 'move--zoom', 'move--wipe'];
+
 export function Stage({ ed, rec, live }: { ed: Editor; rec: Record_; live?: { shape: 'wide' | 'tall'; since: number } }) {
   const { project, studio } = ed;
   const { sources } = studio;
   const frame = useRef<HTMLDivElement>(null);
   const [sizes, setSizes] = useState<Record<string, [number, number]>>({});
+  // A change of scene comes in with its movement, as on the stream.
+  const { moved, move } = rec.scenes;
+  const firstMove = useRef(moved);
+  useEffect(() => {
+    const el = frame.current;
+    if (!el || moved === firstMove.current) return;
+    el.classList.remove(...MOVE_CLASSES);
+    if (move.kind === 'cut') return;
+    el.style.setProperty('--move-ms', `${move.ms}ms`);
+    void el.offsetWidth; // begins the movement again
+    el.classList.add(`move--${move.kind}`);
+  }, [moved]); // eslint-disable-line react-hooks/exhaustive-deps
   const all = pictures(project).filter((t) => !t.source!.off);
   const lowest = all.at(-1);
   const sizeOf = (t: Track) => sizes[t.source!.device] ?? [16, 9];

@@ -1,5 +1,5 @@
 // Draws everything into one picture and encodes it, away from the page. So it goes on evenly, also when the page is busy or behind another program.
-import { boxFor, type Layer } from './scene';
+import { boxFor, type Layer, type SceneMove } from './scene';
 
 declare const self: { postMessage(message: unknown, move?: Transferable[]): void; onmessage: ((e: MessageEvent<ToMixer>) => void) | null };
 
@@ -8,7 +8,7 @@ export type ToMixer =
   | { do: 'feed'; id: string; pictures: ReadableStream<VideoFrame> }
   | { do: 'still'; id: string; picture: ImageBitmap }
   | { do: 'drop'; id: string }
-  | { do: 'scene'; color: string; layers: Layer[] }
+  | { do: 'scene'; color: string; layers: Layer[]; /** A change of scene: the one before goes away with this movement. */ move?: SceneMove }
   | { do: 'bits'; bits: number }
   | { do: 'stop' }
   | { do: 'probe' };
@@ -30,6 +30,8 @@ const send = (m: FromMixer, move?: Transferable[]) => self.postMessage(m, move);
 const feeds = new Map<string, { frame: VideoFrame | null; reader: ReadableStreamDefaultReader<VideoFrame> }>();
 const stills = new Map<string, ImageBitmap>();
 let scene: { color: string; layers: Layer[] } = { color: 'black', layers: [] };
+/** The scene before, while the new one comes in. */
+let leaving: { scene: typeof scene; move: SceneMove; begun: number } | null = null;
 
 const level = (w: number, h: number, fps: number) => { const rate = w * h * fps; return rate <= 28e6 ? '1f' : rate <= 63.9e6 ? '28' : rate <= 134e6 ? '2a' : '33'; };
 async function wayFor(width: number, height: number, fps: number, bits: number): Promise<VideoEncoderConfig | null> {
@@ -63,7 +65,28 @@ function drop(id: string) {
   stills.delete(id);
 }
 
+const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
+/** Draws a scene, moved by the change of scene. */
 function draw(ctx: OffscreenCanvasRenderingContext2D, W: number, H: number) {
+  const t = leaving ? (performance.now() - leaving.begun) / leaving.move.ms : 1;
+  if (!leaving || t >= 1) { leaving = null; return paint(ctx, W, H, scene); }
+  const e = ease(t);
+  const { kind } = leaving.move;
+  const old = leaving.scene;
+  ctx.save();
+  if (kind === 'push') ctx.translate(-W * e, 0);
+  paint(ctx, W, H, old);
+  ctx.restore();
+  ctx.save();
+  if (kind === 'fade') ctx.globalAlpha = e;
+  else if (kind === 'slide' || kind === 'push') ctx.translate(W * (1 - e), 0);
+  else if (kind === 'zoom') { ctx.globalAlpha = e; const z = 0.8 + 0.2 * e; ctx.translate(W / 2, H / 2); ctx.scale(z, z); ctx.translate(-W / 2, -H / 2); }
+  else if (kind === 'wipe') { ctx.beginPath(); ctx.rect(0, 0, W * e, H); ctx.clip(); }
+  paint(ctx, W, H, scene);
+  ctx.restore();
+}
+
+function paint(ctx: OffscreenCanvasRenderingContext2D, W: number, H: number, scene: { color: string; layers: Layer[] }) {
   ctx.fillStyle = scene.color;
   ctx.fillRect(0, 0, W, H);
   for (const { from, place, crop, fit, shape } of scene.layers) {
@@ -233,7 +256,7 @@ self.onmessage = ({ data: m }) => {
   else if (m.do === 'feed') take(m.id, m.pictures);
   else if (m.do === 'still') { stills.get(m.id)?.close(); stills.set(m.id, m.picture); }
   else if (m.do === 'drop') drop(m.id);
-  else if (m.do === 'scene') scene = m;
+  else if (m.do === 'scene') { if (m.move && m.move.kind !== 'cut' && m.move.ms > 0) leaving = { scene, move: m.move, begun: performance.now() }; scene = { color: m.color, layers: m.layers }; }
   else if (m.do === 'bits') running?.bits(m.bits);
   else if (m.do === 'probe') void probe().catch(() => send({ is: 'probed', fps: 0 }));
   else if (m.do === 'stop') void (running?.stop() ?? Promise.resolve()).then(() => { for (const id of [...feeds.keys(), ...stills.keys()]) drop(id); send({ is: 'stopped' }); });

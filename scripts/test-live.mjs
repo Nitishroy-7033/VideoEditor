@@ -53,8 +53,9 @@ try {
   const side = page.getByRole('region', { name: 'Sources' });
   const panel = page.getByRole('region', { name: 'Go live' });
   const bar = page.getByRole('group', { name: 'Live stream' });
-  await side.getByRole('switch', { name: /^Show Fake/ }).first().click();
   await side.getByRole('button', { name: 'Add a source' }).click();
+  await page.getByRole('radio', { name: 'Kind of source: Sound' }).click();
+  await page.getByRole('menuitem', { name: /^Fake/ }).first().click();
   await page.getByRole('radio', { name: 'Kind of source: Camera' }).click();
   await page.getByRole('menuitem', { name: /fake_device/i }).first().click();
   await page.getByRole('radio', { name: 'Kind of source: Media' }).click();
@@ -85,7 +86,10 @@ try {
   await add('Two', PORT + 1);
   await add('Gone', PORT + 1000);
   await shot('ready');
+  // It asks first whether a recording is kept. Without one only the stream is made.
   await bar.getByRole('button', { name: 'Go live' }).click();
+  await shot('ask');
+  await page.getByRole('menuitem', { name: 'No, only go live' }).click();
   await bar.locator('.recbar__time').waitFor();
   const begun = Date.now();
   await panel.locator('.is-failed').waitFor();
@@ -113,7 +117,7 @@ try {
   await page.getByRole('menuitem', { name: 'End it now' }).click();
   const long = (Date.now() - begun) / 1000;
   const since = (Date.now() - middle) / 1000;
-  await page.getByRole('button', { name: 'Edit this recording' }).waitFor({ timeout: 40000 });
+  await bar.getByRole('button', { name: 'Go live' }).waitFor({ timeout: 40000 });
   await Promise.all(servers.map(over));
   await shot('ended');
   console.log({ status, long });
@@ -156,14 +160,14 @@ try {
   assert.ok(heard.first > -35, 'the film and the microphone are heard');
   assert.ok(heard.muted < -60, 'nothing is heard while it is muted');
 
-  // The copy is on the timeline.
+  // Nothing was kept, so the timeline is still empty.
   await page.waitForTimeout(1500);
   const stored = () => page.evaluate(() => new Promise((done, bad) => { const open = indexedDB.open('video-editor'); open.onerror = () => bad(open.error); open.onsuccess = () => { const all = open.result.transaction('projects').objectStore('projects').getAll(); all.onsuccess = () => { open.result.close(); done(all.result.sort((a, b) => b.changed - a.changed)[0].project); }; }; }));
   const p = await stored();
   const copy = p.items.map((i) => ({ type: i.type, name: i.name, at: i.at, long: i.end - i.start }));
   console.log(copy);
-  assert.equal(copy.length, 1);
-  assert.ok(Math.abs(copy[0].long - long) < 3);
+  assert.equal(copy.length, 0, 'without a recording nothing comes into the project');
+  assert.ok(!p.tracks.some((t) => t.name === 'Live stream'), 'and no empty layer is left');
 
   // Once more: tall, and every source on its own layer too.
   const three = join(own, 'three.mkv');
@@ -172,21 +176,21 @@ try {
   await panel.getByRole('switch', { name: 'Go live on Two' }).click();
   await panel.getByRole('switch', { name: 'Go live on Gone' }).click();
   await panel.getByRole('radio', { name: 'Shape: Tall' }).click();
-  await panel.getByRole('switch', { name: 'Every source on its own layer' }).click();
   await shot('settings');
-  // A setup with only the camera, without its text and film. It is chosen while live.
-  await side.getByRole('button', { name: /^Setups/ }).click();
-  await page.getByLabel('Name of the setup').fill('Camera');
-  await page.getByRole('button', { name: 'Save setup' }).click();
-  await page.keyboard.press('Escape');
+  // A second scene with the camera. The first one goes on without it, and the second is chosen while live.
+  const scenes = page.locator('section[aria-label="Scenes"]');
+  await scenes.getByRole('option', { selected: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Copy' }).click();
+  await scenes.getByRole('option', { name: /copy/, selected: true }).waitFor();
+  await scenes.getByRole('option').first().click();
+  await scenes.getByRole('option', { selected: true }).first().waitFor();
   await side.getByRole('switch', { name: /^Show fake_device/ }).first().click(); // begins without the camera
   await bar.getByRole('button', { name: 'Unmute' }).click();
   await bar.getByRole('button', { name: 'Go live' }).click();
+  await page.getByRole('menuitem', { name: 'Yes, record it too' }).click();
   await bar.locator('.recbar__time').waitFor();
   await page.waitForTimeout(3000);
-  await side.getByRole('button', { name: /^Setups/ }).click();
-  await page.getByRole('menuitem', { name: 'Camera' }).click();
-  await page.keyboard.press('Escape');
+  await scenes.getByRole('option', { name: /copy/ }).click();
   await page.waitForTimeout(4000);
   await shot('tall');
   await bar.getByRole('button', { name: 'End the stream' }).click();
@@ -197,14 +201,18 @@ try {
   const long3 = Number(run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', three]).stdout);
   const setup = { before: pixel(1, 540, 850, three), after: pixel(long3 - 1.5, 540, 850, three) };
   console.log(setup);
-  assert.ok(Math.max(...setup.before) < 40 && setup.after[1] > 100, 'the setup changed what is seen while live');
+  assert.ok(Math.max(...setup.before) < 40 && setup.after[1] > 100, 'the change of scene changed what is seen while live');
   assert.equal(run('ffmpeg', ['-v', 'error', '-i', three, '-f', 'null', '-']).stderr.trim(), '');
   await page.waitForTimeout(1500);
   const q = await stored();
-  const second = q.items.filter((i) => i.at > 1).map((i) => { const t = q.tracks.find((x) => x.id === i.track); return { name: i.name, track: t.name, at: +i.at.toFixed(2), long: +(i.end - i.start).toFixed(2), hidden: t.hidden, muted: t.muted }; });
+  const second = q.items.map((i) => { const t = q.tracks.find((x) => x.id === i.track); return { name: i.name, track: t.name, at: +i.at.toFixed(2), long: +(i.end - i.start).toFixed(2), hidden: t.hidden, muted: t.muted }; });
   console.table(second);
   const [whole, parts] = [second.filter((i) => i.track === 'Live stream'), second.filter((i) => i.track !== 'Live stream')];
-  assert.ok(whole.length === 1 && whole[0].hidden && whole[0].muted && parts.length === 2 && ['Audio 1', 'Text'].every((n) => parts.some((i) => i.track === n)), 'the copy is hidden, and what was on at the start has its clip');
+  // Each scene has its own text, so there is one for each part. The sound is in both scenes, so it is not cut.
+  assert.ok(whole.length === 1 && whole[0].hidden && whole[0].muted, 'the copy is hidden');
+  assert.equal(parts.filter((i) => i.track === 'Audio 1').length, 1, 'the sound of both scenes is one clip');
+  assert.equal(parts.filter((i) => i.track === 'Text').length, 2, 'each scene laid its own text for its part');
+  assert.equal(parts.length, 3, 'nothing else: the camera was not on at the start');
   // The key is nowhere in plain text.
   const kept = join(own, 'data', 'live-platforms.json');
   assert.ok(existsSync(kept) && !readFileSync(kept, 'utf8').includes(KEY));

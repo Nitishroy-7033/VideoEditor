@@ -11,10 +11,11 @@ import {
   ScanFace, SkipForward, SlidersHorizontal, Snowflake, Sparkles, Square, SquareDashed, SquareSplitHorizontal, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart,
   Columns2, SplitSquareHorizontal, Images, ImagePlus, Paintbrush, PaintRoller, Rainbow, Spline,
   Target, Trash2, Type, UserRound, Undo2, UnfoldVertical, Ungroup, Upload, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut, FileMusic, History, Archive, FileUp, BetweenVerticalStart, SeparatorVertical, ChevronsLeftRight, ArrowLeftRight, ArrowBigRightDash, ArrowDownToLine, SquarePlay, Star, Layers, Smartphone, ClipboardPaste, Ruler, Webcam, Monitor, Radio, type LucideIcon,
+  TriangleAlert, CircleAlert,
 } from 'lucide-react';
 
 const ICONS: Record<string, LucideIcon> = {
-  home: House, folder: FolderOpen, templates: LayoutTemplate, brand: Palette, sparkles: Sparkles, music: Music, sound: AudioLines, help: CircleQuestionMark,
+  home: House, folder: FolderOpen, templates: LayoutTemplate, brand: Palette, sparkles: Sparkles, music: Music, sound: AudioLines, help: CircleQuestionMark, warn: TriangleAlert, error: CircleAlert,
   settings: Settings, back: ChevronLeft, pencil: Pencil, cloud: Cloud, share: Share2, export: Upload, panel: PanelRight, image: Image, text: Type, transitions: Blend,
   search: Search, filter: Funnel, check: Check, down: ChevronDown, update: CircleArrowDown, up: ChevronUp, crop: Crop, expand: Maximize2, shrink: Minimize2, undo: Undo2, redo: Redo2,
   split: SquareSplitHorizontal, trash: Trash2, bookmark: Bookmark, pin: Pin, mic: Mic, cursor: MousePointer2, zoomIn: ZoomIn, zoomOut: ZoomOut, lock: Lock, unlock: LockOpen,

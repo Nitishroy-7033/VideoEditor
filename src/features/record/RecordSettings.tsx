@@ -2,11 +2,12 @@
 import { useEffect, type ReactNode } from 'react';
 import { Icon } from '../../components/Icon';
 import { SOURCE_ICON } from '../../editor/sources';
-import { Button, NumField, Segmented, Select, Switch } from '../../editor/ui';
+import { Button, Note, NumField, Segmented, Select, Switch } from '../../editor/ui';
 import type { Editor } from '../../editor/useEditor';
 import { PAUSE_KEY, RECORD_KEY } from './keys';
 import { ADVISED, type Advised } from './recommend';
 import { bitsFor, CAMERAS, COUNTS, LEAST, MOST, QUALITIES, sizeFor, SIZES, SOUNDS, type RecordSettings as Settings } from './quality';
+import { MoveSettings } from './ScenesPanel';
 import type { Record_ } from './useRecord';
 
 const NAMES: Record<keyof Advised, string> = { size: 'Output resolution', fps: 'Frames a second', quality: 'Quality', encoder: 'Encoder', camera: 'Camera resolution', sound: 'Sound quality' };
@@ -30,6 +31,8 @@ export function RecordSettings({ ed, rec }: { ed: Editor; rec: Record_ }) {
     <>
       <h3><Icon name="wand" size={14} /> Recommended</h3>
       <Recommended rec={rec} />
+      <h3><Icon name="layout" size={14} /> Change between scenes</h3>
+      <MoveSettings scenes={rec.scenes} />
       <h3><Icon name="screen" size={14} /> Picture</h3>
       <>
               <Line title="Output resolution" hint="The largest picture that is written. A smaller source keeps its size.">
@@ -86,7 +89,7 @@ function Recommended({ rec }: { rec: Record_ }) {
         <Button icon="reset" disabled={looking} onClick={() => void look()}>{looking ? 'Checking…' : 'Check again'}</Button>
         <Button variant="primary" icon="check" disabled={advised || looking} onClick={() => void useAdvice()}>{advised ? 'In use' : 'Use all'}</Button>
       </Line>
-      {advice.notes.map((n) => <p key={n} className="note">{n}</p>)}
+      {advice.notes.map((n) => <Note key={n}>{n}</Note>)}
       {ADVISED.map((key) => {
         const same = settings[key] === advice.settings[key];
         return (

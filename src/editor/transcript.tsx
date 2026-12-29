@@ -6,7 +6,7 @@ import { timesOf, wordsOf } from '../model/captions';
 import { endOf, lengthOf, removeItem, type Item, type Project } from '../model/project';
 import * as S from '../model/subtitles';
 import { choose, displayOf, languageName, setDisplay, subtitleChoices, subtitlesNow, trackName, useSubtitleChoices, type Display } from './subtitleTools';
-import { Button, ColorField, IconButton, MenuItem, Pop, Search, Select, Switch, TimeField } from './ui';
+import { Note, Button, ColorField, IconButton, MenuItem, Pop, Search, Select, Switch, TimeField } from './ui';
 import { onTime, usePlaying, type Editor } from './useEditor';
 
 const SURE = 0.45; // below this a word is shown as one to check
@@ -146,7 +146,7 @@ export function TranscriptPanel({ ed }: { ed: Editor }) {
           <Button disabled={!found.size} onClick={() => { const [next, n] = S.replaceIn(ed.project, [...found], c.find, to); ed.change(() => next); ed.say(`${n} replaced`, true); }}>Replace all</Button>
         </form>
       )}
-      {changed && <p className="note subs__note">The sound was changed after the subtitles were made. <button type="button" className="link" onClick={() => choose({ page: 'listen', part: 'all' })}>Listen again</button></p>}
+      {changed && <Note className="subs__note">The sound was changed after the subtitles were made. <button type="button" className="link" onClick={() => choose({ page: 'listen', part: 'all' })}>Listen again</button></Note>}
       <div className="subs__langs">
         <b>{trackName(main)}</b>
         {others.length > 0 ? <Select label="Language beside it" value={beside?.id ?? ''} options={[['', 'No translation'], ...others.map((t) => [t.id, trackName(t)] as const)]} onChange={(second) => choose({ second })} /> : <button type="button" className="link" onClick={() => choose({ page: 'translate' })}>Add a language</button>}

@@ -9,7 +9,7 @@ import {
 } from '../model/grade';
 import { LUT_GROUPS, READY_LOOKS, type LutKind } from '../model/lut';
 import { hasColors, noAuto, NO_WHEEL, NO_WHEELS, posed, type Adjust, type Item, type Wheel, type Wheels } from '../model/project';
-import { PinGroup, Button, IconButton, Keyable, KeyButton, MenuItem, NumField, PointCurve, Pop, Range, Section, Segmented, SliderRow, SpanRow, SwitchRow, type Keyed, type Scale } from './ui';
+import { Note, PinGroup, Button, IconButton, Keyable, KeyButton, MenuItem, NumField, PointCurve, Pop, Range, Section, Segmented, SliderRow, SpanRow, SwitchRow, type Keyed, type Scale } from './ui';
 import { kelvinOf, pivotOf, STOPS, temperatureOf } from '../model/light';
 import { CameraSection, FilmSections, KneeRow, PartNote, PartsTool, ToningSections } from './gradePanels';
 import { token } from './look';
@@ -33,7 +33,7 @@ export function ColorTool({ ed, tool }: { ed: Editor; tool: AdjustTool }) {
   const locked = ed.project.tracks.find((t) => t.id === item.track)?.locked;
   return (
     <fieldset className="panel-lock" disabled={locked} key={item.id}>
-      {locked && <p className="note">This layer is locked. Unlock it on the timeline to change this clip.</p>}
+      {locked && <Note>This layer is locked. Unlock it on the timeline to change this clip.</Note>}
       {!locked && <ColorsOff ed={ed} item={item} />}
       {tool !== 'parts' && <PartNote ed={ed} />}
       <AdjustPanel ed={ed} item={posed(item, time)} tool={tool} />
@@ -46,7 +46,7 @@ const switchColors = (ed: Editor, item: Item) => ed.edit({ gradeOff: item.gradeO
 /** Says why a change cannot be seen. */
 function ColorsOff({ ed, item }: { ed: Editor; item: Item }) {
   if (!item.gradeOff) return null;
-  return <p className="note colorsoff">The colors of this clip are off. <button type="button" className="link" onClick={() => switchColors(ed, item)}>Switch on</button></p>;
+  return <Note className="colorsoff">The colors of this clip are off. <button type="button" className="link" onClick={() => switchColors(ed, item)}>Switch on</button></Note>;
 }
 
 const resetColors = (ed: Editor, item: Item) => ed.edit({ ...gradeChange(item, NO_GRADE), ...noAuto(ungraded(item), 'opacity'), opacity: 1 });
@@ -351,7 +351,7 @@ function LutList({ ed, item, thumb, others }: { ed: Editor; item: Item; thumb?: 
   const save = () => { const f = colorsAsFile(item.name.replace(/\.[^.]+$/, '')); if (f) void ed.saveAs(f.name, new Blob([f.text], { type: 'text/plain' })); };
   return (
     <>
-      {lut && !hasLut(lut.id) && <p className="note note--bad">The LUT of this clip is not on this device. Import it again and choose it.</p>}
+      {lut && !hasLut(lut.id) && <Note bad>The LUT of this clip is not on this device. Import it again and choose it.</Note>}
       {lut && (
         <>
           <SwitchRow label={all.find((l) => l.id === lut.id)?.name ?? 'LUT'} on={!lut.off} onChange={(on) => ed.edit({ grade: { ...others, lut: { ...lut, off: on ? undefined : true } } })} keyed={keyedOf(ed, item, 'grade.lut.off')} />

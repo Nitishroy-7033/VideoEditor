@@ -933,6 +933,35 @@ export function Row({ label, children, tools, keyed, onReset }: { label: string;
   );
 }
 
+/** A line between two panels, to drag their size. `axis` x: it moves left and right. `value` is the size it changes, `sign` -1 when dragging right makes it smaller. Arrow keys move it too. */
+export function Divider({ label, axis, value, min, max, sign = 1, at, onChange }: { label: string; axis: 'x' | 'y'; value: number; min: number; max: number; sign?: 1 | -1; /** Its place in the screen, from the left or the top. */ at: string; onChange(v: number): void }) {
+  const fit = (v: number) => Math.round(Math.min(max, Math.max(min, v)));
+  return (
+    <div role="separator" tabIndex={0} aria-label={label} title={label} aria-orientation={axis === 'x' ? 'vertical' : 'horizontal'} aria-valuenow={value} aria-valuemin={min} aria-valuemax={max}
+      className={`divider divider--${axis}`} style={axis === 'x' ? { left: at } : { top: at }}
+      onPointerDown={(e) => {
+        e.preventDefault();
+        const from = axis === 'x' ? e.clientX : e.clientY;
+        const start = value;
+        const el = e.currentTarget;
+        el.setPointerCapture(e.pointerId);
+        el.classList.add('is-dragging');
+        const move = (m: globalThis.PointerEvent) => onChange(fit(start + sign * ((axis === 'x' ? m.clientX : m.clientY) - from)));
+        const up = () => { el.classList.remove('is-dragging'); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); };
+        el.addEventListener('pointermove', move);
+        el.addEventListener('pointerup', up);
+        el.addEventListener('pointercancel', up);
+      }}
+      onKeyDown={(e) => {
+        const step = (e.shiftKey ? 40 : 10) * sign;
+        const d = { ArrowLeft: -step, ArrowUp: -step, ArrowRight: step, ArrowDown: step }[e.key];
+        if (d === undefined) return;
+        e.preventDefault();
+        onChange(fit(value + d));
+      }} />
+  );
+}
+
 /** A choice with the button that uses it. */
 export function PickRow({ label, title, children }: { label: string; title?: string; children: ReactNode }) {
   return <div className="pickrow"><span className="srow__label" title={title}>{label}</span>{children}</div>;
@@ -960,6 +989,16 @@ export function Tabs({ tabs, value, onChange }: { tabs: readonly (readonly [icon
           <Icon name={icon} size={14} /> <span>{name ?? id}</span>
         </button>
       ))}
+    </div>
+  );
+}
+
+/** A message inside a panel. `bad`: something did not work. */
+export function Note({ children, bad, className = '', role }: { children: ReactNode; bad?: boolean; className?: string; role?: string }) {
+  return (
+    <div className={`note ${bad ? 'note--bad' : ''} ${className}`} role={role}>
+      <Icon name={bad ? 'error' : 'warn'} size={14} />
+      <span>{children}</span>
     </div>
   );
 }

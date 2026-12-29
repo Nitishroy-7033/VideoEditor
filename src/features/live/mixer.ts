@@ -108,15 +108,18 @@ export function startMix({ width, height, fps, bits, scene: first, muted, hear }
   const slide = (o: OverOf) => Math.floor((performance.now() - begun) / 1000 / (o.seconds ?? 5)) % o.urls!.length;
 
   let told = '';
+  let movedAt = first.moved ?? 0;
   const lay = () => {
     const layers: Layer[] = [
       ...scene.pictures.filter((p) => p.seen).map((p): Layer => ({ from: p.id, place: p.place, crop: p.crop, fit: 'fill' })),
       ...scene.overs.filter((o) => o.seen && o.kind !== 'sound').map((o): Layer => (o.kind === 'text' ? { from: o.id, place: o.place, fit: 'own' } : { from: o.kind === 'slides' ? `${o.id}/${slide(o)}` : o.id, place: o.place, fit: 'whole', shape: o.shape })),
     ];
     const next = JSON.stringify([scene.color, layers]);
-    if (next === told) return;
+    const moving = (scene.moved ?? 0) !== movedAt;
+    if (next === told && !moving) return;
     told = next;
-    tell({ do: 'scene', color: scene.color, layers });
+    movedAt = scene.moved ?? 0;
+    tell({ do: 'scene', color: scene.color, layers, ...(moving && scene.move && { move: scene.move }) });
   };
 
   const update = (next: Scene) => {

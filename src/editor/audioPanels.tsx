@@ -9,7 +9,7 @@ import { isChanged, type Strength } from '../model/enhance';
 import { itemById, lengthOf, noAuto, placeItem, updateTrack, type Eq, type Item } from '../model/project';
 import { copyOriginal, cutPauses, enhanceVoice, makeCrossfade, minus, pairOf, percent, removeNoise, repeatSound, saveSound, setLoudness, stopEnhance, SYNC_WAYS, syncClips, syncWithOther, type SyncWay } from './audioTools';
 import { Icon } from '../components/Icon';
-import { PinGroup, Button, Keyable, PointCurve, IconButton, NumField, PickRow, Row, Section, Segmented, Select, SliderRow, SwitchRow } from './ui';
+import { Note, PinGroup, Button, Keyable, PointCurve, IconButton, NumField, PickRow, Row, Section, Segmented, Select, SliderRow, SwitchRow } from './ui';
 import { keyedOf, type Editor } from './useEditor';
 
 const MODES = ['basic', 'advanced'] as const;
@@ -578,7 +578,7 @@ export function VoiceDialog({ ed, onClose: close }: { ed: Editor; onClose(): voi
           <progress className="dialog__bar" max={1} value={level} />
         </div>
         <SwitchRow label="Hear the video" on={hear} onChange={hearIt} />
-        {error && <p className="note note--bad">{error}</p>}
+        {error && <Note bad>{error}</Note>}
         {ed.recording && <p className="dialog__facts" role="status">{ed.engine.playing ? 'Recording. Pause the video to pause.' : 'Paused. Play the video to go on.'}</p>}
         <Button variant={ed.recording ? 'danger' : 'primary'} icon="mic" disabled={!!error && !ed.recording} onClick={toggle}>{ed.recording ? 'Stop recording' : 'Start recording'}</Button>
       </div>

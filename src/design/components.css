@@ -7,6 +7,14 @@
 }
 .btn--soft { background: var(--panel-head); border-color: var(--line); }
 .btn--soft:hover:not(:disabled) { background: var(--raised); }
+/* Divider: a line between two panels, to drag their size */
+.divider { position: absolute; z-index: 2; touch-action: none; }
+.divider--x { top: 0; bottom: 0; width: var(--window-gap); cursor: col-resize; }
+.divider--y { left: 0; right: 0; height: var(--window-gap); cursor: row-resize; }
+.divider::after { content: ''; position: absolute; inset: 0; margin: auto; border-radius: var(--radius-s); background: transparent; transition: background var(--fast); }
+.divider--x::after { width: 2px; }
+.divider--y::after { height: 2px; }
+.divider:hover::after, .divider.is-dragging::after, .divider:focus-visible::after { background: var(--accent); }
 .btn--primary { min-height: var(--control-l); background: var(--primary); color: var(--on-primary); font-weight: 600; }
 .btn--primary:hover:not(:disabled) { background: var(--primary-hover); }
 .btn--danger { background: var(--bad-fill); color: var(--ink-light); }
@@ -305,8 +313,10 @@ button.swatch[aria-expanded='true'] { box-shadow: 0 0 0 2px var(--inset), 0 0 0 
 .ownlayout > button:first-child { flex: 1; min-width: 0; }
 
 /* ---------- Notices ---------- */
-.note { margin: var(--space-12) var(--space-12) 0; padding: var(--space-8) var(--space-10); border-radius: var(--radius); background: var(--inset); box-shadow: inset 2px 0 0 var(--warn); font-size: var(--type-small); }
-.note--bad { box-shadow: inset 2px 0 0 var(--bad); }
+.note { display: flex; align-items: flex-start; gap: var(--space-8); margin: var(--space-12) var(--space-12) 0; padding: var(--space-8) var(--space-10); border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent); border-radius: var(--radius); background: color-mix(in srgb, var(--warn) 8%, var(--inset)); font-size: var(--type-small); line-height: 1.5; }
+.note > svg { flex-shrink: 0; margin-top: var(--space-2); color: var(--warn); }
+.note--bad { border-color: color-mix(in srgb, var(--bad) 30%, transparent); background: color-mix(in srgb, var(--bad) 8%, var(--inset)); }
+.note--bad > svg { color: var(--bad); }
 .toast { position: fixed; z-index: 50; left: 50%; bottom: calc(var(--space-24) + env(safe-area-inset-bottom)); translate: -50% 0; display: flex; align-items: center; gap: var(--space-10); max-width: min(560px, 92vw); padding: var(--space-8) var(--space-10) var(--space-8) var(--space-12); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow-pop); font-weight: 500; }
 .toast span { overflow-wrap: anywhere; }
 .toast button { display: grid; padding: 0; border: 0; background: none; color: inherit; }

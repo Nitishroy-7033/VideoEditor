@@ -5,7 +5,7 @@ import { BACKGROUNDS, CAPTION_LOOKS, EFFECT_GROUPS, EFFECTS, EMOJI, FONTS, LANGU
 import { captionsOf } from '../model/captions';
 import { endOf, type Item, MAX_STILL, newItem, noAuto, SHORTEST, updateItem, type TextStyle, posed } from '../model/project';
 import { ACTIONS, keyOf } from '../model/settings';
-import { Button, ColorField, IconButton, MenuItem, Pop, Row, Search, Section, Segmented, Select, SliderRow } from './ui';
+import { Note, Button, ColorField, IconButton, MenuItem, Pop, Row, Search, Section, Segmented, Select, SliderRow } from './ui';
 import { carried, type Carry } from './Timeline';
 import { SourcePanel } from './SourcePanel';
 import { tc, type Editor } from './useEditor';
@@ -61,7 +61,7 @@ export function MediaPanel({ ed, onOpen, only }: { ed: Editor; onOpen(): void; o
       <SourcePanel ed={ed} />
       {ed.proxying && <p className="hint media__missing" role="status">Making a proxy for "{ed.proxying.name}": {Math.round(ed.proxying.done * 100)}%</p>}
       {ed.missing.length > 0 && (
-        <p className="note note--bad media__missing">{ed.missing.length} file{ed.missing.length > 1 ? 's' : ''} of this project could not be found. Press "Find file" on {ed.missing.length > 1 ? 'each' : 'it'} to pick it again.</p>
+        <Note bad className="media__missing">{ed.missing.length} file{ed.missing.length > 1 ? 's' : ''} of this project could not be found. Press "Find file" on {ed.missing.length > 1 ? 'each' : 'it'} to pick it again.</Note>
       )}
       <input ref={file} type="file" aria-label="File to find again" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void ed.relink(finding.current, f); e.target.value = ''; }} />
       <div className="media__grid">

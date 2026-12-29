@@ -1,7 +1,7 @@
 // Where the stream goes, and how good it is. In words that need no knowledge.
 import { useState } from 'react';
 import { Icon } from '../../components/Icon';
-import { Button, IconButton, MenuItem, NumField, Pop, Row, Section, Segmented, Switch, SwitchRow } from '../../editor/ui';
+import { Note, Button, IconButton, MenuItem, NumField, Pop, Row, Section, Segmented, Switch, SwitchRow } from '../../editor/ui';
 import type { LivePlatform } from '../../platform/desktop';
 import { LEAST_MBIT, LIVE_QUALITIES, LOOKS, MOST_MBIT } from './advice';
 import { KIND_LIST, KINDS, LIMIT, WHY, type Kind } from './platforms';
@@ -40,13 +40,13 @@ export function LivePanel({ live, onMore }: { live: Live_; onMore(): void }) {
 }
 
 function QualityPart({ live }: { live: Live_ }) {
-  const { settings, setSettings, checking, tip } = live;
+  const { settings, setSettings, checked, checking, tip } = live;
   const quality = LIVE_QUALITIES.find(([id]) => id === settings.quality)!;
   return (
       <Section title="Quality">
               <Segmented label="Quality" options={LIVE_QUALITIES.map(([id]) => id)} value={settings.quality} render={(v) => LIVE_QUALITIES.find(([id]) => id === v)![1]} onChange={(q) => setSettings({ quality: q, mbit: undefined, chosen: true })} />
               <p className="hint">{quality[2]}.</p>
-              <p className="note livepanel__tip" role="status"><b>{tip.quality === settings.quality ? 'This is what we advise.' : `We advise ${LIVE_QUALITIES.find(([id]) => id === tip.quality)![1]}.`}</b> {tip.why}</p>
+              <Note className="livepanel__tip" role="status"><b>{tip.quality === settings.quality ? 'This is what we advise.' : `We advise ${LIVE_QUALITIES.find(([id]) => id === tip.quality)![1]}.`}</b> {tip.why}</Note>
               <div className="recview__acts">
                 <Button icon="speed" disabled={checking} title="Encodes a short test picture, then sends test data to speed.cloudflare.com. Nothing of yours is in it" onClick={() => void live.check()}>{checking ? 'Checking, about 10 seconds…' : checked ? 'Check again' : 'Check my internet'}</Button>
                 {tip.quality !== settings.quality && <Button onClick={() => setSettings({ quality: tip.quality, mbit: undefined, chosen: false })}>Use it</Button>}
@@ -123,4 +123,14 @@ function PlatformForm({ live, kind, old, onClose }: { live: Live_; kind: Kind; o
       {kind !== 'other' && <Button icon="popout" onClick={() => window.desktop!.livePage(kind)}>Open {about.name}</Button>}
       {kind === 'other' && <input className="textline" aria-label="Name" placeholder="Name" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />}
       {!about.server && <input className="textline" aria-label="Address" placeholder="Address, like rtmps://…" value={server} spellCheck={false} onChange={(e) => { setServer(e.target.value); setBad(null); }} />}
-      <input cl
+      <input className="textline" type="password" autoComplete="off" aria-label="Stream key" placeholder={old?.ready ? 'Stream key is saved. Paste a new one' : 'Stream key'} value={key} onChange={(e) => { setKey(e.target.value); setBad(null); }} />
+      <p className="hint">Never show this key to anybody. {kind === 'instagram' ? 'It is good for one stream and is not kept.' : 'It is kept encrypted on this computer.'}</p>
+      {bad && <Note bad className="livepanel__tip" role="alert">{BAD[bad]}.</Note>}
+      <div className="recview__acts">
+        <button type="submit" className="btn btn--soft" disabled={saving || !server.trim() || !(key.trim() || old?.ready)}>Save</button>
+        <Button onClick={onClose}>Cancel</Button>
+        {old && <Button variant="danger" icon="trash" onClick={() => { void live.removePlatform(old.id); onClose(); }}>Remove</Button>}
+      </div>
+    </form>
+  );
+}

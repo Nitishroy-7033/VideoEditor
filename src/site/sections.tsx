@@ -5,7 +5,7 @@ import { Icon } from '../components/Icon';
 import { NEW_COLORS } from '../data/catalog';
 import { drawScene, figureAt, type SceneKind } from '../data/scenes';
 import { token } from '../editor/look';
-import { Button, CurveBox, IconButton, Segmented, Select, SliderRow, SwitchRow, Tabs } from '../editor/ui';
+import { Note, Button, CurveBox, IconButton, Segmented, Select, SliderRow, SwitchRow, Tabs } from '../editor/ui';
 import { recolor } from '../engine/chroma';
 import { CURVE, NO_ADJUST, NO_WHEEL, NO_WHEELS, type Adjust, type Wheel, type Wheels } from '../model/project';
 import { SCREENS } from './features';
@@ -151,7 +151,7 @@ function ColorDemo() {
         <span className="pictag">Before</span>
         <span className="pictag pictag--end">After</span>
       </div>
-      {!card && <p className="note note--bad">This browser gives no graphics card to the page, so the colors cannot change here.</p>}
+      {!card && <Note bad>This browser gives no graphics card to the page, so the colors cannot change here.</Note>}
       <div className="demo__row">
         {Object.keys(LOOKS).map((name) => <Button key={name} onClick={() => { setWheels(LOOKS[name].wheels); setAdjust({ ...NO_ADJUST, ...LOOKS[name].adjust }); }}>{name}</Button>)}
         <span className="grow" />

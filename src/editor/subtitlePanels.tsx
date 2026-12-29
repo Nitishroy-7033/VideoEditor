@@ -8,7 +8,7 @@ import { itemById, ratioValue, removeTrack, updateTrack, type Item, type Spoken,
 import { cuesIn, followTimes, heardBefore, isOld, keywordsIn, LIMITS, markKeywords, pairsOf, renameSpeaker, speakersIn, styleMany } from '../model/subtitles';
 import * as T from './subtitleTools';
 import { Sample } from './library';
-import { Button, ColorField, IconButton, NumField, PairRow, PickRow, Row, Section, Segmented, Select, SliderRow, SwitchRow, Tabs } from './ui';
+import { Note, Button, ColorField, IconButton, NumField, PairRow, PickRow, Row, Section, Segmented, Select, SliderRow, SwitchRow, Tabs } from './ui';
 import type { Editor } from './useEditor';
 
 export const PAGES = [['mic', 'listen', 'Write'], ['text', 'style', 'Style'], ['sparkles', 'move', 'Animate'], ['language', 'translate', 'Translate'], ['folder', 'files', 'Files']] as const;
@@ -21,7 +21,7 @@ export function SubtitlesPanel({ ed }: { ed: Editor }) {
       <Tabs tabs={PAGES} value={page} onChange={(p) => T.choose({ page: p as T.Page })} />
       <div className="inspector__scroll">
         {failed && (
-          <p className="note note--bad" role="alert">{failed.text}. <button type="button" className="link" onClick={failed.again}>Try again</button> <button type="button" className="link" onClick={() => T.choose({ failed: null })}>Close</button></p>
+          <Note bad role="alert">{failed.text}. <button type="button" className="link" onClick={failed.again}>Try again</button> <button type="button" className="link" onClick={() => T.choose({ failed: null })}>Close</button></Note>
         )}
         <SubtitlePage ed={ed} page={page} />
       </div>

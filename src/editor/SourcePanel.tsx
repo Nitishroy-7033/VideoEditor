@@ -1,7 +1,7 @@
 // The source of three-point editing: a file of the library with a part marked in it. Insert or overwrite puts that part in at the playhead.
 import { useEffect, useRef, useState } from 'react';
 import { keyOf } from '../model/settings';
-import { Button, IconButton, Range } from './ui';
+import { Note, Button, IconButton, Range } from './ui';
 import { tc, type Editor } from './useEditor';
 
 export function SourcePanel({ ed }: { ed: Editor }) {
@@ -23,7 +23,7 @@ export function SourcePanel({ ed }: { ed: Editor }) {
       {m.url ? (
         <video ref={player} className={`source__video ${m.kind === 'audio' ? 'is-sound' : ''}`} src={m.proxyUrl ?? m.url} controls={m.kind === 'audio'} playsInline
           onTimeUpdate={(e) => setTime(e.currentTarget.currentTime)} onClick={(e) => (e.currentTarget.paused ? void e.currentTarget.play() : e.currentTarget.pause())} />
-      ) : <p className="note note--bad">The file is missing. Find it first.</p>}
+      ) : <Note bad>The file is missing. Find it first.</Note>}
       <div className="source__bar">
         <span className="source__mark" style={{ left: `${(source.from / m.duration) * 100}%`, width: `${(length / m.duration) * 100}%` }} />
         <Range label="Time in the source" min={0} max={m.duration} step={0.01} value={time} onChange={seek} />

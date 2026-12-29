@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import { chapterTime, chaptersText, removeChapter, updateChapter } from '../model/project';
 import { rangeOf } from '../model/output';
 import type { Editor } from './useEditor';
-import { Button, IconButton, Section, SwitchRow } from './ui';
+import { Note, Button, IconButton, Section, SwitchRow } from './ui';
 
 /** The part that is exported, so the times in the text fit the exported video. */
 function exported(ed: Editor): [number, number] {
@@ -60,7 +60,7 @@ export function ChaptersPanel({ ed }: { ed: Editor }) {
         <div className="stack">
           <Button variant="primary" icon="chapter" onClick={ed.chapter}>Mark chapter at {chapterTime(now)}</Button>
           <p className="hint">Move the playhead to where a part starts, then mark it, or press Shift + M. Chapters are not shown in the video.</p>
-          {!list.length && <p className="note">No chapters yet. Your first one appears here.</p>}
+          {!list.length && <Note>No chapters yet. Your first one appears here.</Note>}
           <ol className="chapters">
             {list.map((c, i) => {
               const length = ends[i] - c.at;
@@ -93,8 +93,8 @@ export function ChaptersPanel({ ed }: { ed: Editor }) {
               );
             })}
           </ol>
-          {needsStart && <p className="note">YouTube needs a chapter at 00:00:00, so "Intro" is added when you copy.</p>}
-          {tooFew && <p className="note">YouTube shows chapters only with 3 or more.</p>}
+          {needsStart && <Note>YouTube needs a chapter at 00:00:00, so "Intro" is added when you copy.</Note>}
+          {tooFew && <Note>YouTube shows chapters only with 3 or more.</Note>}
           {text && (
             <Section title="For YouTube" closed>
               <pre className="chapters__text">{text}</pre>

@@ -45,7 +45,8 @@ test('settings are copied between recording and live, and lowered when they do n
 
 test('stored settings are made safe', () => {
   assert.deepEqual(cleanLive(null), LIVE_NORMAL);
-  assert.deepEqual(cleanLive({ quality: 'x', mbit: 900, shape: 'tall', copy: false }), { ...LIVE_NORMAL, shape: 'tall', copy: false });
+  assert.deepEqual(cleanLive({ quality: 'x', mbit: 900, shape: 'tall', keep: 'never', copy: false }), { ...LIVE_NORMAL, shape: 'tall', keep: 'never' });
+  assert.equal(cleanLive({ keep: 'maybe' }).keep, 'ask');
   assert.equal(cleanChecked({ upload: 'a' }), null);
   assert.deepEqual(cleanChecked({ upload: 5 }), { upload: 5, speed: null });
 });

@@ -75,9 +75,27 @@ Recording and live have separate settings. Recording writes to the disk, so more
 
 ## Recording while live
 
-"Keep a copy" is on. It writes the finished picture that viewers saw, and costs nearly nothing, because it is already encoded. "Keep every source on its own layer" is a second switch, off at first, because every source then needs its own encoder.
+The timeline stays on the screen while live, so the Go live side has everything that Record has, plus the platforms. There is no pause while live: the pause key mutes.
 
-After the stream: "Edit this recording", as today.
+Before the stream starts, Go live asks "Keep a recording of this stream?":
+
+- Yes: every source is recorded on its own layer, as in Record, and the finished picture is kept on a hidden, muted "Live stream" layer. After the stream the project opens with all of it, to edit.
+- No: only the stream is made. That is light work for the computer, and nothing comes into the project.
+
+Settings > Live > Keep a recording can change this to Always or Never, so it is not asked. The key that starts the stream uses the last answer.
+
+A recording that was cut off by a crash stays on the disk, and comes back on the timeline when its project is opened again.
+
+## Settings and folders
+
+The settings have a page Recording and a page Live when the record workspace is open. The old recording dialog is gone; its button opens the settings on Recording. The live panel keeps the platforms, the quality and the shape, and has "More live settings".
+
+Settings > Storage has two folders, chosen once (desktop only):
+
+- Folder for recordings: every finished recording and kept stream is saved there as a video file by itself, named "Project - Source date time".
+- Folder for exports: exports are saved there at once, without the dialog.
+
+Projects stay in the storage of the app. It is fast, keeps older versions and survives a crash in the middle of a save. A whole project with its files can still be saved as one backup file.
 
 ## How it works
 

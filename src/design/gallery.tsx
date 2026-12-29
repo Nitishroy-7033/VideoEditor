@@ -2,8 +2,9 @@
 import { useState, type ReactNode } from 'react';
 import { AppLogo, Icon } from '../components/Icon';
 import { FONTS, NEW_COLORS } from '../data/catalog';
-import { PinGroup,
-  Button, ColorChoices, ColorField, CurveBox, GradientField, IconButton, IconRow, KeyGraph, MenuItem, NumField, PairRow, PickRow, PointCurve, Pop, Range, Row, Search, Section, Segmented, Select, ShareBar, SliderRow, SortList, SpanRow, SwitchRow, Tabs, TimeField, ToolRail,
+import {
+  Note, PinGroup,
+  Button, ColorChoices, ColorField, CurveBox, GradientField, IconButton, IconRow, KeyGraph, MenuItem, NumField, PairRow, PickRow, PointCurve, Pop, Range, Row, Search, Section, Segmented, Select, ShareBar, SliderRow, Divider, SortList, SpanRow, SwitchRow, Tabs, TimeField, ToolRail,
 } from '../editor/ui';
 import { handlesOf } from '../model/keys';
 import { CURVE, newItem, valueAt, type Stop } from '../model/project';
@@ -37,6 +38,7 @@ export function DesignParts({ accent }: { accent: string }) {
   const [find, setFind] = useState('');
   const [font, setFont] = useState(FONTS[0]);
   const [curve, setCurve] = useState(CURVE);
+  const [split, setSplit] = useState(100);
   const [bands, setBands] = useState(BAND_PRESETS[2].bands);
   const [band, setBand] = useState(0);
   const [gradient, setGradient] = useState(() => startGradient(NEW_COLORS.edge, NEW_COLORS.shape));
@@ -71,6 +73,7 @@ export function DesignParts({ accent }: { accent: string }) {
       <Card title="Row of icons"><IconRow label="Place"><IconButton icon="placeLeft" label="Left" variant="soft" size={16} /><IconButton icon="placeCenter" label="Center" variant="soft" size={16} /><IconButton icon="placeRight" label="Right" variant="soft" size={16} /></IconRow></Card>
       <Card title="Gradient"><GradientField label="Gradient" value={gradient} onChange={setGradient} /></Card>
       <Card title="Shares of a whole"><ShareBar label="Space" parts={[{ name: 'Videos', value: 70, text: '700 MB', tone: 'video' }, { name: 'Sounds', value: 20, text: '200 MB', tone: 'audio' }, { name: 'Pictures', value: 10, text: '100 MB', tone: 'image' }]} /></Card>
+      <Card title="Line between panels"><div className="gal__divider"><Divider label="Width of the left panel" axis="x" value={split} min={40} max={200} at={`${split}px`} onChange={setSplit} /><span className="hint">{split} px</span></div></Card>
       <Card title="Curve of a movement"><CurveBox label="Speed" value={curve} onChange={setCurve} /></Card>
       <Card title="Fields">
         <Search value={find} onChange={setFind} />
@@ -118,8 +121,8 @@ export function DesignParts({ accent }: { accent: string }) {
         <Row label="Mode" tools onReset={() => {}}><Select label="Mode" value="a" options={[['a', 'Normal'], ['b', 'Screen']]} onChange={() => {}} /></Row>
         <div className="cards cards--3"><button type="button" className="card-btn is-active"><Icon name="sparkles" />Chosen</button><button type="button" className="card-btn"><Icon name="transitions" />Card</button><button type="button" className="card-btn" disabled><Icon name="x" />Disabled</button></div>
         <div className="cards cards--2"><button type="button" className="card-btn is-active"><Icon name="wand" />Card with a hint<small>What it does</small></button><button type="button" className="card-btn"><Icon name="sound" />Another one<small>What it does</small></button></div>
-        <p className="note">A notice that needs a look.</p>
-        <p className="note note--bad">Something did not work.</p>
+        <Note>A notice that needs a look.</Note>
+        <Note bad>Something did not work.</Note>
       </Card>
     </>
   );

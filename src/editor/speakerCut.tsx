@@ -5,7 +5,7 @@ import type { Scan } from '../model/audio';
 import { updateTrack, type Project } from '../model/project';
 import { clipsOf, EVERYONE, filmed, filmedSpan, followSpeakers, speakersOf, voiceOf, voices, whyNot } from '../model/speakers';
 import { slowly } from './audioTools';
-import { Button, IconButton, Row, Select, SliderRow } from './ui';
+import { Note, Button, IconButton, Row, Select, SliderRow } from './ui';
 import type { Editor } from './useEditor';
 
 const SHORTEST_SHOT = 2; // seconds
@@ -76,7 +76,7 @@ export function SpeakerDialog({ ed, onClose: close }: { ed: Editor; onClose(): v
           </Row>
         ))}
         <SliderRow label="Shortest shot (s)" min={0.5} max={10} step={0.5} value={shot} normal={SHORTEST_SHOT} onChange={setShot} />
-        {why ? <p className="note">{why}</p> : cutTrack(project) && <p className="hint">This replaces the camera cut that is there now.</p>}
+        {why ? <Note>{why}</Note> : cutTrack(project) && <p className="hint">This replaces the camera cut that is there now.</p>}
         <div className="dialog__foot">
           <Button onClick={close}>Cancel</Button>
           <Button variant="primary" icon="split" disabled={!!why || !!ed.working} onClick={go}>Cut</Button>

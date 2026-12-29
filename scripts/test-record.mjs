@@ -47,18 +47,18 @@ try {
   await shot('home');
   await page.getByRole('button', { name: 'Record or go live' }).click();
   const side = page.getByRole('region', { name: 'Sources' });
-  // Every sound source is there without opening a menu.
-  await side.getByRole('button', { name: 'Sound of the computer' }).waitFor();
-  const mics = side.getByRole('switch', { name: /^Record Fake/ });
-  console.log('sound sources:', await side.getByRole('switch').evaluateAll((all) => all.map((x) => x.getAttribute('aria-label'))));
-  await mics.nth(1).waitFor(); // the first look for devices can take a few seconds
+  // The list begins empty: every source, also a microphone, is added from the menu.
+  await side.getByText('Nothing yet.', { exact: false }).waitFor();
   await shot('empty');
   // Two microphones, the sound of the computer, a camera and two windows at once.
-  await mics.nth(0).click();
-  await mics.nth(1).click();
-  await side.getByRole('switch', { name: 'Record Sound of the computer' }).click();
   await side.getByRole('button', { name: 'Add a source' }).click();
   const kind = (name) => page.getByRole('radio', { name: `Kind of source: ${name}` }).click();
+  await kind('Sound');
+  const mics = page.getByRole('menuitem', { name: /^Fake/ });
+  await mics.nth(1).waitFor(); // the first look for devices can take a few seconds
+  await mics.nth(0).click();
+  await mics.nth(1).click();
+  await page.getByRole('menuitem', { name: 'Sound of the computer' }).click();
   await kind('Camera');
   await page.getByRole('menuitem', { name: /fake_device/i }).first().click();
   await kind('Sound');
@@ -78,18 +78,25 @@ try {
   await side.getByRole('button', { name: 'Second page' }).waitFor();
   await page.keyboard.press('Escape');
   await page.locator('.recbox video').nth(2).waitFor();
-  await side.getByRole('button', { name: /^Setups/ }).click();
-  await page.getByLabel('Name of the setup').fill('Tutorial');
-  await page.getByRole('button', { name: 'Save setup' }).click();
-  await page.getByRole('menuitem', { name: 'Tutorial' }).waitFor();
-  await shot('setups');
-  await page.keyboard.press('Escape');
+  // Scenes: a copy of this one is made and shown, then the first one again.
+  const scenes = page.locator('section[aria-label="Scenes"]');
+  await scenes.getByRole('option', { selected: true }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Copy' }).click();
+  await scenes.getByRole('option', { name: /^Scene copy/, selected: true }).waitFor();
+  await scenes.getByRole('option', { name: /^Scene copy/ }).dblclick();
+  await scenes.getByLabel('Name of the scene').fill('Tutorial');
+  await scenes.getByLabel('Name of the scene').press('Enter');
+  await scenes.getByRole('option', { name: /^Tutorial/ }).waitFor();
+  await scenes.getByRole('option', { name: /^Scene/ }).click();
+  await scenes.getByRole('option', { name: /^Scene/, selected: true }).waitFor();
+  await shot('scenes');
   await page.waitForFunction((n) => document.querySelectorAll('.srcrow .studio__level').length >= n, HELPER ? 4 : 3);
   await page.waitForTimeout(1500);
   await shot('ready');
   // The app looks at the computer, and one click uses what fits it. Then one value by hand.
   await page.getByRole('button', { name: 'Recording settings' }).click();
-  const set = page.getByRole('dialog', { name: 'Recording settings' });
+  const set = page.getByRole('dialog', { name: 'Settings' }); // the settings open on the page Recording
+  await set.getByRole('button', { name: 'Recording', exact: true }).and(set.locator('[aria-current=true]')).waitFor();
   const settings = () => page.evaluate(() => JSON.parse(localStorage.getItem('video-editor:record') ?? '{}'));
   await set.getByText('Recommended for this computer').or(set.getByText('You use the recommended settings')).waitFor({ timeout: 30000 });
   await shot('settings');
@@ -97,11 +104,8 @@ try {
   if (await all.isVisible()) await all.click();
   await set.getByRole('button', { name: 'In use' }).waitFor();
   console.log('recommended:', await settings(), await set.locator('.setrow__text p').first().innerText(), await set.locator('.note').allInnerTexts());
-  await set.getByRole('button', { name: 'Tracks' }).click();
+  await set.getByRole('heading', { name: 'Tracks' }).scrollIntoViewIfNeeded();
   await shot('settings-tracks');
-  await set.getByRole('button', { name: 'Sound', exact: true }).click();
-  await shot('settings-sound');
-  await set.getByRole('button', { name: 'Picture', exact: true }).click();
   await set.getByRole('combobox', { name: 'Output resolution' }).click();
   await page.locator('[role=listbox] [data-value="720"]').click();
   await set.getByRole('radio', { name: 'Frames a second: 60' }).or(set.getByRole('radio', { name: '60' })).first().click();

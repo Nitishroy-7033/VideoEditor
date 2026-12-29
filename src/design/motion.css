@@ -10,6 +10,17 @@
 @keyframes up { from { transform: translateY(40px); opacity: 0; } }
 @keyframes show { from { opacity: 0; translate: 0 -4px; } }
 
+
+/* ---------- Record: a change of scene ---------- */
+@keyframes move-fade { from { opacity: 0; } }
+@keyframes move-slide { from { translate: 100% 0; } }
+@keyframes move-zoom { from { opacity: 0; scale: .8; } }
+@keyframes move-wipe { from { clip-path: inset(0 100% 0 0); } }
+.recview__frame.move--fade { animation: move-fade var(--move-ms) ease-in-out; }
+.recview__frame:is(.move--slide, .move--push) { animation: move-slide var(--move-ms) ease-in-out; }
+.recview__frame.move--zoom { animation: move-zoom var(--move-ms) ease-in-out; }
+.recview__frame.move--wipe { animation: move-wipe var(--move-ms) ease-in-out; }
+
 /* ---------- Icons that move ---------- */
 .ico { flex-shrink: 0; }
 .ico * { transform-box: fill-box; transform-origin: center; }

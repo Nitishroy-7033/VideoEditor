@@ -10,7 +10,9 @@ import { WHOLE } from './places';
 import { keepSettings, onSettings, readSettings, type RecordSettings } from './quality';
 import { ADVISED, recommend, type SystemFacts } from './recommend';
 import { checkSystem } from './system';
-import { keepLast, keepSetups, keptOf, readLast, readSetups, type Kept, type Setup } from './setups';
+import { followScenes } from './scenes';
+import { keepLast, keptOf, type Kept } from './setups';
+import { useScenes } from './useScenes';
 
 /** One of the two things that can be chosen in the list. */
 export type Chosen = { track: string } | { extra: string } | null;
@@ -32,7 +34,9 @@ export function useRecord(ed: Editor) {
   const [playing, setPlaying] = useState(false);
   const { running, saving, starting, sources } = studio;
   const paused = !!running && isPaused(running.clock);
-  const tracks = project.tracks.filter((t) => t.source && !t.cut);
+  const all = project.tracks.filter((t) => t.source && !t.cut);
+  /** The sources of the scene that is shown. Those of other scenes are open and recorded, but not listed. */
+  const tracks = all.filter((t) => !t.source!.kept);
   const busy = !!running || saving || starting || counting > 0;
   const has = project.items.length > 0;
 
@@ -71,7 +75,13 @@ export function useRecord(ed: Editor) {
   }), [change]);
   const editExtra = useCallback((id: string, next: Partial<Extra>) => setExtras((all) => all.map((x) => (x.id === id ? { ...x, ...next } : x))), []);
 
-  const add = (s: Source) => { setPlaying(false); studio.addSource(s); };
+  const scenes = useScenes(ed, all, extras, setExtras);
+  /** A source of another scene is only taken into this one. */
+  const add = (s: Source) => {
+    setPlaying(false);
+    const there = all.find((t) => t.source!.device === s.id && t.source!.kept);
+    if (there) editSource(there.id, { kept: undefined, off: undefined }); else studio.addSource(s);
+  };
   const lay = (x: Omit<Extra, 'id'>) => { const id = newId(); setPlaying(false); setExtras((all) => [...all, { id, ...x }]); setChosen({ extra: id }); };
   const addText = () => lay({ kind: 'text', name: 'Text', text: 'Your text', place: { x: 0.5, y: 0.9, scale: 1 } });
   const addFiles = async (kind: ExtraKind, files: File[]) => {
@@ -89,8 +99,11 @@ export function useRecord(ed: Editor) {
   };
   const remove = (what: NonNullable<Chosen>) => {
     setChosen(null);
+    scenes.emptied.current = true;
     if ('extra' in what) return setExtras((all) => all.filter((x) => x.id !== what.extra));
     if (cutting === what.track) setCutting(null);
+    const device = all.find((t) => t.id === what.track)?.source?.device;
+    if (device && scenes.elsewhere(device)) return editSource(what.track, { off: true, kept: true });
     change((p) => {
       const used = p.items.some((i) => i.track === what.track);
       return used ? updateTrack(p, what.track, { source: undefined }) : { ...p, tracks: p.tracks.filter((t) => t.id !== what.track) };
@@ -102,31 +115,9 @@ export function useRecord(ed: Editor) {
   // A phone gets a new name with every connection, so it cannot be found again.
   const now = () => tracks.filter((t) => !t.source!.device.startsWith('phone:')).map((t) => keptOf(t.source!));
   const there = (list: Kept[]) => list.flatMap((k) => { const source = sources.find((s) => s.id === k.device); return source ? [{ source, k }] : []; });
-  const use = (list: Kept[]) => {
-    const found = there(list);
-    for (const { source } of found) if (!tracks.some((t) => t.source!.device === source.id)) studio.addSource(source);
-    change((p) => ({ ...p, tracks: p.tracks.map((t) => { const k = found.find((x) => x.k.device === t.source?.device)?.k; return k ? { ...t, source: { ...t.source!, ...k } } : t; }) }));
-    return found.length;
-  };
   const remember = () => keepLast(now());
-  const last = there(readLast());
-  const addLast = () => { use(last.map((x) => x.k)); };
-
-  const [setups, setSetups] = useState(readSetups);
-  const putSetups = (all: Setup[]) => { keepSetups(all); setSetups(all); };
-  /** The same name again: the old one is replaced. */
-  const saveSetup = (name: string) => putSetups([...setups.filter((s) => s.name !== name), { id: newId(), name, sources: now(), texts: extras.filter((x) => x.kind === 'text') }]);
-  const dropSetup = (id: string) => putSetups(setups.filter((s) => s.id !== id));
-  /** What does not belong to the setup is switched off, not removed. So nothing is lost by a change. */
-  const useSetup = (s: Setup) => {
-    setChosen(null);
-    setCutting(null);
-    setPlaying(false);
-    change((p) => ({ ...p, tracks: p.tracks.map((t) => (t.source && !s.sources.some((k) => k.device === t.source!.device) ? { ...t, source: { ...t.source, off: true } } : t)) }));
-    const found = use(s.sources);
-    setExtras((all) => [...all.filter((x) => x.kind !== 'text'), ...s.texts.map((x) => ({ ...x, id: newId() }))]);
-    if (found < s.sources.length) ed.say(`${s.sources.length - found} source${s.sources.length - found > 1 ? 's' : ''} of "${s.name}" ${s.sources.length - found > 1 ? 'are' : 'is'} not connected now`);
-  };
+  const last = there(scenes.now.sources);
+  const addLast = () => { setChosen(null); setCutting(null); setPlaying(false); scenes.showNow(); };
 
   /* ---------- Record ---------- */
 
@@ -148,7 +139,9 @@ export function useRecord(ed: Editor) {
     const done = await studio.stop();
     if (!done) return;
     const { from, to } = done;
-    if (extras.length) change((p) => layExtras(p, extras, ed.library, from, to, TEXT));
+    const stretches = scenes.takeStretches();
+    if (stretches.length) change((p) => followScenes(p, from, to, stretches, ed.library, TEXT));
+    else if (extras.length) change((p) => layExtras(p, extras, ed.library, from, to, TEXT));
     ed.engine.seek(from);
     setPlaying(true);
     setChosen(null);
@@ -188,7 +181,7 @@ export function useRecord(ed: Editor) {
 
   return {
     settings, setSettings, facts, looking, look, advice, advised, useAdvice, counting, extras, editExtra, chosen, setChosen, cutting, setCutting, playing, setPlaying, paused, busy, has, tracks,
-    editSource, add, addText, addFiles, addWeb, remove, last, addLast, setups, saveSetup, dropSetup, useSetup, start, stop, press, edit, leave, remember, keys,
+    editSource, add, addText, addFiles, addWeb, remove, last, addLast, scenes, setExtras, start, stop, press, edit, leave, remember, keys,
   };
 }
 export type Record_ = ReturnType<typeof useRecord>;

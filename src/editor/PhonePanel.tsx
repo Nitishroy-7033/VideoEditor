@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { addShot, askForGaps, gapsOf, placeOf, removeShot, updateShot } from '../model/shots';
 import type { LivePhone } from './liveTools';
 import { PhoneDialog } from './PhoneDialog';
-import { Button, IconButton, Section } from './ui';
+import { Note, Button, IconButton, Section } from './ui';
 import { tc, type Editor } from './useEditor';
 
 export function PhonePanel({ ed }: { ed: Editor }) {
@@ -12,7 +12,7 @@ export function PhonePanel({ ed }: { ed: Editor }) {
   const can = !!window.desktop?.linkOpen;
   return (
     <div className="pad stack">
-      {!can && <p className="note">A phone can connect only to the desktop app.</p>}
+      {!can && <Note>A phone can connect only to the desktop app.</Note>}
       {can && <p className="hint">{phone ? `Connected with ${phone}` : link ? 'Ready. CreatorCam on your phone can connect now' : 'Connect CreatorCam on your phone to use this page.'}</p>}
       {can && <Button icon="phone" onClick={() => setAsking(true)}>{link ? 'Show the code' : 'Connect phone'}</Button>}
       {asking && <PhoneDialog ed={ed} onClose={() => setAsking(false)} />}
@@ -83,7 +83,7 @@ function LiveCameras({ ed }: { ed: Editor }) {
       {!studio.open && <Button icon="layout" onClick={() => studio.setOpen(true)}>Open the live studio</Button>}
       {!!studio.waiting && (
         <>
-          <p className="note">{studio.waiting === 1 ? 'One clip waits' : `${studio.waiting} clips wait`} for the original of the phone. Keep CreatorCam open near the computer.</p>
+          <Note>{studio.waiting === 1 ? 'One clip waits' : `${studio.waiting} clips wait`} for the original of the phone. Keep CreatorCam open near the computer.</Note>
           <Button icon="check" onClick={studio.stopWaiting}>Keep the live quality</Button>
         </>
       )}

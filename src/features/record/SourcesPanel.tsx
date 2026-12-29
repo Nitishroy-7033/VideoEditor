@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { Level } from '../../editor/LiveStudio';
 import { SOURCE_ICON, type Source, type SourceKind } from '../../editor/sources';
-import { Button, ColorField, IconButton, MenuItem, Pop, Row, Search, Segmented, Select, SliderRow, Switch, SwitchRow } from '../../editor/ui';
+import { Note, Button, ColorField, IconButton, MenuItem, Pop, Row, Search, Segmented, Select, SliderRow, Switch, SwitchRow } from '../../editor/ui';
 import type { Editor } from '../../editor/useEditor';
 import type { Track } from '../../model/project';
 import { isProgram } from './capture';
@@ -23,7 +23,6 @@ export function SourcesPanel({ ed, rec, live }: { ed: Editor; rec: Record_; live
   const extra = chosen && 'extra' in chosen ? extras.find((x) => x.id === chosen.extra) : undefined;
   const seen = tracks.filter((t) => t.source!.picture);
   const heard = tracks.filter((t) => !t.source!.picture);
-  const free = ed.studio.sources.filter((s) => (s.kind === 'mic' || (s.kind === 'sound' && !isProgram(s.id))) && !tracks.some((t) => t.source!.device === s.id));
   const on = heard.filter((t) => !t.source!.off).map((t) => t.source!.device);
   const twice = on.includes('sound:computer') && on.some(isProgram);
   const row = (t: Track) => {
@@ -39,25 +38,50 @@ export function SourcesPanel({ ed, rec, live }: { ed: Editor; rec: Record_; live
   };
   return (
     <section className="recview__side" aria-label="Sources">
-      <header className="screen__head"><h2>Sources</h2><span className="grow" /><Setups rec={rec} /><AddSource ed={ed} rec={rec} /></header>
+      <header className="screen__head"><h2>Sources</h2><span className="grow" /><AddSource ed={ed} rec={rec} /></header>
       <div className="recview__list">
-        <span className="caption recview__group">Picture</span>
-        {!seen.length && !extras.length && <p className="hint recview__none">Nothing yet. Add your screen or a camera.</p>}
-        {seen.map(row)}
-        {extras.map((x) => (
+        {/* One list of layers: the top row is the top layer. Sound has no place in the picture, so it is last. */}
+        {!tracks.length && !extras.length && <p className="hint recview__none">Nothing yet. Add a screen, a camera, a phone, a microphone, text or a picture.</p>}
+        {[...extras].reverse().map((x) => (
           <SourceRow key={x.id} verb={verb} icon={EXTRA_ICON[x.kind]} name={x.kind === 'text' ? x.text || 'Text' : x.name} active={extra === x} off={!!x.off} disabled={busy}
             onChoose={() => setChosen(extra === x ? null : { extra: x.id })} onOff={(on) => rec.editExtra(x.id, { off: !on })} />
         ))}
-        {/* Every sound source is always here, also before it is used, so nobody has to look for it. */}
-        <span className="caption recview__group">Sound</span>
+        {seen.map(row)}
         {heard.map(row)}
-        {free.map((s) => <SourceRow key={s.id} verb={verb} icon={SOURCE_ICON[s.kind]} name={s.name} active={false} off disabled={busy} onChoose={() => { if (!busy) rec.add(s); }} onOff={() => rec.add(s)} />)}
-        {twice && <p className="note">The sound of the computer has the programs in it too. Switch one of them off, else you hear it twice.</p>}
-        {!ed.studio.sources.some((x) => x.kind === 'mic') && <p className="hint recview__none">{ed.studio.looked ? 'No microphone found. Connect one and it appears here.' : 'Looking for microphones…'}</p>}
+        {twice && <Note>The sound of the computer has the programs in it too. Switch one of them off, else you hear it twice.</Note>}
       </div>
+      {(track?.source!.picture || extra) && <LayerMoves ed={ed} rec={rec} seen={seen} track={track} extra={extra} />}
       {track && <TrackSettings key={track.id} ed={ed} rec={rec} track={track} source={find(track)} />}
       {extra && <ExtraSettings key={extra.id} rec={rec} extra={extra} live={live} />}
     </section>
+  );
+}
+
+/** Up and down in the layers. Pictures and text over them move among their own kind: what lies over the picture stays over it. */
+function LayerMoves({ ed, rec, seen, track, extra }: { ed: Editor; rec: Record_; seen: Track[]; track?: Track; extra?: Extra }) {
+  const { extras } = rec;
+  const i = extra ? extras.length - 1 - extras.indexOf(extra) : seen.indexOf(track!);
+  const count = extra ? extras.length : seen.length;
+  const go = (by: -1 | 1) => {
+    if (extra) {
+      const a = extras.indexOf(extra), b = a - by;
+      const list = [...extras];
+      [list[a], list[b]] = [list[b], list[a]];
+      return rec.setExtras(list);
+    }
+    const other = seen[i + by];
+    ed.change((p) => {
+      const tracks = [...p.tracks];
+      const a = tracks.findIndex((t) => t.id === track!.id), b = tracks.findIndex((t) => t.id === other.id);
+      [tracks[a], tracks[b]] = [tracks[b], tracks[a]];
+      return { ...p, tracks };
+    }, 'layers');
+  };
+  return (
+    <div className="recview__set recview__layers">
+      <IconButton icon="up" label="One layer up" disabled={i < 1} onClick={() => go(-1)} />
+      <IconButton icon="down" label="One layer down" disabled={i >= count - 1} onClick={() => go(1)} />
+    </div>
   );
 }
 
@@ -114,27 +138,6 @@ function ExtraSettings({ rec, extra, live }: { rec: Record_; extra: Extra; live?
   );
 }
 
-/** Changes between sets of sources, as scenes do in other programs. */
-function Setups({ rec }: { rec: Record_ }) {
-  const [name, setName] = useState('');
-  const save = () => { if (!name.trim()) return; rec.saveSetup(name.trim()); setName(''); };
-  return (
-    <Pop label="Setups: sets of sources to change between" className="ibtn" arrow={false} button={<Icon name="layout" size={15} />} keepOpen>
-      <span className="pop__title">Setups</span>
-      {!rec.setups.length && <p className="hint pop__none">Keep these sources and their places under a name, like Tutorial or Podcast.</p>}
-      {rec.setups.map((s) => (
-        <div key={s.id} className="ownlayout">
-          <button type="button" role="menuitem" disabled={rec.busy} onClick={() => rec.useSetup(s)}><Icon name="layout" size={15} /> {s.name}</button>
-          <IconButton icon="trash" label={`Delete the setup ${s.name}`} size={13} onClick={() => rec.dropSetup(s.id)} />
-        </div>
-      ))}
-      <hr />
-      <input className="pop__name" aria-label="Name of the setup" placeholder="Name for what is here now" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key !== 'Escape') e.stopPropagation(); if (e.key === 'Enter') save(); }} />
-      <Button icon="plus" disabled={!name.trim() || !rec.tracks.length} onClick={save}>Save setup</Button>
-    </Pop>
-  );
-}
-
 const PAGES = ['screen', 'camera', 'sound', 'more'] as const;
 const PAGE_NAME = { screen: 'Screen', camera: 'Camera', sound: 'Sound', more: 'Media' };
 const ACCEPT: Record<Exclude<ExtraKind, 'text'>, string> = { image: 'image/*', slides: 'image/*', media: 'video/*,audio/*' };
@@ -184,6 +187,18 @@ function SourceChoices({ ed, rec, onFiles }: { ed: Editor; rec: Record_; onFiles
       </div>
     </>
   );
+  /** Windows as short rows with a small picture: many fit, and the names can be read. */
+  const lines = (title: string, list: Source[]) => !!list.length && (
+    <>
+      <span className="pop__title">{title}</span>
+      {list.map((s) => (
+        <button key={s.id} type="button" role="menuitem" className="recview__win" title={s.name} disabled={rec.busy} onClick={() => rec.add(s)}>
+          {pictures[s.id] ? <img src={pictures[s.id]} alt="" /> : <span className="recview__thumb"><Icon name="screen" size={14} /></span>}
+          <span>{s.name}</span>
+        </button>
+      ))}
+    </>
+  );
   const rows = (title: string, kind: SourceKind, none: string, programs = false) => {
     const all = sources.filter((s) => s.kind === kind && isProgram(s.id) === programs);
     return (
@@ -201,7 +216,7 @@ function SourceChoices({ ed, rec, onFiles }: { ed: Editor; rec: Record_; onFiles
         <>
           {cards('Whole screens', screens.filter(isWhole))}
           {windows.length > MANY && <Search value={find} label="Find a window" onChange={setFind} />}
-          {cards('Programs and games', windows.filter((s) => s.name.toLowerCase().includes(find.trim().toLowerCase())))}
+          {lines('Programs and games', windows.filter((s) => s.name.toLowerCase().includes(find.trim().toLowerCase())))}
           {window.desktop?.recordWeb && (
             <>
               <span className="pop__title">Page of the web</span>

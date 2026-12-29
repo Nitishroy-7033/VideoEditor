@@ -15,7 +15,7 @@ import { shapeOf } from '../model/reframe';
 import { subtitleTracks } from '../model/subtitles';
 import { getPlatform } from '../platform';
 import { PRESET_TILES } from '../data/catalog';
-import { Button, IconButton, NumField, Pop, Row, Section, Segmented, Select, SwitchRow } from './ui';
+import { Note, Button, IconButton, NumField, Pop, Row, Section, Segmented, Select, SwitchRow } from './ui';
 import { tc, type Editor } from './useEditor';
 
 export const SIZES = ['480', '720', '1080', '1440', '2160'] as const;
@@ -108,7 +108,7 @@ export function ExportForm({ ed, onNow }: { ed: Editor; onNow?(ids: string[]): v
           <Button icon="ratio" onClick={() => { set({ ratio: '' }); ed.change((p) => ({ ...p, ratio })); }}>Change to {ratio}</Button>
         </div>
       )}
-      {!!preset.most && longest > preset.most + 0.05 && <p className="note">{preset.full} takes up to {preset.most >= 120 ? `${preset.most / 60} minutes` : `${preset.most} seconds`}. This is {tc(longest, false)}.</p>}
+      {!!preset.most && longest > preset.most + 0.05 && <Note>{preset.full} takes up to {preset.most >= 120 ? `${preset.most / 60} minutes` : `${preset.most} seconds`}. This is {tc(longest, false)}.</Note>}
 
       <OwnPresets o={o} list={mine} set={(next) => { setOwn({ size: false, rate: false }); set(next); }} />
       <WhatRow ed={ed} />
@@ -145,9 +145,9 @@ export function ExportForm({ ed, onNow }: { ed: Editor; onNow?(ids: string[]): v
 
       <div className="exportform__end">
         {parts.length > 0 && <p className="dialog__facts">{parts.length > 1 && `${parts.length} files · `}{KINDS[o.kind].name} · {CODEC_NAME[o.codec]} · {w} × {h} · {tc(seconds, false)} · up to {sizeText(size)}</p>}
-        {cannot && <p className="note note--bad">This device cannot make a video of this size. Choose a smaller one.</p>}
-        {lost > 0 && <p className="note">{lost} file{lost > 1 ? 's are' : ' is'} missing, so {lost > 1 ? 'they' : 'it'} will not be in the video.</p>}
-        {ed.studio.waiting > 0 && <p className="note">{ed.studio.waiting === 1 ? 'One clip still waits' : `${ed.studio.waiting} clips still wait`} for the original of the phone. Now the video would have the live quality there.</p>}
+        {cannot && <Note bad>This device cannot make a video of this size. Choose a smaller one.</Note>}
+        {lost > 0 && <Note>{lost} file{lost > 1 ? 's are' : ' is'} missing, so {lost > 1 ? 'they' : 'it'} will not be in the video.</Note>}
+        {ed.studio.waiting > 0 && <Note>{ed.studio.waiting === 1 ? 'One clip still waits' : `${ed.studio.waiting} clips still wait`} for the original of the phone. Now the video would have the live quality there.</Note>}
         <div className="grid2">
           <Button icon="plus" disabled={!parts.length || cannot || asking} onClick={() => void add(false)}>Add to queue</Button>
           <Button icon="export" variant="primary" disabled={!parts.length || cannot || asking} onClick={() => void add(true)}>Export now</Button>
@@ -223,7 +223,7 @@ function Estimate({ o, ratio, size, takes, quality }: { o: Output; ratio: string
   return (
     <Section title="Estimate" closed>
       <dl className="exportform__facts">{facts.map(([k, v]) => <div key={k} style={{ display: 'contents' }}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      {free !== null && size > free && <p className="note note--bad">This may not fit on the disk.</p>}
+      {free !== null && size > free && <Note bad>This may not fit on the disk.</Note>}
     </Section>
   );
 }

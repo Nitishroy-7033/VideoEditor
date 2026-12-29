@@ -108,6 +108,7 @@ The phone layout and the home page on a phone make the small sizes larger by the
 | What a whole is made of, as the space on the device | `<ShareBar>`. Always with its list, so no color has to be guessed |
 | Finding | `<Search>` |
 | A menu | `<Pop>` with `<MenuItem>`, `<hr />` between groups, `pop__title` above a group. `<Pop>` draws the arrow itself: `arrow={false}` for a button with only an icon. Never add a second arrow by hand |
+| A line between panels that people drag to change their size | `<Divider axis value min max onChange>`, placed with `position: absolute` in its screen. Arrow keys move it too |
 | Pages in a panel | `<Tabs>` |
 | The tools of a screen, each in its own panel | `<ToolRail>`. It turns from a column into a row by itself |
 | A group in a panel | `<Section title onReset>`, with `closed` for things that are not needed often; label and control: `<Row>` |
@@ -117,7 +118,7 @@ The phone layout and the home page on a phone make the small sizes larger by the
 | Something visual to choose | `card-btn` in `cards` |
 | A few large actions in a group | `card-btn` in `cards cards--2`, with what it does in `<small>` |
 | A message | `ed.say(text)` yellow notice, `ed.say(text, true)` with a green dot |
-| A message inside a panel | `note`, `note note--bad` |
+| A message inside a panel | `<Note>`, `<Note bad>` when something did not work |
 
 Every panel has the same build: a head strip (`panel-head`, `screen__head` or tabs), then the content with 12 around it.
 

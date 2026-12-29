@@ -5,7 +5,7 @@ import { changePart, dropPart, newPart, PART_KINDS, placePart, twinPart, withPar
 import { noAuto, ratioValue, type Item } from '../model/project';
 import { LOG_KNEE, spaceOf, SPACES } from '../model/spaces';
 import { MasksSection, START_BRUSH } from './maskPanels';
-import { Button, MenuItem, Pop, Row, Section, Select, SliderRow, SortList } from './ui';
+import { Note, Button, MenuItem, Pop, Row, Section, Select, SliderRow, SortList } from './ui';
 import { keyedOf, type Editor } from './useEditor';
 
 /* ---------- Split toning ---------- */
@@ -112,7 +112,7 @@ export function FilmSections({ ed, item }: { ed: Editor; item: Item }) {
 export function PartNote({ ed }: { ed: Editor }) {
   const lens = ed.item?.lens;
   if (!lens) return null;
-  return <p className="note colorsoff">These colors are only for "{lens.parts.find((p) => p.id === lens.id)?.name}". <button type="button" className="link" onClick={() => ed.openPart(null)}>Back to the whole picture</button></p>;
+  return <Note className="colorsoff">These colors are only for "{lens.parts.find((p) => p.id === lens.id)?.name}". <button type="button" className="link" onClick={() => ed.openPart(null)}>Back to the whole picture</button></Note>;
 }
 
 /** The list of the parts, and the masks of the open one. The other color tools work on the open part. */
