@@ -1,6 +1,6 @@
 {
   "name": "video-editor",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Cross-platform video editor: one React UI for desktop (Electron) and Android (Capacitor)",
   "main": "electron/main.cjs",
   "type": "module",
