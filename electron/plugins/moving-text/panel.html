@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Moving text</title>
+<style>
+  body { margin: 12px; background: var(--panel); color: var(--text); font: 12px Inter, system-ui, sans-serif; }
+  label { display: block; padding: 6px 0; color: var(--text-2); }
+  input[type=checkbox] { accent-color: var(--value); }
+  label.check { display: flex; align-items: center; gap: 8px; color: var(--text); }
+  textarea { display: block; box-sizing: border-box; width: 100%; height: 72px; margin-top: 4px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--inset); color: var(--text); font: inherit; resize: vertical; }
+  input[type=range] { display: block; width: 100%; margin: 6px 0 0; accent-color: var(--value); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  p { color: var(--text-3); }
+</style>
+<label>Text <textarea id="words" maxlength="1000"></textarea></label>
+<label>Speed <input type="range" id="speed" min="40" max="500" step="10"></label>
+<label class="check"><input type="checkbox" id="top"> At the top</label>
+<p>Add it in Sources: Add, Media, From plugins.</p>
+<script src="/oneclick.js"></script>
+<script>
+  const field = (id) => document.getElementById(id);
+  const START = { words: 'Welcome to the stream', speed: 160, top: false };
+  field('words').onchange = () => oneclick.save({ words: field('words').value.replace(/\s+/g, ' ') });
+  field('speed').oninput = () => oneclick.save({ speed: Number(field('speed').value) });
+  field('top').onchange = () => oneclick.save({ top: field('top').checked });
+  oneclick.on('settings', (settings) => {
+    const now = { ...START, ...settings };
+    if (document.activeElement !== field('words')) field('words').value = now.words;
+    if (document.activeElement !== field('speed')) field('speed').value = now.speed;
+    field('top').checked = now.top;
+  });
+</script>

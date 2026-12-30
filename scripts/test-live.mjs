@@ -69,8 +69,8 @@ try {
 
   // Two platforms, and a third one that cannot be reached.
   const add = async (name, port) => {
-    await panel.getByRole('button', { name: 'Add a platform' }).click();
-    await page.getByRole('menuitem', { name: 'Other' }).click();
+    await panel.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('radio', { name: 'Other' }).click();
     const form = page.getByRole('form', { name: 'Add Other' });
     await form.getByLabel('Name').fill(name);
     await form.getByLabel('Address').fill('https://wrong');
@@ -175,8 +175,10 @@ try {
   await page.waitForTimeout(500);
   await panel.getByRole('switch', { name: 'Go live on Two' }).click();
   await panel.getByRole('switch', { name: 'Go live on Gone' }).click();
-  await panel.getByRole('radio', { name: 'Shape: Tall' }).click();
+  await panel.getByRole('button', { name: 'Stream settings' }).click();
+  await page.getByRole('region', { name: 'Stream settings' }).getByRole('radio', { name: 'Shape: Tall' }).click();
   await shot('settings');
+  await page.locator('.dv-tab', { hasText: 'Where to' }).click();
   // A second scene with the camera. The first one goes on without it, and the second is chosen while live.
   const scenes = page.locator('section[aria-label="Scenes"]');
   await scenes.getByRole('option', { selected: true }).click({ button: 'right' });
@@ -190,7 +192,14 @@ try {
   await page.getByRole('menuitem', { name: 'Yes, record it too' }).click();
   await bar.locator('.recbar__time').waitFor();
   await page.waitForTimeout(3000);
+  // Studio mode: the scene is made ready beside the live one, then switched to.
+  await scenes.getByRole('button', { name: /^Studio mode/ }).click();
   await scenes.getByRole('option', { name: /copy/ }).click();
+  await page.getByText(/^Next: /).waitFor();
+  await page.waitForTimeout(1000);
+  await shot('studio');
+  await page.getByRole('button', { name: 'Switch', exact: true }).click();
+  await scenes.getByRole('button', { name: /^Studio mode/ }).click();
   await page.waitForTimeout(4000);
   await shot('tall');
   await bar.getByRole('button', { name: 'End the stream' }).click();
@@ -213,6 +222,44 @@ try {
   assert.equal(parts.filter((i) => i.track === 'Audio 1').length, 1, 'the sound of both scenes is one clip');
   assert.equal(parts.filter((i) => i.track === 'Text').length, 2, 'each scene laid its own text for its part');
   assert.equal(parts.length, 3, 'nothing else: the camera was not on at the start');
+  // A break: the first click asks for its scene and links it, the end goes back. The scene of the break has no camera.
+  const four = join(own, 'four.mkv');
+  servers.push(serve(PORT, four));
+  await page.waitForTimeout(500);
+  const shownNow = () => scenes.getByRole('option', { selected: true }).innerText();
+  const usual = await shownNow();
+  await bar.getByRole('button', { name: 'Go live' }).click();
+  await page.getByRole('menuitem', { name: 'No, only go live' }).click();
+  await bar.locator('.recbar__time').waitFor();
+  const began = Date.now();
+  await page.waitForTimeout(3000);
+  await bar.getByRole('button', { name: 'Break', exact: true }).click();
+  await shot('break-ask');
+  await page.getByRole('menu').getByRole('menuitem').first().click();
+  await bar.getByRole('button', { name: 'End break' }).waitFor();
+  await bar.getByRole('button', { name: 'Unmute' }).waitFor(); // the break muted it
+  assert.notEqual(await shownNow(), usual, 'the scene of the break is shown');
+  await page.waitForTimeout(3500);
+  const paused = (Date.now() - began) / 1000 - 1;
+  await shot('break');
+  await bar.getByRole('button', { name: 'End break' }).click();
+  await bar.getByRole('button', { name: 'Mute', exact: true }).waitFor();
+  assert.equal(await shownNow(), usual, 'back to the scene from before');
+  await shot('break-linked');
+  // Linked now: one click is enough. A scene chosen by hand ends the break too.
+  await bar.getByRole('button', { name: 'Break', exact: true }).click();
+  await bar.getByRole('button', { name: 'End break' }).waitFor();
+  await scenes.getByRole('option', { name: /copy/ }).click();
+  await bar.getByRole('button', { name: 'Break', exact: true }).waitFor();
+  await bar.getByRole('button', { name: 'Mute', exact: true }).waitFor();
+  await page.waitForTimeout(3000);
+  await bar.getByRole('button', { name: 'End the stream' }).click();
+  await page.getByRole('menuitem', { name: 'End it now' }).click();
+  await bar.getByRole('button', { name: 'Go live' }).waitFor({ timeout: 40000 });
+  await over(servers[3]);
+  const rest = { usual: pixel(1, 540, 850, four), paused: pixel(paused, 540, 850, four) };
+  console.log(rest);
+  assert.ok(rest.usual[1] > 100 && Math.max(...rest.paused) < 40, 'viewers see the scene of the break');
   // The key is nowhere in plain text.
   const kept = join(own, 'data', 'live-platforms.json');
   assert.ok(existsSync(kept) && !readFileSync(kept, 'utf8').includes(KEY));

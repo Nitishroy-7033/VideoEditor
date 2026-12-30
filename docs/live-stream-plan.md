@@ -88,7 +88,9 @@ A recording that was cut off by a crash stays on the disk, and comes back on the
 
 ## Settings and folders
 
-The settings have a page Recording and a page Live when the record workspace is open. The old recording dialog is gone; its button opens the settings on Recording. The live panel keeps the platforms, the quality and the shape, and has "More live settings".
+The settings have a page Recording and a page Live when the record workspace is open. The old recording dialog is gone; its button opens the settings on Recording. The panel Where to has only the platforms, and Add opens a window that asks for everything a platform needs. The panel Stream settings has the quality and the shape, and "More live settings".
+
+The Break button is in the bar while it is live. The first click asks for the scene of the break and links it. A break shows that scene and mutes the microphones in the stream (Settings > Live > Break). End break, or another scene chosen by hand, ends it and lets the microphones be heard again, unless they were muted before. The recording of each source keeps its sound during a break.
 
 Settings > Storage has two folders, chosen once (desktop only):
 
@@ -186,4 +188,6 @@ Not tested: a real platform, RTMPS up to the first picture, streams longer than 
 
 ## Not in this plan
 
-Sign-in with YouTube or Meta, chat in the app, fades between setups, guests over the internet, a wide and a tall picture at the same time, live from Android.
+Sign-in with YouTube or Meta, chat in the app, fades between setups, guests over the internet, live from Android.
+
+A wide and a tall picture at the same time came later, as the plugin Output formats: see `docs/output-formats/plan.md`.

@@ -1,0 +1,17 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Clock</title>
+<style>
+  body { margin: 0; height: 100vh; display: flex; align-items: flex-start; justify-content: flex-end; font: 600 96px system-ui, sans-serif; color: white; }
+  div { margin: 48px; padding: 16px 40px; border-radius: 24px; background: rgb(0 0 0 / .55); font-variant-numeric: tabular-nums; }
+</style>
+<div id="time"></div>
+<script>
+  // A source has `oneclick` from the start. Its background is clear.
+  let how = {};
+  const show = () => {
+    document.getElementById('time').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', ...(how.seconds && { second: '2-digit' }), hour12: !how.day24 });
+  };
+  oneclick.on('settings', (settings) => { how = { day24: true, seconds: true, ...settings }; show(); });
+  setInterval(show, 250);
+</script>

@@ -90,7 +90,7 @@ try {
   await scenes.getByRole('option', { name: /^Scene/ }).click();
   await scenes.getByRole('option', { name: /^Scene/, selected: true }).waitFor();
   await shot('scenes');
-  await page.waitForFunction((n) => document.querySelectorAll('.srcrow .studio__level').length >= n, HELPER ? 4 : 3);
+  await page.waitForFunction((n) => document.querySelectorAll('.srcrow .level').length >= n, HELPER ? 4 : 3);
   await page.waitForTimeout(1500);
   await shot('ready');
   // The app looks at the computer, and one click uses what fits it. Then one value by hand.
@@ -108,7 +108,7 @@ try {
   await shot('settings-tracks');
   await set.getByRole('combobox', { name: 'Output resolution' }).click();
   await page.locator('[role=listbox] [data-value="720"]').click();
-  await set.getByRole('radio', { name: 'Frames a second: 60' }).or(set.getByRole('radio', { name: '60' })).first().click();
+  await set.getByRole('radio', { name: 'Frames a second: 60', exact: true }).click(); // the bundles above have a 60 in their names too
   await shot('settings-picture');
   await set.getByRole('button', { name: 'Close' }).click();
   await page.waitForTimeout(2500); // a camera with another size opens again

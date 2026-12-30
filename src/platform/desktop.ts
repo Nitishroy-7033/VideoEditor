@@ -17,6 +17,38 @@ export interface LivePlatform { id: string; kind: 'youtube' | 'instagram' | 'fac
 export type LiveState = 'connecting' | 'live' | 'again' | 'failed';
 export interface LiveLook { id: string; state: LiveState; /** Bytes that wait. */ waiting: number; /** Bytes sent in the last second. */ out: number; dropped: number }
 
+/** A slider of a plugin. The same as EffectValue of the catalog. */
+interface PluginValue { key: string; label: string; min: number; max: number; normal: number; part?: true }
+interface PluginThing { id: string; name: string }
+interface PluginFile extends PluginThing { file: string }
+/** What a plugin adds, after electron/plugin-check.cjs looked at it. The files are read from `plugin://<id>/<file>`. */
+export interface PluginThings {
+  effects: (PluginFile & { group: string; values: PluginValue[]; amount?: number; both?: true; people?: true })[];
+  moves: PluginFile[];
+  looks: (PluginFile & { kind: 'creative' | 'log' | 'technical' })[];
+  sounds: (PluginFile & { values: PluginValue[]; amount?: number })[];
+  sources: PluginFile[];
+  panels: PluginFile[];
+  platforms: (PluginThing & { server: string; mbit: number; tallest: number; help: string })[];
+  /** Parts of the app that are only there with this plugin. */
+  parts: PluginThing[];
+}
+/** A workspace of the app. A plugin is used in one of them or in both. */
+export type Place = 'record' | 'edit';
+/** A plugin of the app. `on`: it is loaded now. `wanted`: it is switched on. `can`: where it is able to work. `places`: where people use it, nothing when it is off. */
+export interface PluginInfo {
+  id: string; name: string; about: string; on: boolean; wanted: boolean; errors: string[]; can: Place[]; places: Place[];
+  /** Another number after each loading. */ stamp: number; icon: string | null;
+  program: 'none' | 'off' | 'starting' | 'on' | 'failed' | 'ended'; /** Why the program does not run. */ why: string; things: PluginThings | null;
+}
+/** `safe`: why no plugin is loaded. `next`: the next start is without plugins. */
+export interface PluginList { plugins: PluginInfo[]; safe: null | 'asked' | 'crash'; next: boolean }
+/** An answer of the main process, or a text for people that says why not. */
+export type Answer<T = unknown> = { value: T; error?: undefined } | { error: string; value?: undefined };
+export type PluginNews = { is: 'list' } | { is: 'say'; text: string } | { is: 'tell'; id: string; kind: string; value: unknown };
+/** The remote control in the language of obs-websocket. `hosts`: the addresses of this computer that tools can use. */
+export interface RemoteState { on: boolean; port: number; password: string; network: boolean; running: boolean; count: number; why: string; hosts: string[] }
+
 interface DesktopBridge {
   saveOpen(name: string): Promise<number | null>;
   saveFolder(names: string[]): Promise<number[] | null>;
@@ -69,9 +101,15 @@ interface DesktopBridge {
   screenPictures(): Promise<{ id: string; picture: string }[]>;
   /** Opens a page of the web in its own window, to be recorded. Null: it cannot be opened. */
   recordWeb(address: string): Promise<{ id: string; name: string } | null>;
+  /** Draws a page of the web away from the screen, with a clear background. Null: it cannot be opened. */
+  pageOpen?(address: string): Promise<number | null>;
+  pageClose(id: number): void;
+  /** Each new picture of an open page: BGRA, from the top left. Only for one listener: when it returns, the page sends its next picture. */
+  onPageFrame(cb: (id: number, width: number, height: number, data: Uint8Array) => void): () => void;
   /** While the record view is open its keys work in every program. `hide`: the app is not seen in a recording. */
   recordView(state: { open: boolean; hide: boolean }): void;
-  onRecordKey(cb: (what: 'record' | 'pause') => void): () => void;
+  /** `sceneN`: the key for the scene with this number, from 1. */
+  onRecordKey(cb: (what: 'record' | 'pause' | 'mark' | 'next' | `scene${number}`) => void): () => void;
   /** The programs that have sound now. */
   /** What this computer is and how busy it is now. `card`: the pixels a second that the graphics card writes. Takes about three seconds. */
   systemFacts?(): Promise<{ card: number | null; processor: string; cores: number; memory: number; busy: number; battery: boolean; screens: { width: number; height: number }[] }>;
@@ -93,15 +131,35 @@ interface DesktopBridge {
   /** Opens the page of the platform on which the key is found. */
   livePage(kind: LivePlatform['kind']): void;
   /** False when none of them has a key, or a stream runs already. */
-  liveStart(ids: string[], facts: { width: number; height: number; fps: number; bits: number; sound: number }): Promise<boolean>;
-  liveHead(kind: 'video' | 'audio', data: Uint8Array): void;
+  /** `delay`: seconds that the viewers see it later. */
+  liveStart(ids: string[], facts: { /** The pictures that are sent, and the platforms of each one. */ outputs: { id: string; width: number; height: number; bits: number; ids: string[] }[]; fps: number; sound: number; delay?: number }): Promise<boolean>;
+  liveHead(kind: 'video' | 'audio', data: Uint8Array, out?: string): void;
   /** `time` in milliseconds. */
-  liveSend(kind: 'video' | 'audio', whole: boolean, time: number, data: Uint8Array): void;
-  liveBits(bits: number): void;
+  liveSend(kind: 'video' | 'audio', whole: boolean, time: number, data: Uint8Array, out?: string): void;
+  liveBits(bits: number, out?: string): void;
   liveAgain(id: string): void;
   liveStop(ids: string[]): Promise<void>;
   onLive(cb: (what: { id: string; state: LiveState; why: string } | { look: LiveLook[] }) => void): () => void;
   onUpdate(cb: (state: UpdateState) => void): () => void;
+  /** Answers what plugins and the remote control want to be done in the studio. */
+  onStudioAsk?(answer: (what: string, args: unknown[]) => Promise<Answer>): () => void;
+  /** What the studio looks like now. Null: the record view is closed. */
+  studioState?(state: object | null): void;
+  pluginsList?(): Promise<PluginList>;
+  /** Where a plugin works. With no place it is switched off. */
+  pluginPlaces?(id: string, places: Place[]): Promise<Answer<Place[]>>;
+  pluginSwitch?(id: string, on: boolean): Promise<Answer>;
+  /** Starts the program of a plugin again. */
+  pluginAgain?(id: string): Promise<Answer>;
+  /** The next start is without plugins. */
+  pluginsSafe?(on: boolean): Promise<boolean>;
+  /** A panel of this plugin asks for something. */
+  pluginAsk?(id: string, is: string, body: object): Promise<Answer>;
+  onPlugins?(cb: (news: PluginNews) => void): () => void;
+  remoteState?(): Promise<RemoteState>;
+  /** `password: true` makes a new one. */
+  remoteSet?(next: Partial<Pick<RemoteState, 'on' | 'port' | 'network'>> & { password?: true }): Promise<RemoteState>;
+  onRemote?(cb: (state: RemoteState) => void): () => void;
   /** Only from the sites of the online search. */
   soundGet(url: string): Promise<{ type: string; data: Uint8Array<ArrayBuffer> }>;
 }

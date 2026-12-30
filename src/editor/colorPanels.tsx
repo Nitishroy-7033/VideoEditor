@@ -7,12 +7,13 @@ import {
   addPoint, ALL_CURVES, cleanGrade, curveReader, curveShapes, FALSE_COLORS, gradeChange, HUE_CURVES, hueReader, isHueCurve, isIdle, isLevelCurve, LEVEL_CURVES, movePoint, NO_GRADE, removePoint, SKIN, startCurve, takesAllColors, takesGrade, toHsl, ungraded, VALUE_CURVES, withCurve,
   type CurveKey, type Grade, type Only, type Point,
 } from '../model/grade';
-import { LUT_GROUPS, READY_LOOKS, type LutKind } from '../model/lut';
+import { LUT_GROUPS, plugLooks, READY_LOOKS, type LutKind } from '../model/lut';
 import { hasColors, noAuto, NO_WHEEL, NO_WHEELS, posed, type Adjust, type Item, type Wheel, type Wheels } from '../model/project';
 import { Note, PinGroup, Button, IconButton, Keyable, KeyButton, MenuItem, NumField, PointCurve, Pop, Range, Section, Segmented, SliderRow, SpanRow, SwitchRow, type Keyed, type Scale } from './ui';
 import { kelvinOf, pivotOf, STOPS, temperatureOf } from '../model/light';
 import { CameraSection, FilmSections, KneeRow, PartNote, PartsTool, ToningSections } from './gradePanels';
 import { token } from './look';
+import { usePlugins } from './usePlugins';
 import { keyedOf, tc, useTimeIf, type Editor } from './useEditor';
 
 /* ---------- The tools ---------- */
@@ -339,14 +340,16 @@ function LutList({ ed, item, thumb, others }: { ed: Editor; item: Item; thumb?: 
   const file = useRef<HTMLInputElement>(null);
   const [shown, setShownNow] = useState(lastShown);
   const setShown = (s: Shown) => { lastShown = s; setShownNow(s); };
-  const all = [...READY_LOOKS, ...luts];
+  usePlugins();
+  const plugs = plugLooks();
+  const all = [...READY_LOOKS, ...plugs, ...luts];
   const pictures = useLutPictures(thumb, all.map((l) => l.id));
   const own = luts.find((l) => l.id === lut?.id);
   const choose = (id: string) => ed.edit(id === lut?.id
     ? { ...noAuto(item, 'grade.lut'), grade: cleanGrade(others) }
     : { grade: { ...others, lut: { id, amount: lut?.amount ?? 1 } } });
   const fits = (l: { id: string; kind?: LutKind }) => (shown === 'all' ? true : shown === 'liked' ? favorites.includes(l.id) : (l.kind ?? 'creative') === 'creative' === (shown === 'creative'));
-  const groups = [['Your LUTs', luts] as const, ...LUT_GROUPS.map((g) => [g, READY_LOOKS.filter((l) => l.group === g)] as const)]
+  const groups = [['Your LUTs', luts] as const, ...[...new Set(plugs.map((l) => l.group))].map((g) => [g, plugs.filter((l) => l.group === g)] as const), ...LUT_GROUPS.map((g) => [g, READY_LOOKS.filter((l) => l.group === g)] as const)]
     .map(([name, list]) => [name, (list as readonly { id: string; name: string; kind?: LutKind }[]).filter(fits)] as const).filter(([, list]) => list.length);
   const save = () => { const f = colorsAsFile(item.name.replace(/\.[^.]+$/, '')); if (f) void ed.saveAs(f.name, new Blob([f.text], { type: 'text/plain' })); };
   return (

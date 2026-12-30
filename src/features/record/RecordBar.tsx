@@ -2,11 +2,11 @@
 import { Icon } from '../../components/Icon';
 import { PauseButton, Since, TimeLeft } from '../../editor/LiveStudio';
 import { PlayButton } from '../../editor/DesktopEditor';
-import { Button, NumField, Pop, Row, Segmented } from '../../editor/ui';
+import { Button, IconButton, NumField, Pop, Row, Segmented } from '../../editor/ui';
 import type { Editor } from '../../editor/useEditor';
 import { settingsPageNext } from '../../editor/SettingsPage';
-import { RECORD_KEY } from './keys';
-import { LEAST, MOST, QUALITIES } from './quality';
+import { MARK_KEY, RECORD_KEY } from './keys';
+import { FRAMES, LEAST, MOST, QUALITIES } from './quality';
 import type { Record_ } from './useRecord';
 
 export function RecordBar({ ed, rec }: { ed: Editor; rec: Record_ }) {
@@ -18,6 +18,7 @@ export function RecordBar({ ed, rec }: { ed: Editor; rec: Record_ }) {
       <div className="recbar" role="group" aria-label="Recording">
         <span className={`recbar__time ${rec.paused ? 'is-paused' : ''}`}><i />{running && <Since clock={running.clock} />}{rec.paused && <span className="caption">Paused</span>}</span>
         <PauseButton ed={ed} />
+        <IconButton icon="bookmark" label={`Mark this moment for the editor (${MARK_KEY})`} onClick={rec.mark} />
         <Button variant="danger" icon="stop" disabled={saving} onClick={() => void rec.stop()}>{saving ? 'Adding the recording…' : 'Stop'}</Button>
         <span className="grow" />
         {lost > 0 && <span className="studio__warn" title="Close other programs, choose 30 frames, or record fewer sources">Too slow: {lost} pictures left out</span>}
@@ -52,7 +53,7 @@ function QualityChoice({ ed, rec }: { ed: Editor; rec: Record_ }) {
           <Segmented label="Quality" options={QUALITIES.map(([id]) => id)} value={settings.quality} render={(v) => QUALITIES.find(([id]) => id === v)![1]} onChange={(quality) => setSettings({ quality })} />
           <p className="hint">{about}.</p>
           {settings.quality === 'custom' && <Row label="Amount"><NumField label="Megabits a second" unit="Mbit/s" min={LEAST} max={MOST} value={settings.mbit} onChange={(mbit) => setSettings({ mbit })} /></Row>}
-          <Row label="Frames"><Segmented label="Most frames a second" options={['30', '60']} value={String(settings.fps)} onChange={(v) => setSettings({ fps: v === '30' ? 30 : 60 })} /></Row>
+          <Row label="Frames"><Segmented label="Most frames a second" options={FRAMES.map(String)} value={String(settings.fps)} onChange={(v) => setSettings({ fps: FRAMES.find((x) => String(x) === v) })} /></Row>
         </div>
       </Pop>
       <Button icon="settings" disabled={rec.busy} onClick={() => { settingsPageNext('Recording'); ed.setAdjusting(true); }}>Recording settings</Button>

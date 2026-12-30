@@ -10,12 +10,18 @@ const { createFolders, keepIn } = require('./folders.cjs');
 const { setUpRecord, controlsWindow } = require('./record.cjs');
 const { setUpCapture } = require('./capture.cjs');
 const { setUpLive } = require('./live.cjs');
+const { setUpPages } = require('./pages.cjs');
+const { setUpChat } = require('./chat.cjs');
+const { setUpStudio } = require('./studio.cjs');
+const { setUpPlugins } = require('./plugins.cjs');
+const { setUpRemote } = require('./remote.cjs');
 
 const DIST = path.join(__dirname, '..', 'dist');
 
 // A page from file:// has no real origin, so storage, the microphone and the canvas are limited there.
 protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
+  { scheme: 'plugin', privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true } },
 ]);
 
 let win;
@@ -25,6 +31,11 @@ require('./system.cjs').setUpSystem();
 const { addExport, setUpRecentExports } = require('./recentExports.cjs');
 setUpRecentExports();
 const live = setUpLive();
+setUpChat();
+const studio = setUpStudio(() => win);
+const plugins = setUpPlugins({ getWin: () => win, studio, busy: () => live.running() || !!recordings?.running() });
+const pages = setUpPages(plugins.isPage);
+const remote = setUpRemote({ getWin: () => win, studio });
 
 function createWindow() {
   win = new BrowserWindow({
@@ -49,6 +60,7 @@ function createWindow() {
     const here = new URL(win.webContents.getURL());
     // The page of a sound opens in the browser of the computer.
     if (fromSoundSite(url)) { void shell.openExternal(url); return { action: 'deny' }; }
+    if (url === GET_PHONE_APP) { void shell.openExternal(url); return { action: 'deny' }; }
     if (own.protocol !== here.protocol || own.host !== here.host || !own.pathname.endsWith('/popout.html')) return { action: 'deny' };
     return { action: 'allow', overrideBrowserWindowOptions: controlsWindow(frameName) ?? { frame: true, title: 'OneClick', autoHideMenuBar: true, backgroundColor: '#131414', minWidth: 260, minHeight: 200 } };
   });
@@ -195,6 +207,9 @@ ipcMain.handle('save-free', async (_e, id) => {
 
 ipcMain.on('save-reveal', (_e, id) => { if (saves.has(id)) shell.showItemInFolder(saves.get(id).path); });
 
+/** The page of CreatorCam. The same as GET_APP in src/editor/PhoneDialog.tsx. */
+const GET_PHONE_APP = 'https://github.com/Nitishroy-7033/CreatorCam/releases/latest';
+
 /** The sites of the online search for sounds. The same list is in src/model/sounds.ts. */
 function fromSoundSite(url) {
   try { const u = new URL(url); return u.protocol === 'https:' && /(^|\.)(freesound\.org|jamendo\.com|wikimedia\.org)$/.test(u.hostname); } catch { return false; }
@@ -220,6 +235,9 @@ app.on('will-quit', () => {
   record.close();
   capture.close();
   void live.close();
+  pages.close();
+  plugins.close();
+  remote.close();
   for (const { handle, part } of saves.values()) {
     if (!handle) continue;
     try { fs.closeSync(handle.fd); fs.rmSync(part, { force: true }); } catch { /* nothing more to do while closing */ }

@@ -89,7 +89,7 @@ The phone layout and the home page on a phone make the small sizes larger by the
 | Button with words | `<Button>`: `soft`, `primary` (one for each view), `danger` |
 | Button with an icon | `<IconButton icon label>`. The label is required: it is the tooltip and what a screen reader says |
 | On or off | `<Switch>`, with its label `<SwitchRow>` |
-| One of 2 to 4 | `<Segmented>` |
+| One of 2 to 4 | `<Segmented>`. 5 only with one short word each, as the kinds of sources |
 | One of many | `<Select>`, with `fonts` to show every font in its own letters. It opens its own list, not the one of the computer: check mark on the chosen one, a search field from 10 choices |
 | An amount | `<SliderRow>` with a number box, `<Range>` alone |
 | An amount with a number of its own, as kelvin or stops | `scale` on `<SliderRow>`: the box shows it, the slider keeps its value |
@@ -99,6 +99,7 @@ The phone layout and the home page on a phone make the small sizes larger by the
 | Things that work one after the other, as effects or masks | `<SortList>`: drag to sort, a switch and a menu for each row |
 | An exact number | `<NumField>` |
 | Two numbers of one thing, as X and Y | `<PairRow label>` with two `<NumField>` |
+| Two numbers with words, as Left and Right | `<PairRow names={[...]}>`: the words get one width, so the boxes stand in line |
 | Reset of one value | `normal` on `<SliderRow>`, `onReset` on `<PairRow>` and `<Row>`. Every row of a group ends with the diamond column, then the reset column, in line with the reset in the head of the group. `<Row tools>` keeps both columns empty |
 | A time, as the start of a subtitle | `<TimeField label>`: minutes, seconds and hundredths, to type or to drag |
 | A number to drag, outside these controls | `<ScrubText>` around its label, `<ScrubTime>` for the time of the playhead, or `useScrub` for your own |
@@ -107,6 +108,8 @@ The phone layout and the home page on a phone make the small sizes larger by the
 | Actions with only an icon that belong together, over the whole width | `<IconRow label>` with `<IconButton variant="soft">` |
 | Keyframes for a value of a clip | `keyed={keyedOf(ed, item, 'path')}` on the control. For anything without this option: `<Keyable>` around it, or `<KeyButton>` |
 | A gradient | `<GradientField>`. The dots on the strip are its colors, a click on the strip adds one |
+| The volume in a sound mixer | `<Range fader>`, also with `look="vertical"`. The mark in the middle is the normal volume |
+| How loud a sound is now | `<LevelMeter read>`, with `scale` for the dB numbers. It draws by itself with every picture of the screen, so never put a loudness into React state |
 | What a whole is made of, as the space on the device | `<ShareBar>`. Always with its list, so no color has to be guessed |
 | Finding | `<Search>` |
 | A menu | `<Pop>` with `<MenuItem>`, `<hr />` between groups, `pop__title` above a group. `<Pop>` draws the arrow itself: `arrow={false}` for a button with only an icon. Never add a second arrow by hand |

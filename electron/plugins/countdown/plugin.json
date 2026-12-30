@@ -1,0 +1,10 @@
+{
+  "id": "oneclick.countdown",
+  "name": "Countdown",
+  "version": "1.0.0",
+  "api": 1,
+  "by": "OneClick",
+  "about": "A break timer over the picture, with your words above it. Its panel starts and stops it.",
+  "sources": [{ "id": "countdown", "name": "Countdown", "page": "countdown.html" }],
+  "panels": [{ "id": "timer", "name": "Countdown", "page": "panel.html" }]
+}

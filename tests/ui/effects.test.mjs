@@ -71,6 +71,33 @@ describe('effects', { concurrency: 3 }, () => {
     await app.healthy();
   });
 
+  test('chroma key on an effect layer: the background of the project shows, the same in the file', async () => {
+    const app = await openApp(browser, { files: ['green.mp4'] });
+    await app.page.evaluate(async () => {
+      const { newItem } = await import('/src/model/project.ts');
+      const { newEffect } = await import('/src/model/effects.ts');
+      const e = window.editor;
+      e.setSettings({ exportShort: 360, exportFps: 30, previewShort: 360, autoQuality: false });
+      const track = e.project.tracks.find((t) => t.kind === 'effect').id;
+      const layer = (name, at, more) => newItem({ type: 'effect', name, track, at, end: 1, effects: [newEffect('key')], ...more });
+      const left = { id: 'm', name: 'Mask 1', how: 'add', shape: 'rect', x: 0.25, y: 0.5, w: 0.5, h: 1, turn: 0, feather: 0, invert: false };
+      e.change((p) => ({ ...p, background: { kind: 'color', color: '#2040C0' }, items: [...p.items, layer('whole', 0), layer('half', 1, { opacity: 0.5 }), layer('masked', 2, { masks: [left] })] }));
+    });
+    const blue = [32, 64, 192];
+    const green = [0, 177, 64];
+    const mixed = blue.map((v, i) => (v + green[i]) / 2);
+    const looks = [[0.5, 0.1, blue], [0.5, 0.9, blue], [1.5, 0.1, mixed], [2.5, 0.1, blue], [2.5, 0.9, green]];
+    for (const [time, x, want] of looks) {
+      await app.ed((e, t) => e.engine.seek(t), time);
+      let got = await app.color(x, 0.5);
+      for (let i = 0; i < 40 && !alike(got, want, 14); i++) got = await app.color(x, 0.5); // the video needs a moment to get there
+      assert.ok(alike(got, want, 14), `preview at ${time} s: ${got}, not ${want}`);
+    }
+    const file = await export_(app);
+    for (const [time, x, want] of looks) assert.ok(alike(pixel(file, time, x, 0.5), want, 20), `file at ${time} s: ${pixel(file, time, x, 0.5)}, not ${want}`);
+    await app.healthy();
+  });
+
   test('a person is cut out and the background is blurred, also in the exported file', async (t) => {
     if (!person) return t.skip('no picture of a person');
     const app = await openApp(browser, { files: ['face.mp4'] });

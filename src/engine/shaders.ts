@@ -309,7 +309,7 @@ uniform sampler2D image;
 void main() { vec4 c = texture(image, v); color = vec4(0., 0., 0., dot(c.rgb, LIGHT) * c.a); }`;
 
 /** Places go from the left top corner, 0 to 1. Lengths are parts of the shorter side, so an effect looks the same in every size and shape. */
-const EFFECT = `${HEAD}
+export const EFFECT = `${HEAD}
 uniform sampler2D image; uniform sampler2D around;
 uniform float a; uniform vec2 full; uniform vec2 pixel; uniform float px; uniform float time;
 uniform vec2 place; uniform float size; uniform float angle; uniform float bend; uniform float fringe; uniform float dark;
@@ -336,6 +336,24 @@ const redrawn = (code: string) => `${EFFECT}
 void main() { vec2 p = here(); vec4 c = raw(p); vec3 to = c.rgb; ${code} vec3 made = mix(c.rgb, to, a); color = vec4(made * c.a, c.a); }`;
 
 export const FX: Record<string, string> = {
+  // Green screen: one color becomes see-through, and its light on hair and shoulders is taken out.
+  key: `${EFFECT}
+vec2 tone(vec3 c) { return vec2(dot(c, vec3(-.1146, -.3854, .5)), dot(c, vec3(.5, -.4542, -.0458))); }
+vec3 wall(float h) { return clamp(abs(mod(h / 60. + vec3(0., 4., 2.), 6.) - 3.) - 1., 0., 1.); }
+void main() {
+  vec4 c = raw(here());
+  vec2 k = normalize(tone(wall(degrees(angle))));
+  vec2 t = tone(c.rgb);
+  float amount = dot(t, k) - abs(t.x * k.y - t.y * k.x);
+  float begin = mix(.3, .01, size);
+  float gone = smoothstep(begin, begin + .01 + bend * .2, amount) * a;
+  float extra = max(0., amount) * dark * a;
+  t -= k * extra;
+  float y = dot(c.rgb, LIGHT);
+  vec3 clean = extra > 0. ? vec3(y + 1.5748 * t.y, y - .1873 * t.x - .4681 * t.y, y + 1.8556 * t.x) : c.rgb;
+  float solid = c.a * (1. - gone);
+  color = vec4(clamp(clean, 0., 1.) * solid, solid);
+}`,
   dirblur: `${EFFECT}
 void main() { vec2 way = vec2(cos(angle), sin(angle)) * a * .15 / full; vec4 sum = vec4(0.); for (int i = -32; i <= 32; i++) sum += at(here() + way * float(i) / 64.); color = sum / 65.; }`,
   spinblur: `${EFFECT}

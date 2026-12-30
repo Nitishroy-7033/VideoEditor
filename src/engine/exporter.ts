@@ -341,7 +341,7 @@ export class Mixer {
     if (!isUsed(item, 'pitch')) return out;
     // The pitch is made for the whole clip at once. Between two pieces the wave would not fit.
     const ctx = new OfflineAudioContext(out.numberOfChannels, out.length, out.sampleRate);
-    const plain: Item = { ...item, denoise: undefined, fx: undefined, eq: undefined, auto: item.auto?.pitch && { pitch: item.auto.pitch } };
+    const plain: Item = { ...item, denoise: undefined, fx: undefined, plugs: undefined, eq: undefined, auto: item.auto?.pitch && { pitch: item.auto.pitch } };
     await loadEffects(ctx, [plain]);
     const chain = new Chain(ctx, ctx.destination, item.at);
     chain.run(plain, item.at, endOf(item));

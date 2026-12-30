@@ -5,7 +5,7 @@ import type { Source } from '../../editor/sources';
 import type { Editor } from '../../editor/useEditor';
 import { passed } from './clock';
 import type { Extra } from './extras';
-import { applyScene, keepScenes, newScene, readScenes, snapshot, type Move, type SceneOf, type Scenes, type Stretch } from './scenes';
+import { applyScene, keepScenes, LONGEST_SCENE, nameSource, newScene, readScenes, snapshot, type Move, type SceneOf, type Scenes, type Stretch } from './scenes';
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -16,6 +16,10 @@ export function useScenes(ed: Editor, all: Track[], extras: Extra[], setExtras: 
   const now = scenes.list.find((s) => s.id === scenes.on)!;
   /** Goes up with each change of scene, so the stream knows when to move. */
   const [moved, setMoved] = useState(0);
+  /** Studio mode: a scene is first chosen as the next one, seen beside the live one, and then switched to. */
+  const [studioMode, setStudioState] = useState(() => localStorage.getItem('video-editor:studio-mode') === '1');
+  const setStudio = (on: boolean) => { localStorage.setItem('video-editor:studio-mode', on ? '1' : '0'); setStudioState(on); setNext(null); };
+  const [next, setNext] = useState<string | null>(null);
 
   // What is changed in the view is kept in the scene that is shown, as in other streaming programs.
   // An empty view does not empty a scene, unless the last source was removed on purpose.
@@ -42,6 +46,14 @@ export function useScenes(ed: Editor, all: Track[], extras: Extra[], setExtras: 
     setExtras(scene.extras.map((x) => ({ ...x })));
   };
 
+  // On opening, the scene that was shown last comes back with its sources, once the devices are known.
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current || !studio.looked) return;
+    restored.current = true;
+    if (!all.length && !extras.length && (now.sources.length || now.extras.length)) show(now);
+  });
+
   /* ---------- What a recording looked like ---------- */
 
   const stretches = useRef<Stretch[]>([]);
@@ -51,11 +63,11 @@ export function useScenes(ed: Editor, all: Track[], extras: Extra[], setExtras: 
     if (running && !wasRunning.current) stretches.current = [];
     wasRunning.current = !!running;
   }, [running]);
-  /** After the recording: the parts, the last one ending now. Empty when the scene was never changed. */
-  const takeStretches = (): Stretch[] => {
+  /** After the recording: the parts, the last one ending now. Empty when the scene was never changed, but for `always`. */
+  const takeStretches = (always = false): Stretch[] => {
     const done = stretches.current;
     stretches.current = [];
-    return done.length ? [...done, { until: Infinity, ...snapshot(all, extras) }] : [];
+    return done.length || always ? [...done, { until: Infinity, ...snapshot(all, extras) }] : [];
   };
 
   /* ---------- Changes of the list ---------- */
@@ -87,7 +99,8 @@ export function useScenes(ed: Editor, all: Track[], extras: Extra[], setExtras: 
     setScenes({ ...scenes, list, on: next.id });
     show(next, list);
   };
-  const rename = (id: string, name: string) => { if (name.trim()) setScenes({ ...scenes, list: scenes.list.map((s) => (s.id === id ? { ...s, name: name.trim().slice(0, 40) } : s)) }); };
+  const rename = (id: string, name: string) => { if (name.trim()) setScenes({ ...scenes, list: scenes.list.map((s) => (s.id === id ? { ...s, name: name.trim().slice(0, LONGEST_SCENE) } : s)) }); };
+  const renameSource = (device: string, name: string) => setScenes({ ...scenes, list: nameSource(scenes.list, device, name) });
   const shift = (id: string, by: -1 | 1) => {
     const i = scenes.list.findIndex((s) => s.id === id);
     const j = i + by;
@@ -96,12 +109,18 @@ export function useScenes(ed: Editor, all: Track[], extras: Extra[], setExtras: 
     [list[i], list[j]] = [list[j], list[i]];
     setScenes({ ...scenes, list });
   };
+  /** A thing that lies over the picture of a scene that is not shown now. */
+  const editExtra = (id: string, next: Partial<Extra>) => setScenes({ ...scenes, list: scenes.list.map((s) => (s.id === scenes.on ? s : { ...s, extras: s.extras.map((x) => (x.id === id ? { ...x, ...next } : x)) })) });
   const setMove = (move: Partial<Move>) => setScenes({ ...scenes, move: { ...scenes.move, ...move } });
   /** Is this source in another scene? Then removing it here only takes it out of this scene. */
   const elsewhere = (device: string) => scenes.list.some((s) => s.id !== scenes.on && s.sources.some((k) => k.device === device));
   /** Shows everything of the scene that is chosen: for "Same as last time". */
   const showNow = () => show(now);
 
-  return { list: scenes.list, on: scenes.on, now, move: scenes.move, moved, choose, add, remove, rename, shift, setMove, elsewhere, showNow, takeStretches, emptied };
+  /** In studio mode a click only gets the scene ready. */
+  const pick = (id: string) => (studioMode ? setNext(id === scenes.on ? null : id) : choose(id));
+  const nextScene = scenes.list.find((s) => s.id === next) ?? null;
+  const switchNow = () => { if (nextScene) { choose(nextScene.id); setNext(null); } };
+  return { list: scenes.list, on: scenes.on, now, move: scenes.move, moved, studioMode, setStudio, next: nextScene, pick, switchNow, choose, add, remove, rename, renameSource, shift, setMove, editExtra, elsewhere, showNow, takeStretches, emptied };
 }
 export type ScenesOf = ReturnType<typeof useScenes>;

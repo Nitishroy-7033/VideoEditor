@@ -6,7 +6,7 @@ export interface Step { name: string; at: number }
 const PARTS: Partial<Record<keyof Item, string>> = {
   volume: 'Volume', fadeIn: 'Fade in', fadeOut: 'Fade out', scale: 'Size', scaleX: 'Size', scaleY: 'Size', turn: 'Turn', skewX: 'Slant', skewY: 'Slant', x: 'Place', y: 'Place', ax: 'Anchor point', ay: 'Anchor point', fit: 'Fit', flipX: 'Flip', flipY: 'Flip',
   crop: 'Crop', cropRatio: 'Crop', frame: 'Border and shape', blend: 'Blend mode', opacity: 'Opacity', adjust: 'Colors', wheels: 'Colors', grade: 'Colors', parts: 'Masks of the colors', filter: 'Filter', filterAmount: 'Filter', gradeOff: 'Colors on or off',
-  tIn: 'Transition', tOut: 'Transition', effects: 'Effect', effectsOff: 'Effects on or off', matte: 'Layer matte', shape: 'Shape', trails: 'Track', corners: 'Perspective', loop: 'Movement', chroma: 'Green screen', masks: 'Mask', person: 'Cutout', smear: 'Motion blur', eq: 'Sound', denoise: 'Sound', duck: 'Sound', duckBy: 'Sound', pitch: 'Pitch', fx: 'Sound effect',
+  tIn: 'Transition', tOut: 'Transition', effects: 'Effect', effectsOff: 'Effects on or off', plugs: 'Sound effect', matte: 'Layer matte', shape: 'Shape', trails: 'Track', corners: 'Perspective', loop: 'Movement', chroma: 'Green screen', masks: 'Mask', person: 'Cutout', smear: 'Motion blur', eq: 'Sound', denoise: 'Sound', duck: 'Sound', duckBy: 'Sound', pitch: 'Pitch', fx: 'Sound effect',
   words: 'Words', link: 'Link clips', steady: 'Steady picture', media: 'Replace file', name: 'Rename clip',
 };
 

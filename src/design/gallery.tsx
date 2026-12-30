@@ -4,7 +4,7 @@ import { AppLogo, Icon } from '../components/Icon';
 import { FONTS, NEW_COLORS } from '../data/catalog';
 import {
   Note, PinGroup,
-  Button, ColorChoices, ColorField, CurveBox, GradientField, IconButton, IconRow, KeyGraph, MenuItem, NumField, PairRow, PickRow, PointCurve, Pop, Range, Row, Search, Section, Segmented, Select, ShareBar, SliderRow, Divider, SortList, SpanRow, SwitchRow, Tabs, TimeField, ToolRail,
+  Button, ColorChoices, ColorField, CurveBox, GradientField, IconButton, IconRow, KeyGraph, LevelMeter, MenuItem, NumField, PairRow, PickRow, PointCurve, Pop, Range, Row, Search, Section, Segmented, Select, ShareBar, SliderRow, Divider, SortList, SpanRow, SwitchRow, Tabs, TimeField, ToolRail,
 } from '../editor/ui';
 import { handlesOf } from '../model/keys';
 import { CURVE, newItem, valueAt, type Stop } from '../model/project';
@@ -99,6 +99,8 @@ export function DesignParts({ accent }: { accent: string }) {
         <Select label="Choice with keyframes" value="a" options={[['a', 'Fade'], ['b', 'Slide']]} onChange={() => {}} keyed={{ state: 'none', toggle: () => {} }} />
         <Segmented label="Switch with keyframes" options={['Fit', 'Fill'] as const} value={seg} onChange={setSeg} keyed={{ state: 'here', toggle: () => {} }} />
         <Range look="mini" label="Small" value={value} onChange={setValue} />
+        <Range fader label="Fader of a sound mixer" step="any" value={value} onChange={setValue} />
+        <LevelMeter scale read={() => value / 100} />
         <SwitchRow label="Face tracking" on={on} onChange={setOn} />
         <SwitchRow label="Hand tracking" on={!on} onChange={(v) => setOn(!v)} />
       </Card>

@@ -1,18 +1,26 @@
 // The state of the record view: settings, countdown, start to stop, things that are only laid over the picture, and the way to the editor.
+import type { RecordKey } from './keys';
+import { brandOf, LOWER_THIRD } from './layouts';
+import { TEXT_BOX } from '../../data/catalog';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { TEXT } from '../../data/catalog';
+import type { PluginPage } from '../../model/plugins';
 import { newId, updateTrack, type TrackSource } from '../../model/project';
 import type { Source } from '../../editor/sources';
 import type { Editor } from '../../editor/useEditor';
-import { isPaused } from './clock';
+import { isPaused, passed } from './clock';
 import { layExtras, type Extra, type ExtraKind } from './extras';
 import { WHOLE } from './places';
 import { keepSettings, onSettings, readSettings, type RecordSettings } from './quality';
 import { ADVISED, recommend, type SystemFacts } from './recommend';
 import { checkSystem } from './system';
+import { itemFilters } from '../filters';
+import { pageAddress } from '../live';
 import { followScenes } from './scenes';
 import { keepLast, keptOf, type Kept } from './setups';
 import { useScenes } from './useScenes';
+import { hearNothing, hearOnly } from './monitor';
+import { keepCare, readCare, syncRecorded, type SoundCare } from './soundCare';
 
 /** One of the two things that can be chosen in the list. */
 export type Chosen = { track: string } | { extra: string } | null;
@@ -76,14 +84,26 @@ export function useRecord(ed: Editor) {
   const editExtra = useCallback((id: string, next: Partial<Extra>) => setExtras((all) => all.map((x) => (x.id === id ? { ...x, ...next } : x))), []);
 
   const scenes = useScenes(ed, all, extras, setExtras);
-  /** A source of another scene is only taken into this one. */
+  /** A source of another scene is only taken into this one. True when it is there now. */
   const add = (s: Source) => {
-    setPlaying(false);
     const there = all.find((t) => t.source!.device === s.id && t.source!.kept);
-    if (there) editSource(there.id, { kept: undefined, off: undefined }); else studio.addSource(s);
+    // Its layer is for a picture or for sound, and it may already have clips, so this cannot change here.
+    if (there && there.source!.picture !== s.picture) { ed.say(`${s.name} is used for ${s.picture ? 'its audio only' : 'its video'} in another scene. Remove it there first`); return false; }
+    setPlaying(false);
+    if (there) editSource(there.id, { kept: undefined, off: undefined, spots: undefined, ...(s.kind === 'phone' && { sound: s.sound }) }); else studio.addSource(s);
+    added.current = s.id;
+    return true;
   };
+  // A new source is chosen, so its settings open in Properties: its size, place, look and sound.
+  const added = useRef<string | null>(null);
+  useEffect(() => {
+    const t = added.current && all.find((x) => x.source!.device === added.current && !x.source!.kept);
+    if (t) { added.current = null; setChosen({ track: t.id }); }
+  }, [all]);
   const lay = (x: Omit<Extra, 'id'>) => { const id = newId(); setPlaying(false); setExtras((all) => [...all, { id, ...x }]); setChosen({ extra: id }); };
-  const addText = () => lay({ kind: 'text', name: 'Text', text: 'Your text', place: { x: 0.5, y: 0.9, scale: 1 } });
+  const brand = () => { const b = brandOf(); return Object.keys(b).length ? { style: b } : {}; };
+  const addText = () => lay({ kind: 'text', name: 'Text', text: 'Your text', place: { x: 0.5, y: 0.9, scale: 1 }, ...brand() });
+  const addLowerThird = () => lay({ kind: 'text', name: 'Lower third', text: LOWER_THIRD.text, place: LOWER_THIRD.place, style: { align: 'left', back: TEXT_BOX, ...brandOf() } });
   const addFiles = async (kind: ExtraKind, files: File[]) => {
     const media = await ed.importFiles(files);
     if (!media.length) return;
@@ -97,6 +117,14 @@ export function useRecord(ed: Editor) {
     await studio.lookAgain();
     add({ id: `screen:${page.id}`, name: page.name, kind: 'screen', picture: true, sound: false, state: 'off' });
   };
+  /** A page of the web over the picture, with a clear background. Only the stream shows it. */
+  const addPage = (address: string) => {
+    const url = pageAddress(address);
+    if (!url) return ed.say('This is not an address of a page. Check it');
+    lay({ kind: 'web', name: new URL(url).hostname.replace(/^www\./, ''), url, place: WHOLE });
+  };
+  /** The page of a plugin. It gets what the plugin may know of the stream, other pages get nothing. */
+  const addPlugged = (page: PluginPage) => lay({ kind: 'web', name: page.name, url: page.url, place: WHOLE });
   const remove = (what: NonNullable<Chosen>) => {
     setChosen(null);
     scenes.emptied.current = true;
@@ -119,7 +147,30 @@ export function useRecord(ed: Editor) {
   const last = there(scenes.now.sources);
   const addLast = () => { setChosen(null); setCutting(null); setPlaying(false); scenes.showNow(); };
 
+  /** A marker on the timeline at this moment of the recording, to find it again in the editor. */
+  const mark = () => {
+    const now = studio.running;
+    if (!now) return ed.say('Nothing is recorded now, so there is nothing to mark. Keep a recording of the stream to have marks');
+    const at = now.at + passed(now.clock, performance.now());
+    change((p) => (p.markers.some((m) => Math.abs(m - at) < 0.05) ? p : { ...p, markers: [...p.markers, at].sort((a, b) => a - b) }));
+    ed.say('Marked. It is a marker on the timeline', true);
+  };
+
+  /* ---------- Care for the sound, and hearing it here ---------- */
+
+  const [care, setCareState] = useState<SoundCare>(readCare);
+  const setCare = (next: Partial<SoundCare>) => setCareState((old) => { const all = { ...old, ...next }; keepCare(all); return all; });
+  /** The devices that are heard on this computer. Not kept, so nobody is surprised by a loud speaker the next time. */
+  const [heard, setHeard] = useState<string[]>([]);
+  useEffect(() => {
+    hearOnly(tracks.flatMap((t) => { const d = t.source!.device; return heard.includes(d) && !t.muted && !t.source!.off ? [{ device: d, stream: sources.find((s) => s.id === d)?.stream, volume: t.volume ?? 1 }] : []; }));
+  });
+  useEffect(() => hearNothing, []);
+
   /* ---------- Record ---------- */
+
+  /** Set while a stream has output formats: how the recording shows a source, because it has one format only. */
+  const recordAs = useRef<(<T extends Kept | Extra>(x: T) => T) | null>(null);
 
   const stopCount = useRef(false);
   const start = async () => {
@@ -139,9 +190,11 @@ export function useRecord(ed: Editor) {
     const done = await studio.stop();
     if (!done) return;
     const { from, to } = done;
-    const stretches = scenes.takeStretches();
-    if (stretches.length) change((p) => followScenes(p, from, to, stretches, ed.library, TEXT));
+    const as = recordAs.current;
+    const stretches = scenes.takeStretches(!!as).map((s) => (as ? { ...s, sources: s.sources.map(as), extras: s.extras.map(as) } : s));
+    if (stretches.length) change((p) => followScenes(p, from, to, stretches, ed.library, TEXT, (k, picture) => itemFilters(k.filters, picture)));
     else if (extras.length) change((p) => layExtras(p, extras, ed.library, from, to, TEXT));
+    change((p) => syncRecorded(p, from, to, care, (d) => ['mic', 'sound'].includes(studio.sources.find((x) => x.id === d)?.kind ?? '')));
     ed.engine.seek(from);
     setPlaying(true);
     setChosen(null);
@@ -151,10 +204,11 @@ export function useRecord(ed: Editor) {
 
   const latest = useRef({ start, stop, studio, running, paused, saving });
   latest.current = { start, stop, studio, running, paused, saving };
-  /** Set while the keys mean something else than a recording. */
-  const keys = useRef<((what: 'record' | 'pause') => void) | null>(null);
-  const press = useCallback((what: 'record' | 'pause') => {
-    if (keys.current) return keys.current(what);
+  /** Set by the view. True when it took the key, so it does not also mean a recording. */
+  const keys = useRef<((what: RecordKey) => boolean) | null>(null);
+  const press = useCallback((what: RecordKey) => {
+    if (keys.current?.(what)) return;
+    if (what !== 'record' && what !== 'pause') return;
     const now = latest.current;
     if (now.saving) return;
     if (what === 'record') return void (now.running ? now.stop() : now.start());
@@ -181,7 +235,7 @@ export function useRecord(ed: Editor) {
 
   return {
     settings, setSettings, facts, looking, look, advice, advised, useAdvice, counting, extras, editExtra, chosen, setChosen, cutting, setCutting, playing, setPlaying, paused, busy, has, tracks,
-    editSource, add, addText, addFiles, addWeb, remove, last, addLast, scenes, setExtras, start, stop, press, edit, leave, remember, keys,
+    editSource, add, addText, addLowerThird, addFiles, addWeb, addPage, addPlugged, remove, care, setCare, heard, setHeard, mark, last, addLast, scenes, setExtras, start, stop, press, edit, leave, remember, keys, recordAs,
   };
 }
 export type Record_ = ReturnType<typeof useRecord>;

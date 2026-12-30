@@ -1,4 +1,5 @@
 /** Looks as a table of colors: .cube files, and some that are made by a formula. */
+import { offered, plugged } from './plugins.ts';
 import { newId } from './project.ts';
 import { SPACES, toDisplay } from './spaces.ts';
 
@@ -169,10 +170,13 @@ const READY = 'look:';
 export const isReady = (id: string) => id.startsWith(READY);
 export const READY_LOOKS = LOOKS.map(([id, name, group]) => ({ id: READY + id, name, group, kind: (group === 'Log to Rec.709' ? 'log' : group === 'Technical' ? 'technical' : 'creative') as LutKind }));
 
+/** The looks of the plugins for this workspace, by the name of the plugin. */
+export const plugLooks = () => offered('looks').map((l) => ({ id: l.id, name: l.name, group: l.pluginName, kind: l.kind as LutKind }));
+
 /** Undefined when there is none with this name. */
 export function readyLook(id: string, size = 33): Lut | undefined {
   const found = LOOKS.find(([own]) => READY + own === id);
-  if (!found) return undefined;
+  if (!found) return plugged.looks.get(id)?.lut;
   const values: number[] = [];
   const at = (i: number) => i / (size - 1);
   for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) values.push(...found[3]([at(r), at(g), at(b)]));

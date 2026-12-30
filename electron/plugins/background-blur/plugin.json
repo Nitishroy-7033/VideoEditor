@@ -1,0 +1,12 @@
+{
+  "id": "oneclick.background-blur",
+  "name": "Background blur",
+  "version": "1.0.0",
+  "api": 1,
+  "by": "OneClick",
+  "about": "Keeps the people sharp and blurs what is behind them. No green wall is needed.",
+  "effects": [{
+    "id": "blur", "name": "Background blur", "group": "Background", "shader": "blur.frag", "amount": 60, "people": true,
+    "values": [{ "key": "darker", "label": "Darker background", "min": 0, "max": 100, "normal": 0 }]
+  }]
+}

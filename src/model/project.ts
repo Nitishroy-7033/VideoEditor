@@ -44,26 +44,34 @@ export interface Track {
   voice?: string;
 }
 /** `device`: the id of a source of sources.ts. The name is for when it is not connected. */
+/** Where a source is in one output format of a stream, when that is not as in the first one. Null: where it goes by itself, or all of it. See src/features/formats. */
+export interface Spot { place?: TrackSource['place'] | null; crop?: TrackSource['crop'] | null; off?: boolean }
 export interface TrackSource {
   device: string; name: string; picture: boolean; sound: boolean;
   /** It stays in the list, but is not recorded. */
   off?: boolean;
+  /** Only in the stream, or only in the recording. Without it: in both. */
+  only?: 'stream' | 'record';
   /** It belongs to another scene of the record view: open and recorded, but not in this scene. */
   kept?: boolean;
   /** Where it is in the picture: its center from 0 to 1, and its size as `scale` of a clip. */
-  place?: { x: number; y: number; scale: number };
+  place?: { x: number; y: number; scale: number; opacity?: number; turn?: number; flipX?: boolean; flipY?: boolean };
   /** Only a part of it, as `crop` of a clip. */
   crop?: { l: number; t: number; r: number; b: number };
   /** Of a camera: the height of its picture and how many a second. */
   want?: { height: number; fps: number };
   /** What the stream and the recording do to its sound and picture. See src/features/filters. */
   filters?: SourceFilters;
+  /** Its layout in other output formats, by the id of the format. */
+  spots?: Record<string, Spot>;
 }
 /** The voice of a microphone: a preset and four parts that can be switched. */
-export interface VoiceFilter { preset: string; noise: boolean; low: boolean; even: boolean; clear: boolean }
+/** `denoise`, `gate`, `press`, `limit`: how strong each part is, 0 to 100. Without them: as the preset has it. */
+export interface VoiceFilter { preset: string; noise: boolean; low: boolean; even: boolean; clear: boolean; denoise?: number; gate?: number; press?: number; limit?: number }
 /** The colors of a camera: a look and four amounts from -100 to 100. */
 export interface PictureFilter { look: string; brightness: number; contrast: number; saturation: number; warmth: number }
-export interface SourceFilters { voice?: VoiceFilter; picture?: PictureFilter }
+/** `effects` and `plugs`: as those of a clip. */
+export interface SourceFilters { voice?: VoiceFilter; picture?: PictureFilter; effects?: Effect[]; plugs?: Effect[] }
 
 export const LOWEST = 24;
 export const HIGHEST = 200;
@@ -335,6 +343,8 @@ export interface Item {
   duckBy?: DuckBy;
   pitch?: number; // semitones, -12 to 12. The length stays the same
   fx?: SoundFx;
+  /** Sound effects of plugins, worked through from the first to the last. See plugs.ts. */
+  plugs?: Effect[];
   /** "Enhance voice" is on, and how the sound was before. */
   enhanced?: Enhanced;
   caption?: boolean;
@@ -555,7 +565,7 @@ export function updateItem(p: Project, id: string, change: Partial<Item>): Proje
 /** Where a picture is and how it looks there. "Add keyframe" sets all of them. */
 export const POSE = ['x', 'y', 'scale', 'turn', 'opacity'] as const;
 /** What belongs to the sound of a clip. */
-export const SOUND = ['volume', 'eq', 'denoise', 'duck', 'pitch', 'fx'] as const;
+export const SOUND = ['volume', 'eq', 'denoise', 'duck', 'pitch', 'fx', 'plugs'] as const;
 export const KEY_NEAR = 0.04; // seconds; closer than this is the same keyframe
 const EASE: Record<Exclude<Ease, 'curve'>, (k: number) => number> = {
   smooth: (k) => k * k * (3 - 2 * k), linear: (k) => k, hold: () => 0, in: (k) => k ** 3, out: (k) => 1 - (1 - k) ** 3,
@@ -587,7 +597,7 @@ const REST: Record<string, unknown> = {
 };
 const CURVES = 'grade.curves.';
 /** Masks and effects are lists, so their values have the id of the entry in their name: `masks.ab12.x`. This is the name for every mask. */
-const plainPath = (path: string) => inPart(path).replace(/^(masks|effects)\.[^.]+\./, '$1.');
+const plainPath = (path: string) => inPart(path).replace(/^(masks|effects|plugs)\.[^.]+\./, '$1.');
 /** The values of a part of the grade are named like those of a clip, with `parts.` and its id in front. */
 const inPart = (path: string) => path.replace(/^parts\.[^.]+\./, '');
 const restOf = (path: string): unknown => restAt(plainPath(path));
@@ -1068,10 +1078,10 @@ export function detachAudio(p: Project, id: string): [Project, string] | null {
   const sound = newItem({
     type: 'audio', name: `Sound of ${item.name}`, media: item.media, at: item.at, start: item.start, end: item.end, source: item.source,
     speed: item.speed, ramp: item.ramp, volume: item.volume || 1, fadeIn: item.fadeIn, fadeOut: item.fadeOut,
-    eq: item.eq, denoise: item.denoise, duck: item.duck, duckBy: item.duckBy, pitch: item.pitch, fx: item.fx, enhanced: item.enhanced, ...noAuto(item, ...Object.keys(item.auto ?? {}).filter((path) => !(SOUND as readonly string[]).includes(path.split('.')[0]))),
+    eq: item.eq, denoise: item.denoise, duck: item.duck, duckBy: item.duckBy, pitch: item.pitch, fx: item.fx, plugs: item.plugs, enhanced: item.enhanced, ...noAuto(item, ...Object.keys(item.auto ?? {}).filter((path) => !(SOUND as readonly string[]).includes(path.split('.')[0]))),
   });
   // The effects go with the sound. Keyframes of the volume would make the video heard again.
-  const silent = { volume: 0, eq: undefined, denoise: undefined, duck: undefined, duckBy: undefined, pitch: undefined, fx: undefined, enhanced: undefined, ...noAuto(item, ...SOUND) };
+  const silent = { volume: 0, eq: undefined, denoise: undefined, duck: undefined, duckBy: undefined, pitch: undefined, fx: undefined, plugs: undefined, enhanced: undefined, ...noAuto(item, ...SOUND) };
   return [linkItems(placeItem(updateItem(p, id, silent), sound), [id, sound.id]), sound.id];
 }
 

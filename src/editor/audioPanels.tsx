@@ -6,11 +6,15 @@ import { DUCK, ECHO_GAP, ownSound, pauseSeconds, pausesOf, type PressKind, type 
 import { BAND_KINDS, BAND_PRESETS, cleanBand, dbAt, eqAt, hasDb, hasQ, hzAt, MOST_BANDS, placeOfDb, placeOfHz, type Band, type BandKind } from '../model/eq';
 import { wayAsKeys } from '../engine/sound';
 import { isChanged, type Strength } from '../model/enhance';
+import { offered } from '../model/plugins';
+import { listed } from '../model/plugs';
 import { itemById, lengthOf, noAuto, placeItem, updateTrack, type Eq, type Item } from '../model/project';
 import { copyOriginal, cutPauses, enhanceVoice, makeCrossfade, minus, pairOf, percent, removeNoise, repeatSound, saveSound, setLoudness, stopEnhance, SYNC_WAYS, syncClips, syncWithOther, type SyncWay } from './audioTools';
 import { Icon } from '../components/Icon';
 import { Note, PinGroup, Button, Keyable, PointCurve, IconButton, NumField, PickRow, Row, Section, Segmented, Select, SliderRow, SwitchRow } from './ui';
+import { PlugList } from './plugList';
 import { keyedOf, type Editor } from './useEditor';
+import { usePlugins } from './usePlugins';
 
 const MODES = ['basic', 'advanced'] as const;
 /** The sound of one clip: a few things that work by themselves, or every control. Both change the same values. `children`: what the clip has besides its sound, like its time. */
@@ -246,12 +250,26 @@ function AdvancedSound({ ed, item, children }: { ed: Editor; item: Item; childre
         {amount('excite', 'Exciter')}
         {amount('dirt', 'Distortion')}
       </Section>
+      <SoundPlugins ed={ed} item={item} />
       <Section title="Cut out silence" closed><Silence ed={ed} item={item} /></Section>
       {item.type === 'audio' && <Section title="Repeat" closed><Repeat ed={ed} item={item} /></Section>}
       {children}
       <Section title="Save sound" closed><SaveSound ed={ed} ids={[item.id]} /></Section>
       {item.type === 'video' && <LayerSection ed={ed} />}
       </PinGroup>
+  );
+}
+
+/** The sound effects of plugins. Without any plugin there is nothing to show. */
+function SoundPlugins({ ed, item }: { ed: Editor; item: Item }) {
+  usePlugins();
+  if (!offered('sounds').length && !item.plugs) return null;
+  return (
+    <Section title="Sound plugins" closed={!item.plugs} onReset={() => ed.edit({ plugs: undefined, ...noAuto(item, 'plugs') })}>
+      <PlugList kind="sounds" list={item.plugs ?? []} addLabel="Add a sound effect" keyedOf={(path) => keyedOf(ed, item, `plugs.${path}`)}
+        onChange={(plugs, group) => { const gone = (ed.item?.plugs ?? []).filter((e) => !plugs.some((x) => x.id === e.id)); ed.edit({ plugs: listed(plugs), ...(gone.length && noAuto(ed.item!, ...gone.map((e) => `plugs.${e.id}`))) }, group && `plugs-${group}`); }} />
+      <p className="hint">They come before the compressor and the limiter.</p>
+    </Section>
   );
 }
 

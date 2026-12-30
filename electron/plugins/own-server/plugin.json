@@ -1,0 +1,13 @@
+{
+  "id": "oneclick.own-server",
+  "name": "Own server",
+  "version": "1.0.0",
+  "api": 1,
+  "by": "OneClick",
+  "about": "Streams to a server on this computer, such as MediaMTX or nginx with its RTMP module. Change the address for a server at another place.",
+  "off": true,
+  "platforms": [{
+    "id": "here", "name": "Server on this computer", "server": "rtmp://127.0.0.1:1935/live", "maxMbit": 40, "tallest": 2160,
+    "help": "Start your RTMP server first. It listens at port 1935."
+  }]
+}

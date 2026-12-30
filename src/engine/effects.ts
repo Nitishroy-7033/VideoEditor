@@ -1,15 +1,19 @@
 // The sound effects of a clip as Web Audio nodes. The chain in sound.ts puts them together, for playback and for an export.
 import { ECHO_GAP, isUsed, REVERB_SECONDS, type PressKind } from '../model/audio.ts';
 import { FILTER, filterQ, hasDb, MOST_BANDS, SLIDERS, type Band } from '../model/eq.ts';
+import { plugged, trouble, type PluginSound } from '../model/plugins.ts';
+import { heardPlugs } from '../model/plugs.ts';
 import { clamp, valuesOf, type Item } from '../model/project.ts';
 
-export type StageKind = 'pitch' | 'sides' | 'denoise' | 'wind' | 'hum' | 'gate' | 'eq' | 'bands' | 'hiss' | 'excite' | 'dirt' | 'dirtMoves' | 'chorus' | 'flanger' | 'phaser' | 'width' | 'press' | 'pressOwn' | 'limit' | 'echo' | 'echoSides' | 'reverb';
+/** Those of a plugin have the name `plug:` and the entry of the clip. */
+export type StageKind = `plug:${string}` | 'pitch' | 'sides' | 'denoise' | 'wind' | 'hum' | 'gate' | 'eq' | 'bands' | 'hiss' | 'excite' | 'dirt' | 'dirtMoves' | 'chorus' | 'flanger' | 'phaser' | 'width' | 'press' | 'pressOwn' | 'limit' | 'echo' | 'echoSides' | 'reverb';
 /** Gives a value to a node: at once, softly, or at a later moment of an export. */
 export type Put = (param: AudioParam, value: number) => void;
 /** One effect that is switched on. `item` is the clip as it is at that moment. */
 export interface Stage { in: AudioNode; out: AudioNode; set(item: Item, put: Put): void; close(): void }
-type File = 'denoise.js' | 'effects.js';
-interface StageMaker {
+/** A file of the app, or the address of a sound effect of a plugin. */
+type File = 'denoise.js' | 'effects.js' | `blob:${string}`;
+export interface StageMaker {
   kind: StageKind;
   /** At some time of the clip. */
   on(item: Item): boolean;
@@ -25,7 +29,7 @@ interface StageMaker {
 const loading = new WeakMap<BaseAudioContext, Map<File, Promise<void>>>();
 const ready = new WeakMap<BaseAudioContext, Set<File>>();
 export const isReady = (ctx: BaseAudioContext, file: File) => !!ready.get(ctx)?.has(file);
-const filesOf = (item: Item) => new Set(STAGES.filter((s) => s.file && s.on(item)).map((s) => s.file!));
+const filesOf = (item: Item) => new Set(stagesOf(item).filter((s) => s.file).map((s) => s.file!));
 export const isLoaded = (ctx: BaseAudioContext, item: Item) => [...filesOf(item)].every((f) => loading.get(ctx)?.has(f));
 
 export function loadFile(ctx: BaseAudioContext, file: File): Promise<void> {
@@ -34,6 +38,8 @@ export function loadFile(ctx: BaseAudioContext, file: File): Promise<void> {
   let p = all.get(file);
   if (!p) {
     p = ctx.audioWorklet.addModule(new URL(file, document.baseURI).href).then(() => { ready.set(ctx, (ready.get(ctx) ?? new Set()).add(file)); });
+    // A plugin with a mistake must not stop the sound of the whole video.
+    if (file.startsWith('blob:')) p = p.catch((e) => { const own = [...plugged.sounds.values()].find((s) => s.url === file); if (own) trouble(own.id, String((e as Error).message || 'The file has a mistake')); });
     all.set(file, p);
   }
   return p;
@@ -73,8 +79,8 @@ function row(nodes: AudioNode[], set: Stage['set']): Stage {
   nodes.reduce((a, b) => a.connect(b));
   return { in: nodes[0], out: nodes[nodes.length - 1], set, close: () => nodes.forEach((n) => n.disconnect()) };
 }
-function worklet(ctx: BaseAudioContext, name: string, values: Record<string, (item: Item) => number>): Stage {
-  const node = new AudioWorkletNode(ctx, name);
+function worklet(ctx: BaseAudioContext, name: string, values: Record<string, (item: Item) => number>, options?: AudioWorkletNodeOptions): Stage {
+  const node = new AudioWorkletNode(ctx, name, options);
   return { in: node, out: node, set: (item, put) => { for (const [param, value] of Object.entries(values)) put(node.parameters.get(param)!, value(item)); }, close: () => { node.disconnect(); node.port.postMessage('stop'); } }; // else it would run until the app is closed
 }
 /** The sound itself goes through, and `wet` is added to it. */
@@ -302,6 +308,33 @@ export const STAGES: StageMaker[] = [
     return [room];
   }, (i, put, dry, wet) => { put(dry, 1 - 0.4 * share(i.fx?.reverb)); put(wet, 1.2 * share(i.fx?.reverb)); }) },
 ];
+
+/** The name on the audio thread, as src/features/plugins/things.ts gives it. */
+const nameOf = (info: PluginSound) => `${info.id}#${info.stamp}`;
+/** The sound effects of plugins on this clip. A broken one lets the sound through, and that is told once. */
+const plugsOf = (item: Item): StageMaker[] => heardPlugs(item).map(({ plug, info }) => ({
+  kind: `plug:${plug.id}:${nameOf(info)}`, on: () => true, file: info.url as File,
+  make(ctx, since) {
+    const now = (i: Item) => i.plugs?.find((e) => e.id === plug.id) as unknown as Record<string, number | undefined> | undefined;
+    try {
+      const { in: node, ...stage } = worklet(ctx, nameOf(info), {
+        amount: (i) => share(now(i)?.amount), ...Object.fromEntries((info.values ?? []).map((v) => [v.key, (i: Item) => now(i)?.[v.key] ?? v.normal])),
+      }, { channelCount: 2, channelCountMode: 'explicit', outputChannelCount: [2], processorOptions: { since } });
+      (node as AudioWorkletNode).port.onmessage = ({ data }) => { if (data?.broken) trouble(info.id, String(data.broken)); };
+      (node as AudioWorkletNode).onprocessorerror = () => trouble(info.id, 'It cannot be started');
+      return { in: node, ...stage };
+    } catch {
+      trouble(info.id, 'It has no sound processor. The file must call registerProcessor');
+      return row([new GainNode(ctx)], () => {});
+    }
+  },
+}));
+const BEFORE = STAGES.findIndex((s) => s.kind === 'pressOwn');
+/** Everything that this clip needs, in the order the sound goes through it. Plugins come before the compressor and the limiter, so a loud one is held down. */
+export const stagesOf = (item: Item): StageMaker[] => {
+  const plugs = plugsOf(item);
+  return (plugs.length ? [...STAGES.slice(0, BEFORE), ...plugs, ...STAGES.slice(BEFORE)] : STAGES).filter((s) => s.on(item));
+};
 
 const rooms = new Map<number, AudioBuffer>();
 /** The sound of a clap in a large room. It is always the same, so an export sounds like the playback. */

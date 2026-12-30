@@ -1,11 +1,13 @@
 /** Scenes, as in streaming programs: each one is a set of sources with their places, like "Starting soon", "Live", "Break" or "Ending". One click changes to another, with a movement. */
-import { splitItem, type Project, type TextStyle, type Track } from '../../model/project.ts';
+import { isPlugged } from '../../model/plugins.ts';
+import { splitItem, type Item, type Project, type TextStyle, type Track } from '../../model/project.ts';
 import { layExtras, type Extra, type FileOf } from './extras.ts';
 import { lookOf } from './places.ts';
 import { keptOf, readSetups, type Kept } from './setups.ts';
 
 export const MOVES = [['cut', 'Cut'], ['fade', 'Fade'], ['slide', 'Slide in'], ['push', 'Push'], ['zoom', 'Zoom'], ['wipe', 'Wipe']] as const;
-export type MoveKind = (typeof MOVES)[number][0];
+/** Those of plugins have a name with a slash. */
+export type MoveKind = (typeof MOVES)[number][0] | `${string}/${string}`;
 /** How the next scene comes in. `ms`: how long it takes. */
 export interface Move { kind: MoveKind; ms: number }
 export interface SceneOf { id: string; name: string; sources: Kept[]; extras: Extra[] }
@@ -13,6 +15,8 @@ export interface Scenes { list: SceneOf[]; on: string; move: Move }
 
 export const NORMAL_MOVE: Move = { kind: 'fade', ms: 300 };
 export const LONGEST_MOVE = 3000;
+/** Letters in the name of a scene. */
+export const LONGEST_SCENE = 40;
 const KEY = 'video-editor:record-scenes';
 const kinds = new Set<string>(MOVES.map(([k]) => k));
 const isKept = (x: unknown): x is Kept => typeof (x as Kept | null)?.device === 'string';
@@ -24,10 +28,10 @@ export const newScene = (id: string, name: string, from?: Partial<SceneOf>): Sce
 export function cleanScenes(raw: unknown, makeId: () => string): Scenes {
   const r = (raw ?? {}) as Partial<Scenes>;
   const list = (Array.isArray(r.list) ? r.list : []).flatMap((s: Partial<SceneOf>) => (typeof s?.id === 'string' && typeof s.name === 'string'
-    ? [newScene(s.id, s.name.slice(0, 40), { sources: (Array.isArray(s.sources) ? s.sources : []).filter(isKept), extras: (Array.isArray(s.extras) ? s.extras : []).filter(isExtra) })] : []));
+    ? [newScene(s.id, s.name.slice(0, LONGEST_SCENE), { sources: (Array.isArray(s.sources) ? s.sources : []).filter(isKept), extras: (Array.isArray(s.extras) ? s.extras : []).filter(isExtra) })] : []));
   if (!list.length) list.push(newScene(makeId(), 'Scene'));
   const m = (r.move ?? {}) as Partial<Move>;
-  const move: Move = { kind: kinds.has(m.kind as string) ? m.kind as MoveKind : NORMAL_MOVE.kind, ms: typeof m.ms === 'number' && m.ms >= 0 ? Math.min(LONGEST_MOVE, Math.round(m.ms)) : NORMAL_MOVE.ms };
+  const move: Move = { kind: kinds.has(m.kind as string) || isPlugged(m.kind) ? m.kind as MoveKind : NORMAL_MOVE.kind, ms: typeof m.ms === 'number' && m.ms >= 0 ? Math.min(LONGEST_MOVE, Math.round(m.ms)) : NORMAL_MOVE.ms };
   return { list, on: list.some((s) => s.id === r.on) ? r.on! : list[0].id, move };
 }
 
@@ -43,6 +47,10 @@ export function readScenes(makeId: () => string): Scenes {
 /** A phone gets a new name with every connection, so it cannot be found again. */
 export const keepScenes = (all: Scenes) => localStorage.setItem(KEY, JSON.stringify({ ...all, list: all.list.map((s) => ({ ...s, sources: s.sources.filter((k) => !k.device.startsWith('phone:')) })) }));
 
+/** A source has one name in all scenes. */
+export const nameSource = (list: SceneOf[], device: string, name: string): SceneOf[] =>
+  list.map((s) => (s.sources.some((k) => k.device === device) ? { ...s, sources: s.sources.map((k) => (k.device === device ? { ...k, name } : k)) } : s));
+
 /** What the record view shows now, as a scene: the sources of this scene, and what lies over them. */
 export const snapshot = (tracks: Track[], extras: Extra[]) => ({ sources: tracks.filter((t) => t.source && !t.cut && !t.source.kept).map((t) => keptOf(t.source!)), extras });
 
@@ -53,7 +61,7 @@ export function applyScene(p: Project, scene: SceneOf): Project {
     tracks: p.tracks.map((t) => {
       if (!t.source || t.cut) return t;
       const k = scene.sources.find((x) => x.device === t.source!.device);
-      return { ...t, source: k ? { ...t.source, ...k, kept: undefined } : { ...t.source, off: true, kept: true } };
+      return { ...t, source: k ? { ...t.source, spots: undefined, ...k, kept: undefined } : { ...t.source, off: true, kept: true } };
     }),
   };
 }
@@ -65,11 +73,12 @@ export interface Stretch { until: number; sources: Kept[]; extras: Extra[] }
  * After a recording with changes of scene: each layer is cut where the scene changed, the parts in which it was not seen are taken out,
  * and each part gets its place of that scene. What lay over the picture is laid for each part. The files keep everything, so a cut can be undone by dragging the clip longer.
  */
-export function followScenes(p: Project, from: number, to: number, stretches: Stretch[], files: FileOf[], style: TextStyle): Project {
+export function followScenes(p: Project, from: number, to: number, stretches: Stretch[], files: FileOf[], style: TextStyle,
+  /** The filters of a source in a scene, as settings of its clip. */ dress: (k: Kept, picture: boolean) => Partial<Item> = () => ({})): Project {
   const recorded = p.tracks.filter((t) => t.source && !t.cut);
   let q = p;
-  // A layer is only cut where the scene changed it: seen or not, or another place.
-  const stateOf = (s: Stretch, device: string) => { const k = s.sources.find((x) => x.device === device); return JSON.stringify(k && !k.off ? [k.place, k.crop] : null); };
+  // A layer is only cut where the scene changed it: seen or not, another place, or other filters.
+  const stateOf = (s: Stretch, device: string) => { const k = s.sources.find((x) => x.device === device); return JSON.stringify(k && !k.off && k.only !== 'stream' ? [k.place, k.crop, k.filters] : null); };
   for (const [n, s] of stretches.slice(0, -1).entries()) {
     const b = from + s.until;
     if (b <= from || b >= to) continue;
@@ -84,8 +93,8 @@ export function followScenes(p: Project, from: number, to: number, stretches: St
     const track = recorded.find((t) => t.id === i.track);
     if (!track || i.at < from - 0.01 || i.at >= to) return [i];
     const k = stretchAt(i.at + 0.01).sources.find((x) => x.device === track.source!.device);
-    if (!k || k.off) return [];
-    return [{ ...i, ...(i.type === 'video' && lookOf(q, { ...track, source: { ...track.source!, place: k.place, crop: k.crop } })) }];
+    if (!k || k.off || k.only === 'stream') return [];
+    return [{ ...i, ...(i.type === 'video' && lookOf(q, { ...track, source: { ...track.source!, place: k.place, crop: k.crop } })), ...dress(k, i.type === 'video') }];
   });
   q = { ...q, items };
   let start = from;

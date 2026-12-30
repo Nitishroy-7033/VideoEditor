@@ -1,0 +1,21 @@
+{
+  "id": "yourname.starter",
+  "name": "Starter",
+  "version": "1.0.0",
+  "api": 1,
+  "by": "Your name",
+  "about": "One small example of everything a plugin can add. Take out what you do not need.",
+  "main": "main.cjs",
+  "effects": [{
+    "id": "tint", "name": "Tint", "group": "Starter", "shader": "effects/tint.frag", "amount": 60,
+    "values": [{ "key": "warm", "label": "Warm or cold", "min": -100, "max": 100, "normal": 40 }]
+  }],
+  "moves": [{ "id": "blinds", "name": "Blinds", "shader": "moves/blinds.glsl" }],
+  "looks": [{ "id": "warm", "name": "Starter warm", "file": "looks/warm.cube" }],
+  "sounds": [{
+    "id": "robot", "name": "Robot", "worklet": "sounds/robot.js", "amount": 80,
+    "values": [{ "key": "hz", "label": "Speed", "min": 10, "max": 400, "normal": 60 }]
+  }],
+  "sources": [{ "id": "hello", "name": "Hello", "page": "sources/hello.html" }],
+  "panels": [{ "id": "panel", "name": "Starter", "page": "panel/index.html" }]
+}

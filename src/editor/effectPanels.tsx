@@ -1,15 +1,17 @@
 // Panels of the Effects screen: cutting things out, masks, following, and effect layers.
 import { Fragment, useEffect, useState } from 'react';
 import { Icon } from '../components/Icon';
-import { BLENDS, EFFECT_GROUPS, EFFECTS } from '../data/catalog';
+import { BLENDS } from '../data/catalog';
 import { loadPeople } from '../engine/vision';
-import { changeEffect, changeKind, dropEffect, effectName, effectOf, infoOf, moveEffect, newEffect, noEffects, resetEffect, twinEffect, withEffect } from '../model/effects';
+import { allEffects, changeEffect, changeKind, dropEffect, effectGroups, effectName, effectOf, infoOf, moveEffect, newEffect, noEffects, numberOf, resetEffect, twinEffect, withEffect } from '../model/effects';
 import { LookTools } from './colorPanels';
+import { troubleOf } from '../model/plugins';
 import { trailOf, weakParts } from '../model/trails';
 import { endOf, intoAt, keysMoved, lengthOf, sourceAt, noAuto, placeItem, valuesOf, type Effect, type Item } from '../model/project';
 import { MasksSection } from './maskPanels';
 import { both, TimeSection } from './panels';
 import { Note, Button, ColorField, IconButton, MenuItem, PickRow, Pop, Row, Section, Segmented, Select, SliderRow, SortList, SpanRow, SwitchRow } from './ui';
+import { usePlugins } from './usePlugins';
 import { CHROMA, keyedOf, tc, type Editor, type FollowWhat } from './useEditor';
 
 /** The two ways to follow. Without a mark it looks for a face. */
@@ -169,10 +171,11 @@ function PersonSection({ ed, item }: { ed: Editor; item: Item }) {
 
 /** Every effect by its group, for a menu. */
 function EffectMenu({ onPick }: { onPick(kind: string): void }) {
-  return EFFECT_GROUPS.map((group) => (
+  usePlugins();
+  return effectGroups().map((group) => (
     <Fragment key={group}>
       <span className="pop__title">{group}</span>
-      {EFFECTS.filter((e) => e.group === group).map((e) => <MenuItem key={e.id} onClick={() => onPick(e.id)}>{e.name}</MenuItem>)}
+      {allEffects().filter((e) => e.group === group).map((e) => <MenuItem key={e.id} onClick={() => onPick(e.id)}>{e.name}</MenuItem>)}
     </Fragment>
   ));
 }
@@ -235,20 +238,23 @@ export function EffectsPanel({ ed, item }: { ed: Editor; item: Item }) {
 }
 
 function EffectValues({ ed, item, effect }: { ed: Editor; item: Item; effect: Effect }) {
+  usePlugins();
   const info = infoOf(effect.kind);
   const path = (key: string) => `effects.${effect.id}.${key}`;
   const set = (key: string, value: number) => ed.edit(changeEffect(item, effect.id, { [key]: value }), `effect-${key}`);
   return (
     <Section title={effectName(effect.kind)} onReset={() => ed.edit(resetEffect(ed.item!, effect.id))}>
-      <Row label="Kind" tools><Select label="Effect" value={effect.kind} options={EFFECTS.map((e) => [e.id, e.name] as const)} onChange={(kind) => ed.edit(changeKind(ed.item!, effect.id, kind))} /></Row>
+      <Row label="Kind" tools><Select label="Effect" value={effect.kind} options={[...(allEffects().some((e) => e.id === effect.kind) ? [] : [[effect.kind, effectName(effect.kind)] as const]), ...allEffects().map((e) => [e.id, e.name] as const)]} onChange={(kind) => ed.edit(changeKind(ed.item!, effect.id, kind))} /></Row>
       <SliderRow label="Strength" min={info?.both ? -100 : 0} max={100} value={Math.round(effect.amount)} onChange={(v) => set('amount', v)} keyed={keyedOf(ed, item, path('amount'))} normal={info?.amount ?? 60} />
       {info?.values?.map((v) => {
         const times = v.part ? 100 : 1;
         return (
-          <SliderRow key={v.key} label={v.label} min={v.min} max={v.max} value={Math.round((effect[v.key] ?? v.normal) * times)} onChange={(n) => set(v.key, n / times)}
+          <SliderRow key={v.key} label={v.label} min={v.min} max={v.max} value={Math.round(numberOf(effect, v) * times)} onChange={(n) => set(v.key, n / times)}
             keyed={keyedOf(ed, item, path(v.key))} normal={Math.round(v.normal * times)} />
         );
       })}
+      {!info && <Note>{effectName(effect.kind)}. The settings are kept, and the clip is shown without this effect.</Note>}
+      {troubleOf(effect.kind) && <Note bad>This effect of a plugin has a mistake and is not shown. {troubleOf(effect.kind)}</Note>}
       {info?.values?.some((v) => v.key === 'x') && (item.type === 'video' || item.type === 'effect') && (
         <>
           <span className="caption">Follow in the video</span>

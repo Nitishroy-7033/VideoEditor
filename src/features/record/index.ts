@@ -3,6 +3,8 @@ import { lazy } from 'react';
 
 export { findPrograms, isProgram, openGrab, openProgram, startGrab, type Grab } from './capture';
 export { isLeftOut, isPaused, joints, newClock, passed, pauseAt, resumeAt, skipped, type Clock } from './clock';
+export type { Extra } from './extras';
+export type { Record_ } from './useRecord';
 export { recordProject } from './newRecording';
 export { bitsFor, keepSettings, onSettings, readSettings, sizeFor } from './quality';
 export { lookOf, placeOf, screensBelow, shapeOf } from './places';

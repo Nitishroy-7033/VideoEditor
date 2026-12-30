@@ -1,10 +1,18 @@
 /** Where the sources are in the picture, and in which order their layers lie. */
-import type { Item, Project, Track, TrackSource } from '../../model/project.ts';
+import type { Frame, Item, Project, Track, TrackSource } from '../../model/project.ts';
 
 /** Center of the source in the picture, 0 to 1. `scale` 1: as large as it fits. */
-export interface Place { x: number; y: number; scale: number }
+export interface Place {
+  x: number; y: number; scale: number;
+  /** How it is seen: 0 to 1 (without it: 1), turned in degrees clockwise, mirrored. */
+  opacity?: number; turn?: number; flipX?: boolean; flipY?: boolean;
+  /** Round corners, a soft edge, a border and a shadow. Not for text. */
+  frame?: Frame;
+}
 export const WHOLE: Place = { x: 0.5, y: 0.5, scale: 1 };
 export const LEAST_SCALE = 0.08;
+/** What stays when a source only gets another place: its opacity, corners, border and shadow. Undefined when it has none. */
+export const keptLook = ({ opacity, frame }: Place): Pick<Place, 'opacity' | 'frame'> | undefined => (opacity === undefined && !frame ? undefined : { ...(opacity !== undefined && { opacity }), ...(frame && { frame }) });
 
 const isScreen = (s?: TrackSource) => !!s?.device.startsWith('screen:');
 /** The layers with a picture that are recorded, from the top one down. */
@@ -37,8 +45,9 @@ export const cropped = (s?: TrackSource) => s?.crop ?? { l: 0, t: 0, r: 0, b: 0 
 /** What a recorded clip gets from its source: its place, and the part of the screen. */
 export function lookOf(p: Project, track?: Track): Partial<Item> {
   if (!track?.source?.picture) return {};
-  const { x, y, scale } = placeOf(p, track);
-  return { x, y, scale, ...(track.source.crop && { crop: track.source.crop }) };
+  const { x, y, scale, opacity = 1, turn = 0, flipX, flipY, frame } = placeOf(p, track);
+  // Only what differs from a plain clip, so a plain source gives a plain clip.
+  return { x, y, scale, ...(opacity < 1 && { opacity }), ...(turn && { turn }), ...(flipX && { flipX }), ...(flipY && { flipY }), ...(frame && { frame }), ...(track.source.crop && { crop: track.source.crop }) };
 }
 /** Width by height of what is seen of a source. */
 export const shapeOf = (s: TrackSource | undefined, width: number, height: number): [number, number] => {
@@ -61,4 +70,9 @@ export function snap(place: Place, w: number, h: number, others: Rect[]): Place 
     x: one(place.x, w, [0, 1, ...others.flatMap((o) => [o.x - o.w / 2, o.x + o.w / 2])], [0.5, ...others.map((o) => o.x)]),
     y: one(place.y, h, [0, 1, ...others.flatMap((o) => [o.y - o.h / 2, o.y + o.h / 2])], [0.5, ...others.map((o) => o.y)]),
   };
+}
+/** The source goes back to where it goes by itself, with the same look. */
+export function placeReset(p: Project, track: Track): Place | undefined {
+  const look = keptLook(placeOf(p, track));
+  return look && { ...placeOf(p, { ...track, source: { ...track.source!, place: undefined } }), ...look };
 }

@@ -27,7 +27,9 @@ export const FILTERS: { id: string; name: string; steps: LookStep[] }[] = [
 ];
 
 /** A number of an effect besides its strength. `part`: it is kept from 0 to 1 (as `normal` is) and shown from 0 to 100. */
-export interface EffectValue { key: 'x' | 'y' | 'size' | 'angle' | 'from' | 'bend' | 'fringe' | 'dark'; label: string; min: number; max: number; normal: number; part?: true }
+/** An effect of a plugin can have other keys. */
+export type EffectKey = 'x' | 'y' | 'size' | 'angle' | 'from' | 'bend' | 'fringe' | 'dark';
+export interface EffectValue { key: EffectKey | (string & {}); label: string; min: number; max: number; normal: number; part?: true }
 export interface EffectInfo {
   id: string; name: string; group: string;
   /** Its strength in the beginning. Without it: 60. */
@@ -41,8 +43,12 @@ const at = (x: number, y: number): EffectValue[] => [
 ];
 const angle = (normal: number): EffectValue => ({ key: 'angle', label: 'Angle', min: -180, max: 180, normal });
 const size = (normal: number, min = 5, label = 'Size'): EffectValue => ({ key: 'size', label, min, max: 100, normal, part: true });
-export const EFFECT_GROUPS = ['Blur', 'Bend', 'Light', 'Style', 'Move', 'Weather', 'Cleanup'];
+export const EFFECT_GROUPS = ['Blur', 'Bend', 'Light', 'Style', 'Move', 'Weather', 'Cleanup', 'Background'];
 export const EFFECTS: EffectInfo[] = [
+  // Green screen. Its values use the names the shaders already get: angle is the color of the wall, size how much, bend the soft edge, dark the clean edges.
+  { id: 'key', name: 'Chroma key', group: 'Background', amount: 100, values: [
+    { key: 'angle', label: 'Color of the wall', min: 0, max: 360, normal: 135 }, { key: 'size', label: 'How much', min: 0, max: 100, normal: 0.6, part: true },
+    { key: 'bend', label: 'Soft edge', min: 0, max: 100, normal: 25 }, { key: 'dark', label: 'Clean the edges', min: 0, max: 100, normal: 70 }] },
   { id: 'blur', name: 'Blur', group: 'Blur' }, { id: 'dirblur', name: 'Direction blur', group: 'Blur', values: [angle(0)] },
   { id: 'spinblur', name: 'Round blur', group: 'Blur', values: at(0.5, 0.5) }, { id: 'rush', name: 'Zoom blur', group: 'Blur', values: at(0.5, 0.5) },
   { id: 'focus', name: 'Soft edges', group: 'Blur', values: at(0.5, 0.5) },
@@ -131,6 +137,10 @@ export const BLENDS = [
 ] as const;
 
 export const FONTS = ['Segoe UI', 'Arial', 'Arial Black', 'Verdana', 'Trebuchet MS', 'Georgia', 'Times New Roman', 'Impact', 'Courier New', 'Comic Sans MS'];
+
+/** The first color of a box behind a text, and of its outline, when they are switched on in the record view. */
+export const TEXT_BOX = '#000000';
+export const TEXT_OUTLINE = '#000000';
 
 export const TEXT: TextStyle = {
   content: 'Your text', font: 'Segoe UI', size: 72, spacing: 0, height: 1.2, weight: 700, align: 'center', textCase: 'none',

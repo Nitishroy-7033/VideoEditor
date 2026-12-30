@@ -12,12 +12,28 @@ export const SIZES = [0, 2160, 1440, 1080, 720] as const;
 export const CAMERAS = [2160, 1080, 720] as const;
 export const SOUNDS = [96, 128, 192, 256, 320] as const;
 export const COUNTS = [0, 3, 5, 10] as const;
+export const FRAMES = [24, 30, 50, 60] as const;
+/** How a picture is packed. "auto" is H.264: every program opens it. The others make smaller files on a computer that has them. */
+export const CODECS = [
+  ['auto', 'H.264', 'Opens everywhere'],
+  ['hevc', 'HEVC (H.265)', 'Half the size for the same picture. Older programs may not open it'],
+  ['av1', 'AV1', 'The smallest files. Needs a new graphics card to be fast'],
+  ['vp9', 'VP9', 'Small files in WebM. Without a graphics card it is slow'],
+] as const;
+export type CodecId = (typeof CODECS)[number][0];
+/** How a recording file is named. */
+export const NAMINGS = [
+  ['project', 'Project - Source date'],
+  ['date', 'Date Project - Source'],
+  ['source', 'Source date'],
+] as const;
+export type Naming = (typeof NAMINGS)[number][0];
 
 export interface RecordSettings {
   quality: QualityId;
   /** Megabits a second, only for "custom". */
   mbit: number;
-  fps: 30 | 60;
+  fps: (typeof FRAMES)[number];
   /** The short side of the largest picture that is written. 0: as large as the source. */
   size: (typeof SIZES)[number];
   /** The height that a camera is asked for, when it has no choice of its own. */
@@ -38,8 +54,11 @@ export interface RecordSettings {
   hideApp: boolean;
   /** Sources that are moved stick to edges. */
   snap: boolean;
+  codec: CodecId;
+  naming: Naming;
 }
-export const NORMAL: RecordSettings = { quality: 'high', mbit: 40, fps: 60, size: 0, camera: 1080, encoder: 'auto', sound: 256, noise: false, echo: false, level: false, pointer: true, countdown: 0, hideApp: true, snap: true };
+/** The bundle "Balanced" (src/features/output/bundles.ts). */
+export const NORMAL: RecordSettings = { quality: 'high', mbit: 40, fps: 30, size: 1080, camera: 1080, encoder: 'auto', sound: 256, noise: false, echo: false, level: false, pointer: true, countdown: 0, hideApp: true, snap: true, codec: 'auto', naming: 'project' };
 
 const KEY = 'video-editor:record';
 const FHD = 1920 * 1080;
@@ -55,7 +74,7 @@ export function cleanSettings(raw: unknown): RecordSettings {
   return {
     quality: QUALITIES.find(([id]) => id === r.quality)?.[0] ?? NORMAL.quality,
     mbit: typeof r.mbit === 'number' && r.mbit >= LEAST && r.mbit <= MOST ? r.mbit : NORMAL.mbit,
-    fps: r.fps === 30 ? 30 : 60,
+    fps: one(FRAMES, r.fps, NORMAL.fps),
     size: one(SIZES, r.size, NORMAL.size),
     camera: one(CAMERAS, r.camera, NORMAL.camera),
     encoder: r.encoder === 'processor' ? 'processor' : 'auto',
@@ -67,6 +86,8 @@ export function cleanSettings(raw: unknown): RecordSettings {
     countdown: r.countdown === true ? 3 : one(COUNTS, r.countdown, NORMAL.countdown), // it was only on or off before
     hideApp: r.hideApp !== false,
     snap: r.snap !== false,
+    codec: CODECS.find(([id]) => id === r.codec)?.[0] ?? 'auto',
+    naming: NAMINGS.find(([id]) => id === r.naming)?.[0] ?? 'project',
   };
 }
 let now: RecordSettings | undefined;

@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Countdown</title>
+<style>
+  body { margin: 0; height: 100vh; display: grid; place-items: center; font: 600 64px system-ui, sans-serif; color: white; text-align: center; }
+  main { max-width: 1500px; padding: 32px 72px; border-radius: 32px; background: rgb(0 0 0 / .55); overflow-wrap: anywhere; }
+  #time { font-size: 200px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  :empty { display: none; }
+</style>
+<main><div id="words"></div><div id="time"></div></main>
+<script>
+  // `until`: the moment it ends, while it runs. Without it the whole time is shown.
+  let how = {};
+  const show = () => {
+    const { words = 'Back in', after = 'Here we go', minutes = 5, until } = how;
+    const left = until ? Math.max(0, Math.ceil((until - Date.now()) / 1000)) : Math.round(minutes * 60);
+    const two = (n) => String(n).padStart(2, '0');
+    const hours = Math.floor(left / 3600);
+    document.getElementById('words').textContent = left ? words : after;
+    document.getElementById('time').textContent = left || !after ? `${hours ? `${hours}:${two(Math.floor(left / 60) % 60)}` : Math.floor(left / 60)}:${two(left % 60)}` : '';
+  };
+  oneclick.on('settings', (settings) => { how = settings ?? {}; show(); });
+  setInterval(show, 200);
+</script>

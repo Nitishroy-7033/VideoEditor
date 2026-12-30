@@ -1,0 +1,10 @@
+{
+  "id": "oneclick.moving-text",
+  "name": "Moving text",
+  "version": "1.0.0",
+  "api": 1,
+  "by": "OneClick",
+  "about": "A line of text that moves along the bottom or the top of the picture, as in the news.",
+  "sources": [{ "id": "line", "name": "Moving text", "page": "line.html" }],
+  "panels": [{ "id": "words", "name": "Moving text", "page": "panel.html" }]
+}

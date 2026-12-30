@@ -20,16 +20,20 @@ export interface Way { codec: VideoCodec; full: string; hardware: 'prefer-hardwa
 /** The H.264 level that this size and speed need. */
 const level = (w: number, h: number, fps: number) => { const rate = w * h * fps; return rate <= 62.7e6 * 1.02 ? '28' : rate <= 133.7e6 ? '2a' : rate <= 251e6 ? '33' : '34'; };
 const known = new Map<string, Promise<Way | null>>();
-/** How this computer can record a picture of this size. The encoder of the graphics card comes first, because it leaves the processor to the other programs. */
-export function wayFor(width: number, height: number, fps: number, bits: number, encoder: 'auto' | 'processor' = 'auto'): Promise<Way | null> {
+/** Codec strings that fit every size up to 4K with 60 frames. */
+const FULL = { hevc: 'hvc1.1.6.L153.B0', av1: 'av01.0.13M.08', vp9: 'vp09.00.51.08' } as const;
+/** How this computer can record a picture of this size. The encoder of the graphics card comes first, because it leaves the processor to the other programs. A chosen codec comes before H.264, and H.264 is there when the computer does not have it. */
+export function wayFor(width: number, height: number, fps: number, bits: number, encoder: 'auto' | 'processor' = 'auto', codec: 'auto' | 'hevc' | 'av1' | 'vp9' = 'auto'): Promise<Way | null> {
   const [w, h] = [width & ~1, height & ~1];
-  const key = `${w} ${h} ${fps} ${bits} ${encoder}`;
+  const key = `${w} ${h} ${fps} ${bits} ${encoder} ${codec}`;
   let way = known.get(key);
+  const hardware = encoder === 'auto' ? 'prefer-hardware' : 'prefer-software';
   if (!way) known.set(key, way = (async () => {
     const ways: Way[] = [
-      { codec: 'avc', full: `avc1.6400${level(w, h, fps)}`, hardware: encoder === 'auto' ? 'prefer-hardware' : 'prefer-software' },
+      ...(codec === 'auto' ? [] : [{ codec, full: FULL[codec], hardware } as Way, { codec, full: FULL[codec], hardware: 'no-preference' } as Way]),
+      { codec: 'avc', full: `avc1.6400${level(w, h, fps)}`, hardware },
       { codec: 'avc', full: `avc1.6400${level(w, h, fps)}`, hardware: 'no-preference' },
-      { codec: 'vp9', full: 'vp09.00.51.08', hardware: 'no-preference' },
+      { codec: 'vp9', full: FULL.vp9, hardware: 'no-preference' },
       { codec: 'vp8', full: 'vp8', hardware: 'no-preference' },
     ];
     for (const x of ways) {
@@ -39,6 +43,12 @@ export function wayFor(width: number, height: number, fps: number, bits: number,
     return null;
   })());
   return way;
+}
+/** The codecs that this computer can record a 1080p picture with, for the list in the settings. */
+export async function codecsHere(): Promise<('auto' | 'hevc' | 'av1' | 'vp9')[]> {
+  if (typeof VideoEncoder !== 'function') return ['auto'];
+  const has = await Promise.all((['hevc', 'av1', 'vp9'] as const).map(async (c) => (await VideoEncoder.isConfigSupported({ codec: FULL[c], width: 1920, height: 1080, framerate: 30, bitrate: 8e6 }).catch(() => null))?.supported ? c : null));
+  return ['auto', ...has.filter((c) => c !== null)];
 }
 export const canRecordSound = () => canEncodeAudio('opus', { numberOfChannels: 2, sampleRate: 48000, bitrate: readSettings().sound * 1000 }).catch(() => false);
 
@@ -66,7 +76,7 @@ export interface Exact {
 export function startExact(stream: MediaStream, about: Omit<RecordInfo, 'type' | 'sound'>, { clock, way, bits, fps, size, from, whole = 2 }: Exact, ended?: (why?: string) => void): Recording {
   const video = way ? stream.getVideoTracks()[0] : undefined;
   const audio = stream.getAudioTracks()[0];
-  const mp4 = way?.codec === 'avc';
+  const mp4 = way?.codec === 'avc' || way?.codec === 'hevc' || way?.codec === 'av1';
   const info: RecordInfo = { ...about, sound: !!audio, type: video ? (mp4 ? 'video/mp4' : 'video/webm') : 'audio/webm' };
   const begun = performance.now();
   const zero = from ?? passed(clock(), begun);

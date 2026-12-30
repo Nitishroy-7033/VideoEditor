@@ -14,6 +14,7 @@ import { PresetLibrary } from './presetPanels';
 import { Inspector, tabsFor } from './panels';
 import { Preview, QualityMenu, ZoomMenu } from './Preview';
 import { SettingsPage, settingsPageNext } from './SettingsPage';
+import { PluginsButton } from '../features/plugins';
 import { MAX_ZOOM, MIN_ZOOM, Timeline } from './Timeline';
 import { COLOR_TOOLS, ColorBar, ColorTool, ColorWheels, CurvesPanel, MatchMenu, type AdjustTool } from './colorPanels';
 import { ExportChip, ExportPanel, QueuePanel } from './exportPanels';
@@ -362,6 +363,7 @@ function TopBar({ ed, dock, onOpen, go }: { ed: Editor; dock: Dock; onOpen(): vo
       <button type="button" className="topbar__btn topbar__btn--line" title="Record your screen, cameras and microphones into this project" disabled={!!ed.studio.running || ed.studio.saving} onClick={() => { ed.engine.pause(); ed.setRecordView(true); }}><Icon name="live" size={14} /> <span>Record</span></button>
       <LayoutMenu dock={dock} />
       <button type="button" className="topbar__btn topbar__btn--line" title="Shortcuts" onClick={() => { settingsPageNext('Shortcuts'); ed.setAdjusting(true); }}><Icon name="keyboard" size={14} /> <span>Shortcut</span></button>
+      <PluginsButton bar />
       <IconButton icon="settings" label="Settings" size={15} onClick={() => ed.setAdjusting(true)} />
       <UpdateButton />
       {ed.view !== 'export' && <ExportChip onOpen={() => ed.setView('export')} />}

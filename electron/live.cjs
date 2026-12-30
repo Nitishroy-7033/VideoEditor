@@ -15,6 +15,8 @@ const ONCE = 'instagram'; // gives a new key for every stream, so it is not wort
 const TRIES = 3; // before it was live once
 const LONGEST = 5 * 60 * 1000; // ms that it tries again after the connection was lost
 const FULL = 4; // seconds that may wait before pictures are left out
+const MOST_PICTURES = 6; // formats that are sent at the same time
+const MOST_DELAY = 60; // seconds that a stream can be held back
 const SPEED = 'https://speed.cloudflare.com/__up';
 
 function createPlatforms(file, vault) {
@@ -93,20 +95,37 @@ function createStream(targets, facts, tell, { wait = (n) => Math.min(15000, 1000
   };
   for (const l of lines) { show(l); open(l); }
   const full = (l) => l.sender.waiting > (FULL * bits) / 8;
+  const out = (kind, whole, time, body) => {
+    for (const l of lines) {
+      if (l.state !== 'live') continue;
+      if (kind === 'video') { const f = full(l); if (f) l.dropped++; l.sender.picture(body, time, whole, heads, f); } else l.sender.sound(body, time, heads);
+    }
+  };
+  // With a delay everything waits here first, so the viewers see it that many seconds later.
+  const delay = Math.min(MOST_DELAY, Math.max(0, facts.delay || 0)) * 1000;
+  const waiting = [];
+  const due = () => { while (waiting.length && waiting[0].at <= Date.now()) { const w = waiting.shift(); out(w.kind, w.whole, w.time, w.body); } };
+  const ticker = delay ? setInterval(due, 10) : null;
   return {
     head(kind, data) { heads[kind] = Buffer.from(data); },
     bits(n) { bits = n; },
     send(kind, whole, time, data) {
       const body = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
-      for (const l of lines) {
-        if (l.state !== 'live') continue;
-        if (kind === 'video') { const f = full(l); if (f) l.dropped++; l.sender.picture(body, time, whole, heads, f); } else l.sender.sound(body, time, heads);
-      }
+      if (delay) waiting.push({ at: Date.now() + delay, kind, whole, time, body }); else out(kind, whole, time, body);
     },
     /** What each one had to do since the last time. */
     look: () => lines.map((l) => { const { sent = 0, waiting = 0 } = l.sender ?? {}; const out = Math.max(0, sent - waiting - l.before); l.before = Math.max(0, sent - waiting); return { id: l.id, state: l.state, waiting, out, dropped: l.dropped }; }),
     again(id) { const l = lines.find((x) => x.id === id); if (l?.state !== 'failed' || over) return; l.tries = 0; l.was = false; l.state = 'connecting'; show(l); open(l); },
-    async close() { over = true; for (const l of lines) clearTimeout(l.timer); await Promise.all(lines.map((l) => l.sender?.close())); },
+    /** What still waits goes out first, so the viewers see the end too. */
+    async close() {
+      const until = Date.now() + delay + 2000;
+      while (waiting.length && Date.now() < until && lines.some((l) => l.state === 'live')) await new Promise((done) => setTimeout(done, 50));
+      clearInterval(ticker);
+      waiting.length = 0;
+      over = true;
+      for (const l of lines) clearTimeout(l.timer);
+      await Promise.all(lines.map((l) => l.sender?.close()));
+    },
   };
 }
 
@@ -138,15 +157,18 @@ async function measure(fetch, { seconds = 5, piece = 1000000, lanes = 3 } = {}) 
 function setUpLive() {
   let platforms = null;
   const own = () => (platforms ??= createPlatforms(path.join(app.getPath('userData'), 'live-platforms.json'), safeStorage));
-  let stream = null;
+  /** Null, or one stream for each picture that is sent, each with its own platforms. By the id of the picture. */
+  let streams = null;
   let awake = null;
   let timer = null;
+  /** The streams that a piece is for. Sound has no picture of its own, so it is for all. */
+  const of = (out) => (out === undefined ? [...(streams?.values() ?? [])] : streams?.has(out) ? [streams.get(out)] : []);
   const close = async () => {
     clearInterval(timer);
     if (awake !== null) { powerSaveBlocker.stop(awake); awake = null; }
-    const s = stream;
-    stream = null;
-    await s?.close();
+    const all = streams;
+    streams = null;
+    await Promise.all([...(all?.values() ?? [])].map((s) => s.close()));
   };
   ipcMain.handle('live-list', () => own().list());
   ipcMain.handle('live-save', (_e, p) => own().save(p));
@@ -154,26 +176,33 @@ function setUpLive() {
   ipcMain.handle('live-check', () => measure((url, how) => net.fetch(url, how)).catch(() => null));
   ipcMain.on('live-page', (_e, kind) => { if (Object.hasOwn(PAGES, kind)) void shell.openExternal(PAGES[kind]); });
   ipcMain.handle('live-start', async (e, ids, facts) => {
-    if (stream) return false;
+    if (streams) return false;
     const n = (v, least, most) => Math.min(most, Math.max(least, Math.round(Number(v) || 0)));
     const targets = (await own().secrets(Array.isArray(ids) ? ids : [])).filter((t) => t.server && t.key);
-    if (!targets.length || stream) return false;
+    if (!targets.length || streams) return false;
     const page = e.sender;
     const tell = (what) => { if (!page.isDestroyed()) page.send('live', what); };
-    stream = createStream(targets, { width: n(facts?.width, 16, 7680), height: n(facts?.height, 16, 7680), fps: n(facts?.fps, 1, 120), bits: n(facts?.bits, 1e5, 1e8), sound: n(facts?.sound, 1e4, 1e6) }, tell);
+    const all = new Map();
+    const common = { fps: n(facts?.fps, 1, 120), sound: n(facts?.sound, 1e4, 1e6), delay: n(facts?.delay, 0, MOST_DELAY) };
+    for (const o of (Array.isArray(facts?.outputs) ? facts.outputs : []).slice(0, MOST_PICTURES)) {
+      const own = targets.filter((t) => Array.isArray(o?.ids) && o.ids.includes(t.id));
+      if (own.length && typeof o.id === 'string') all.set(o.id, createStream(own, { ...common, width: n(o.width, 16, 7680), height: n(o.height, 16, 7680), bits: n(o.bits, 1e5, 1e8) }, tell));
+    }
+    streams = all;
+    if (!streams.size) { streams = null; return false; }
     awake = powerSaveBlocker.start('prevent-display-sleep');
-    const mine = stream;
-    timer = setInterval(() => { if (stream === mine) tell({ look: mine.look() }); }, 1000);
-    const gone = () => { if (stream === mine) void close(); }; // the page was loaded again or closed
+    const mine = streams;
+    timer = setInterval(() => { if (streams === mine) tell({ look: [...mine.values()].flatMap((s) => s.look()) }); }, 1000);
+    const gone = () => { if (streams === mine) void close(); }; // the page was loaded again or closed
     page.once('did-navigate', gone);
     page.once('destroyed', gone);
     return true;
   });
-  ipcMain.on('live-head', (_e, kind, data) => { if ((kind === 'video' || kind === 'audio') && data instanceof Uint8Array) stream?.head(kind, data); });
-  ipcMain.on('live-send', (_e, kind, whole, time, data) => { if (data instanceof Uint8Array && Number.isFinite(time)) stream?.send(kind === 'video' ? 'video' : 'audio', whole === true, time, data); });
-  ipcMain.on('live-bits', (_e, bits) => { if (bits > 0) stream?.bits(bits); });
-  ipcMain.on('live-again', (_e, id) => stream?.again(id));
+  ipcMain.on('live-head', (_e, kind, data, out) => { if ((kind === 'video' || kind === 'audio') && data instanceof Uint8Array) for (const s of of(out)) s.head(kind, data); });
+  ipcMain.on('live-send', (_e, kind, whole, time, data, out) => { if (data instanceof Uint8Array && Number.isFinite(time)) for (const s of of(out)) s.send(kind === 'video' ? 'video' : 'audio', whole === true, time, data); });
+  ipcMain.on('live-bits', (_e, bits, out) => { if (bits > 0) for (const s of of(out)) s.bits(bits); });
+  ipcMain.on('live-again', (_e, id) => of().forEach((s) => s.again(id)));
   ipcMain.handle('live-stop', async (_e, ids) => { await close(); own().used(Array.isArray(ids) ? ids : []); });
-  return { running: () => !!stream, close };
+  return { running: () => !!streams, close };
 }
 module.exports = { setUpLive, createPlatforms, createStream, measure };

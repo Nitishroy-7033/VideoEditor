@@ -22,7 +22,8 @@ const PRESETS: Record<VoiceKind, Preset> = {
   radio: { noise: true, low: true, even: true, clear: true, denoise: 50, gate: 0, press: 80, pressKind: 'strong', limit: 40, tone: { low: 4, mid: 2, high: 1 } },
   room: { noise: true, low: true, even: true, clear: false, denoise: 90, gate: 50, press: 50, pressKind: 'voice', limit: 30, tone: FLAT },
 };
-const presetOf = (v: VoiceFilter) => PRESETS[v.preset as VoiceKind] ?? PRESETS.clean;
+/** A switch that is turned on without a preset gets the strength of Clean. */
+const presetOf = (v: VoiceFilter) => (v.preset === 'off' ? PRESETS.clean : PRESETS[v.preset as VoiceKind] ?? PRESETS.clean);
 
 /** A preset with its own switches. */
 export function voiceOf(kind: VoiceKind): VoiceFilter {
@@ -30,12 +31,17 @@ export function voiceOf(kind: VoiceKind): VoiceFilter {
   return { preset: kind, noise, low, even, clear };
 }
 export const NO_VOICE = voiceOf('off');
-export const isQuiet = (v?: VoiceFilter) => !v || (!v.noise && !v.low && !v.even && !v.clear && v.preset === 'off');
+/** How strong each part of a voice is, as the preset has it or as it was set. */
+export const strengthOf = (v: VoiceFilter) => { const p = presetOf(v); return { denoise: v.denoise ?? p.denoise, gate: v.gate ?? p.gate, press: v.press ?? p.press, limit: v.limit ?? p.limit }; };
+/** It changes nothing: no switch is on, and the preset has no sound of its own. */
+export const isQuiet = (v?: VoiceFilter) => !v || (!v.noise && !v.low && !v.even && !v.clear && Object.values(presetOf(v).tone).every((d) => !d));
 
 /** The sound settings of a clip that make this voice. The same effects play in the stream and in the editor. */
 export function voiceItem(v?: VoiceFilter): Pick<Item, 'denoise' | 'eq' | 'fx'> {
   if (isQuiet(v)) return { denoise: undefined, eq: undefined, fx: undefined };
-  const p = presetOf(v!);
+  const own = presetOf(v!);
+  // What the person set wins over the preset.
+  const p = { ...own, denoise: v!.denoise ?? own.denoise, gate: v!.gate ?? own.gate, press: v!.press ?? own.press, limit: v!.limit ?? own.limit };
   const fx: SoundFx = {};
   if (v!.noise && p.gate) fx.gate = p.gate;
   if (v!.low) fx.wind = 50; // takes away rumble, wind and the hum of a desk below the voice
@@ -60,8 +66,9 @@ export const isPlain = (p?: PictureFilter) => !p || (p.look === 'none' && !p.bri
 const TEMPERATURE = 0.5;
 
 /** The color settings of a clip that make this picture. */
-export function pictureItem(p?: PictureFilter): Pick<Item, 'filter' | 'filterAmount' | 'adjust'> | Record<string, never> {
-  if (isPlain(p)) return {};
+export function pictureItem(p?: PictureFilter): Pick<Item, 'filter' | 'filterAmount' | 'adjust'> {
+  // Plain gives the clip plain colors too: a part of a recording without filters must not keep those of another scene.
+  if (isPlain(p)) return { filter: 'none', filterAmount: 1, adjust: { ...NO_ADJUST } };
   return {
     filter: FILTERS.some((f) => f.id === p!.look) ? p!.look : 'none',
     filterAmount: 1,
@@ -101,5 +108,5 @@ export function cssOf(p?: PictureFilter): { css: string; tint?: Rgb } | undefine
 
 /** All filter settings for a recorded clip. A clip without a picture gets only those of the sound. */
 export function itemFilters(f: SourceFilters | undefined, picture: boolean): Partial<Item> {
-  return { ...voiceItem(f?.voice), ...(picture && pictureItem(f?.picture)) };
+  return { ...voiceItem(f?.voice), plugs: f?.plugs, ...(picture && { ...pictureItem(f?.picture), effects: f?.effects }) };
 }

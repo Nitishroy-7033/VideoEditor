@@ -1,4 +1,5 @@
-/** The platforms: their names, where they take a stream, and what people have to do there. */
+/** The platforms: their names, where they take a stream, and what people have to do there. Those of plugins are saved as `other`, so they go on without the plugin. */
+import { plugged, type PluginPlatform } from '../../model/plugins.ts';
 export type Kind = 'youtube' | 'instagram' | 'facebook' | 'twitch' | 'other';
 export interface About { name: string; icon: string; /** The same for everybody. Missing: it has to be pasted. */ server?: string; shape: 'wide' | 'tall'; steps: string[]; /** What has to be done there after Go live. */ after?: string }
 
@@ -26,7 +27,18 @@ export const KINDS: Record<Kind, About> = {
 };
 export const KIND_LIST = Object.keys(KINDS) as Kind[];
 /** The most megabits a second for the picture. */
-export const LIMIT: Record<Kind, number> = { youtube: 12, instagram: 6, facebook: 6, twitch: 6, other: 12 };
+export const LIMIT: Record<Kind, number> = { youtube: 51, instagram: 6, facebook: 6, twitch: 6, other: 51 };
+/** The largest shorter side that a platform takes. YouTube takes 4K, the others 1080p. */
+export const TALLEST: Record<Kind, number> = { youtube: 2160, instagram: 1080, facebook: 1080, twitch: 1080, other: 2160 };
+
+/** What a platform takes: that of its kind, or numbers of its own when it comes from a plugin. */
+export type Takes = Kind | Pick<PluginPlatform, 'mbit' | 'tallest'>;
+export const limitOf = (t: Takes) => (typeof t === 'string' ? LIMIT[t] : t.mbit);
+export const tallestOf = (t: Takes) => (typeof t === 'string' ? TALLEST[t] : t.tallest);
+/** The plugin that knows this platform. It is found by its address. */
+export const plugOf = (p: { kind: Kind; server?: string }) => (p.kind === 'other' && p.server ? [...plugged.platforms.values()].find((x) => x.server === p.server) : undefined);
+export const takesOf = (p: { kind: Kind; server?: string }): Takes => plugOf(p) ?? p.kind;
+export const aboutOf = (kind: Kind, plug?: PluginPlatform): About => (plug ? { name: plug.name, icon: 'plugin', shape: 'wide', server: plug.server || undefined, steps: [plug.help, plug.server ? 'Copy the stream key and paste it here.' : 'Copy the address and the stream key and paste both here.'].filter(Boolean) } : KINDS[kind]);
 
 /** What went wrong, for people. */
 export const WHY: Record<string, string> = {

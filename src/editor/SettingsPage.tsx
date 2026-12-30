@@ -6,13 +6,15 @@ import {
   ACTIONS, CHOICES, cleanSettings, comboOf, DEFAULTS, keyOf, RANGES, setActionKey, type Settings, PREVIEW_SIZES,
 } from '../model/settings';
 import { fileSizes } from '../model/db';
+import { PluginSafe, PluginsOpen } from '../features/plugins';
 import { keepSettings, onSettings, readSettings } from '../features/record';
+import { RemoteNetwork, RemotePassword, RemotePort, RemoteState, RemoteSwitch } from '../features/remote';
 import type { Dock } from './Dock';
 import { QUALITIES, QUALITY_NAME, RATES, SIZES, SIZE_NAME } from './exportPanels';
 import { Note, Button, ColorField, IconButton, Range, Search, Segmented, Select, ShareBar, Switch } from './ui';
 import type { Editor } from './useEditor';
 
-const PAGES = [['wand', 'Appearance'], ['layout', 'Layout'], ['height', 'Timeline'], ['play', 'Preview'], ['plus', 'New clips'], ['export', 'Export'], ['keyboard', 'Shortcuts'], ['webcam', 'Recording'], ['live', 'Live'], ['folder', 'Storage'], ['shapes', 'Design system']] as const;
+const PAGES = [['wand', 'Appearance'], ['layout', 'Layout'], ['height', 'Timeline'], ['play', 'Preview'], ['plus', 'New clips'], ['export', 'Export'], ['keyboard', 'Shortcuts'], ['webcam', 'Recording'], ['live', 'Live'], ['plugin', 'Plugins'], ['remote', 'Remote control'], ['folder', 'Storage'], ['shapes', 'Design system']] as const;
 type Page = (typeof PAGES)[number][1];
 /** Pages that only a workspace fills. */
 const EXTRA = new Set<Page>(['Recording', 'Live']);
@@ -144,6 +146,16 @@ export function SettingsPage({ ed, dock, more = [] }: { ed: Editor; dock?: Dock;
     ) })),
     { page: 'Shortcuts', title: 'All shortcuts', hint: 'Gives every action its normal key again.', words: 'reset keys', control: <Button disabled={!Object.keys(s.keys).length} onClick={() => set({ keys: {} })}>Normal keys</Button> },
 
+    ...(window.desktop?.pluginsList ? [
+      { page: 'Plugins' as const, title: 'Plugins', hint: 'Extra effects, looks, sources, panels and platforms of OneClick. Switch on the ones that you want, and choose whether you use them while you record, while you edit, or both.', words: 'addon extension manager enable disable switch', control: <PluginsOpen /> },
+      { page: 'Plugins' as const, title: 'Start without plugins once', hint: 'For when a plugin makes problems. Only the next start of OneClick.', words: 'safe mode crash', control: <PluginSafe /> },
+    ] : []),
+    ...(window.desktop?.remoteState ? [
+      { page: 'Remote control' as const, title: 'Remote control', hint: 'A Stream Deck, a phone or another tool for obs-websocket 5 can change scenes, mute, go live and record. It works while Record or Go live is open.', words: 'obs websocket stream deck companion', control: <RemoteSwitch />, wide: <RemoteState /> },
+      { page: 'Remote control' as const, title: 'Password', hint: 'Every tool needs it.', words: 'obs websocket', control: <RemotePassword ed={ed} /> },
+      { page: 'Remote control' as const, title: 'Port', hint: 'Normally 4455. OBS uses the same one, so only one of them can have it.', words: 'obs websocket', control: <RemotePort /> },
+      { page: 'Remote control' as const, title: 'Other devices in your network', hint: 'Off: only tools on this computer. On: also a phone or a tablet in your network that knows the password. Leave it off in a network that you do not know.', words: 'lan wifi phone', control: <RemoteNetwork /> },
+    ] : []),
     ...(window.desktop?.foldersList ? [
       { page: 'Storage' as const, title: 'Folder for recordings', hint: 'Every finished recording and kept live stream is saved here as a video file, by itself. Without a folder they are only in the project.', words: 'save output directory record live', control: <FolderButtons kind="recordings" />, wide: <FolderPath kind="recordings" /> },
       { page: 'Storage' as const, title: 'Folder for exports', hint: 'Exports are saved here at once, without asking where. Without a folder the app asks each time.', words: 'save output directory export render', control: <FolderButtons kind="exports" />, wide: <FolderPath kind="exports" /> },
@@ -215,7 +227,7 @@ export function SettingsPage({ ed, dock, more = [] }: { ed: Editor; dock?: Dock;
               </section>
             );
           })}
-          {!shown.length && <p className="setpage__none">No setting found for "{find}"</p>}
+          {!shown.length && (wanted || !more.some((m) => m.page === page)) && <p className="setpage__none">No setting found for "{find}"</p>}
         </div>
         {ed.toast && <div className="setpage__note" role="status">{ed.toast.text}</div>}
       </div>
@@ -263,7 +275,7 @@ function useFolders() {
 }
 
 /** Choose, open or forget a folder that the app saves into by itself. */
-function FolderButtons({ kind }: { kind: 'recordings' | 'exports' }) {
+export function FolderButtons({ kind }: { kind: 'recordings' | 'exports' }) {
   const now = useFolders()?.[kind];
   const bridge = window.desktop!;
   return (
@@ -275,7 +287,7 @@ function FolderButtons({ kind }: { kind: 'recordings' | 'exports' }) {
   );
 }
 
-function FolderPath({ kind }: { kind: 'recordings' | 'exports' }) {
+export function FolderPath({ kind }: { kind: 'recordings' | 'exports' }) {
   const now = useFolders()?.[kind];
   if (!now) return null;
   return now.there ? <p className="folderrow__path">{now.path}</p> : <Note bad>This folder is gone: {now.path}. Choose it again, or another one.</Note>;

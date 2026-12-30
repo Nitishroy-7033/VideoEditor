@@ -1,42 +1,62 @@
 // Draws everything into one picture and encodes it, away from the page. So it goes on evenly, also when the page is busy or behind another program.
-import { boxFor, type Layer, type SceneMove } from './scene';
+import { onPlugins, plug, troublesOf, type Things } from '../../model/plugins.ts';
+import { canvasPainter } from './canvas';
+import { onCardPainter } from './paint';
+import type { Layer, OutputOf, Painter, Pictures, SceneMove, SceneNow } from './scene';
 
 declare const self: { postMessage(message: unknown, move?: Transferable[]): void; onmessage: ((e: MessageEvent<ToMixer>) => void) | null };
 
 export type ToMixer =
-  | { do: 'start'; width: number; height: number; fps: number; bits: number; sound: ReadableStream<AudioData>; soundBits: number }
+  | { do: 'start'; outputs: OutputOf[]; fps: number; sound: ReadableStream<AudioData>; soundBits: number; how?: How }
   | { do: 'feed'; id: string; pictures: ReadableStream<VideoFrame> }
+  /** One picture of a page. Not as a stream: a stream copies each picture and does not close the first one. */
+  | { do: 'picture'; id: string; picture: VideoFrame }
   | { do: 'still'; id: string; picture: ImageBitmap }
+  /** Where the people are in the picture of a source. */
+  | { do: 'people'; id: string; mask: ImageBitmap }
+  /** What plugins can draw. */
+  | { do: 'plugins'; plugins: [id: string, things: Things][] }
   | { do: 'drop'; id: string }
-  | { do: 'scene'; color: string; layers: Layer[]; /** A change of scene: the one before goes away with this movement. */ move?: SceneMove }
-  | { do: 'bits'; bits: number }
+  | { do: 'scene'; color: string; /** Of each output. */ layers: Record<string, Layer[]>; /** A change of scene: the one before goes away with this movement. */ move?: SceneMove }
+  | { do: 'bits'; bits: number; /** The output. */ out: string }
   | { do: 'stop' }
-  | { do: 'probe' };
+  /** `effects`: as many effects as this on the largest layer. */
+  | { do: 'probe'; effects?: Layer['effects'] };
 export type FromMixer =
-  | { is: 'head'; of: 'video' | 'audio'; config: { codec: string; description: Uint8Array; codedWidth?: number; codedHeight?: number; sampleRate?: number; numberOfChannels?: number } }
-  | { is: 'piece'; of: 'video' | 'audio'; whole: boolean; /** Seconds. */ time: number; long: number; data: Uint8Array }
+  /** `out`: the output that a picture is of. The sound is the same for all. */
+  | { is: 'head'; of: 'video' | 'audio'; out?: string; config: { codec: string; description: Uint8Array; codedWidth?: number; codedHeight?: number; sampleRate?: number; numberOfChannels?: number } }
+  | { is: 'piece'; of: 'video' | 'audio'; out?: string; whole: boolean; /** Seconds. */ time: number; long: number; data: Uint8Array }
   | { is: 'speed'; fps: number; left: number }
   | { is: 'failed'; why: string }
+  /** Something of a plugin does not work. */
+  | { is: 'trouble'; id: string; text: string }
   | { is: 'stopped' }
-  | { is: 'probed'; fps: number };
+  | { is: 'probed'; fps: number; by: Painter['kind'] };
 
 const RATE = 48000;
-const WHOLE = 2; // seconds between two whole pictures. The platforms ask for it
+/** How the picture is encoded. `whole`: seconds between two whole pictures, most platforms ask for 2. */
+export interface How { whole: number; encoder: 'auto' | 'processor'; speed: 'fast' | 'quality' }
+const NORMAL_HOW: How = { whole: 2, encoder: 'auto', speed: 'fast' };
 const BEHIND = 3; // pictures that may wait for the encoder
 const RESYNC = 0.06; // seconds that the sound may be off
 const QUIET = 0.5; // seconds without any sound, before silence is sent
 const send = (m: FromMixer, move?: Transferable[]) => self.postMessage(m, move);
 
-const feeds = new Map<string, { frame: VideoFrame | null; reader: ReadableStreamDefaultReader<VideoFrame> }>();
+const feeds = new Map<string, { frame: VideoFrame | null; reader?: ReadableStreamDefaultReader<VideoFrame> }>();
 const stills = new Map<string, ImageBitmap>();
-let scene: { color: string; layers: Layer[] } = { color: 'black', layers: [] };
-/** The scene before, while the new one comes in. */
-let leaving: { scene: typeof scene; move: SceneMove; begun: number } | null = null;
+const masks = new Map<string, ImageBitmap>();
+const pictures: Pictures = { get: (id) => feeds.get(id)?.frame ?? stills.get(id), mask: (id) => masks.get(id) };
+/** One output: what it shows, and what draws it. `leaving`: the scene before, while the new one comes in. */
+interface View { scene: SceneNow; leaving: { scene: SceneNow; move: SceneMove; begun: number } | null; painter: Painter | null }
+/** The scene comes before the start, so a view is made by whatever comes first. */
+const views = new Map<string, View>();
+const viewOf = (id: string) => { let v = views.get(id); if (!v) views.set(id, v = { scene: { color: 'black', layers: [] }, leaving: null, painter: null }); return v; };
 
-const level = (w: number, h: number, fps: number) => { const rate = w * h * fps; return rate <= 28e6 ? '1f' : rate <= 63.9e6 ? '28' : rate <= 134e6 ? '2a' : '33'; };
-async function wayFor(width: number, height: number, fps: number, bits: number): Promise<VideoEncoderConfig | null> {
-  for (const hardwareAcceleration of ['prefer-hardware', 'prefer-software'] as const) {
-    const config: VideoEncoderConfig = { codec: `avc1.6400${level(width, height, fps)}`, width, height, framerate: fps, bitrate: bits, bitrateMode: 'constant', latencyMode: 'realtime', hardwareAcceleration, avc: { format: 'avc' } };
+const level = (w: number, h: number, fps: number) => { const rate = w * h * fps; return rate <= 28e6 ? '1f' : rate <= 63.9e6 ? '28' : rate <= 134e6 ? '2a' : rate <= 251e6 ? '33' : '34'; };
+async function wayFor(width: number, height: number, fps: number, bits: number, how: How = NORMAL_HOW): Promise<VideoEncoderConfig | null> {
+  const ways = how.encoder === 'processor' ? ['prefer-software', 'no-preference'] as const : ['prefer-hardware', 'prefer-software'] as const;
+  for (const hardwareAcceleration of ways) {
+    const config: VideoEncoderConfig = { codec: `avc1.6400${level(width, height, fps)}`, width, height, framerate: fps, bitrate: bits, bitrateMode: 'constant', latencyMode: how.speed === 'quality' ? 'quality' : 'realtime', hardwareAcceleration, avc: { format: 'avc' } };
     if ((await VideoEncoder.isConfigSupported(config).catch(() => null))?.supported) return config;
   }
   return null;
@@ -50,7 +70,8 @@ function take(id: string, pictures: ReadableStream<VideoFrame>) {
     for (;;) {
       const { value, done } = await feed.reader.read();
       if (done || !value) return; // the last picture stays
-      if (feeds.get(id) !== feed) { value.close(); return; }
+      // Not wanted any more: the pictures that are still on their way are closed too, until the page has stopped the camera.
+      if (feeds.get(id) !== feed) { value.close(); continue; }
       feed.frame?.close();
       feed.frame = value;
     }
@@ -60,71 +81,54 @@ function drop(id: string) {
   const feed = feeds.get(id);
   feeds.delete(id);
   feed?.frame?.close();
-  void feed?.reader.cancel().catch(() => {});
   stills.get(id)?.close();
   stills.delete(id);
+  masks.get(id)?.close();
+  masks.delete(id);
+  for (const v of views.values()) v.painter?.drop(id);
 }
 
-const ease = (t: number) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
-/** Draws a scene, moved by the change of scene. */
-function draw(ctx: OffscreenCanvasRenderingContext2D, W: number, H: number) {
-  const t = leaving ? (performance.now() - leaving.begun) / leaving.move.ms : 1;
-  if (!leaving || t >= 1) { leaving = null; return paint(ctx, W, H, scene); }
-  const e = ease(t);
-  const { kind } = leaving.move;
-  const old = leaving.scene;
-  ctx.save();
-  if (kind === 'push') ctx.translate(-W * e, 0);
-  paint(ctx, W, H, old);
-  ctx.restore();
-  ctx.save();
-  if (kind === 'fade') ctx.globalAlpha = e;
-  else if (kind === 'slide' || kind === 'push') ctx.translate(W * (1 - e), 0);
-  else if (kind === 'zoom') { ctx.globalAlpha = e; const z = 0.8 + 0.2 * e; ctx.translate(W / 2, H / 2); ctx.scale(z, z); ctx.translate(-W / 2, -H / 2); }
-  else if (kind === 'wipe') { ctx.beginPath(); ctx.rect(0, 0, W * e, H); ctx.clip(); }
-  paint(ctx, W, H, scene);
-  ctx.restore();
+const painterFor = (W: number, H: number, from: Pictures): Painter => onCardPainter(W, H, from) ?? canvasPainter(W, H, from);
+/** Draws what is seen now, and gives the canvas with it. */
+function draw(v: View, W: number, H: number): OffscreenCanvas {
+  const t = v.leaving ? (performance.now() - v.leaving.begun) / v.leaving.move.ms : 1;
+  if (t >= 1) v.leaving = null;
+  const paint = () => v.painter!.draw(v.scene, v.leaving && { ...v.leaving, t: Math.max(0, t) }, performance.now() / 1000);
+  paint();
+  // The computer can take the graphics card away at any moment. The stream goes on without it.
+  if (v.painter!.lost()) { v.painter = canvasPainter(W, H, pictures); paint(); }
+  return v.painter!.canvas;
 }
 
-function paint(ctx: OffscreenCanvasRenderingContext2D, W: number, H: number, scene: { color: string; layers: Layer[] }) {
-  ctx.fillStyle = scene.color;
-  ctx.fillRect(0, 0, W, H);
-  for (const { from, place, crop, fit, shape } of scene.layers) {
-    const picture = feeds.get(from)?.frame ?? stills.get(from);
-    if (!picture) continue;
-    const [w, h] = 'displayWidth' in picture ? [picture.displayWidth, picture.displayHeight] : [picture.width, picture.height];
-    if (fit === 'own') { ctx.drawImage(picture, place.x * W - w / 2, place.y * H - h / 2); continue; }
-    const c = crop ?? { l: 0, t: 0, r: 0, b: 0 };
-    const [sw, sh] = [w * (1 - c.l - c.r), h * (1 - c.t - c.b)];
-    let [x, y, bw, bh] = boxFor(place, shape ?? sw / sh, W, H);
-    if (fit === 'whole') { const s = Math.min(bw / w, bh / h); [x, y, bw, bh] = [x + (bw - w * s) / 2, y + (bh - h * s) / 2, w * s, h * s]; }
-    ctx.drawImage(picture, w * c.l, h * c.t, sw, sh, x, y, bw, bh);
-  }
-}
+let running: { bits(bits: number, out: string): void; stop(): Promise<void> } | null = null;
 
-let running: { bits(bits: number): void; stop(): Promise<void> } | null = null;
-
-async function start({ width: W, height: H, fps, bits, sound, soundBits }: Extract<ToMixer, { do: 'start' }>) {
-  const config = await wayFor(W, H, fps, bits);
-  if (!config) return send({ is: 'failed', why: 'This computer cannot encode the picture' });
+async function start({ outputs, fps, sound, soundBits, how = NORMAL_HOW }: Extract<ToMixer, { do: 'start' }>) {
+  const configs = await Promise.all(outputs.map((o) => wayFor(o.width, o.height, fps, o.bits, how)));
+  const WHOLE = how.whole;
+  if (configs.some((c) => !c)) return send({ is: 'failed', why: 'This computer cannot encode the picture' });
   let over = false;
   const fail = (why: string) => { if (over) return; over = true; send({ is: 'failed', why }); };
   const bytes = (b: AllowSharedBufferSource) => (ArrayBuffer.isView(b) ? new Uint8Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer) : new Uint8Array(b.slice(0) as ArrayBuffer));
-  const piece = (of: 'video' | 'audio', chunk: EncodedVideoChunk | EncodedAudioChunk) => {
+  const piece = (of: 'video' | 'audio', chunk: EncodedVideoChunk | EncodedAudioChunk, out?: string) => {
     const data = new Uint8Array(chunk.byteLength);
     chunk.copyTo(data);
-    send({ is: 'piece', of, whole: chunk.type === 'key', time: chunk.timestamp / 1e6, long: (chunk.duration ?? 0) / 1e6, data }, [data.buffer]);
+    send({ is: 'piece', of, out, whole: chunk.type === 'key', time: chunk.timestamp / 1e6, long: (chunk.duration ?? 0) / 1e6, data }, [data.buffer]);
   };
-  const video = new VideoEncoder({
-    output: (chunk, meta) => {
-      const d = meta?.decoderConfig;
-      if (d?.description) send({ is: 'head', of: 'video', config: { codec: d.codec, codedWidth: d.codedWidth, codedHeight: d.codedHeight, description: bytes(d.description) } });
-      piece('video', chunk);
-      out++;
-    },
-    error: () => fail('This computer cannot encode the picture'),
+  const lines = outputs.map((o, i) => {
+    const line = { ...o, view: viewOf(o.id), config: configs[i]!, video: null as unknown as VideoEncoder, lastWhole: -Infinity, out: 0 };
+    line.video = new VideoEncoder({
+      output: (chunk, meta) => {
+        const d = meta?.decoderConfig;
+        if (d?.description) send({ is: 'head', of: 'video', out: o.id, config: { codec: d.codec, codedWidth: d.codedWidth, codedHeight: d.codedHeight, description: bytes(d.description) } });
+        piece('video', chunk, o.id);
+        line.out++;
+      },
+      error: () => fail('This computer cannot encode the picture'),
+    });
+    line.video.configure(line.config);
+    line.view.painter = painterFor(o.width, o.height, pictures);
+    return line;
   });
-  video.configure(config);
   const audio = new AudioEncoder({
     output: (chunk, meta) => {
       const d = meta?.decoderConfig;
@@ -135,9 +139,6 @@ async function start({ width: W, height: H, fps, bits, sound, soundBits }: Extra
   });
   audio.configure({ codec: 'mp4a.40.2', sampleRate: RATE, numberOfChannels: 2, bitrate: soundBits });
 
-  const canvas = new OffscreenCanvas(W, H);
-  const ctx = canvas.getContext('2d', { alpha: false })!;
-  ctx.imageSmoothingQuality = 'medium';
   const zero = performance.now();
   const second = () => (performance.now() - zero) / 1000;
 
@@ -177,9 +178,7 @@ async function start({ width: W, height: H, fps, bits, sound, soundBits }: Extra
   /* ---------- Pictures ---------- */
 
   let drawn = -1;
-  let lastWhole = -Infinity;
   let left = 0;
-  let out = 0;
   let timer: ReturnType<typeof setTimeout>;
   const beat = () => {
     if (over) return;
@@ -188,14 +187,14 @@ async function start({ width: W, height: H, fps, bits, sound, soundBits }: Extra
     if (n > drawn) {
       if (drawn >= 0) left += n - drawn - 1;
       drawn = n;
-      if (video.encodeQueueSize >= BEHIND) left++;
-      else {
+      for (const line of lines) {
+        if (line.video.encodeQueueSize >= BEHIND) { left++; continue; }
         try {
-          draw(ctx, W, H);
-          const keyFrame = now - lastWhole >= WHOLE - 0.5 / fps;
-          if (keyFrame) lastWhole = now;
+          const canvas = draw(line.view, line.width, line.height);
+          const keyFrame = now - line.lastWhole >= WHOLE - 0.5 / fps;
+          if (keyFrame) line.lastWhole = now;
           const frame = new VideoFrame(canvas, { timestamp: Math.round((n / fps) * 1e6), duration: Math.round(1e6 / fps) });
-          video.encode(frame, { keyFrame });
+          line.video.encode(frame, { keyFrame });
           frame.close();
         } catch { return fail('This computer cannot draw the picture'); }
       }
@@ -204,37 +203,46 @@ async function start({ width: W, height: H, fps, bits, sound, soundBits }: Extra
     timer = setTimeout(beat, Math.max(0, ((drawn + 1) / fps - second()) * 1000));
   };
   beat();
-  const count = setInterval(() => { send({ is: 'speed', fps: out, left }); out = 0; left = 0; }, 1000);
+  const count = setInterval(() => { send({ is: 'speed', fps: Math.min(...lines.map((l) => l.out)), left }); for (const l of lines) l.out = 0; left = 0; }, 1000);
   running = {
     // A new amount begins with a whole picture, so the server can go on with it.
-    bits(b) { if (!over) { try { video.configure({ ...config, bitrate: b }); lastWhole = -Infinity; } catch { fail('This computer cannot encode the picture'); } } },
+    bits(b, id) { const line = lines.find((l) => l.id === id); if (line && !over) { try { line.video.configure({ ...line.config, bitrate: b }); line.lastWhole = -Infinity; } catch { fail('This computer cannot encode the picture'); } } },
     async stop() {
       over = true;
       clearTimeout(timer);
       clearInterval(count);
       void ears.cancel().catch(() => {});
-      await Promise.race([Promise.allSettled([video.flush(), audio.flush()]), new Promise((done) => setTimeout(done, 3000))]);
-      if (video.state !== 'closed') video.close();
+      await Promise.race([Promise.allSettled([...lines.map((l) => l.video.flush()), audio.flush()]), new Promise((done) => setTimeout(done, 3000))]);
+      for (const l of lines) if (l.video.state !== 'closed') l.video.close();
       if (audio.state !== 'closed') audio.close();
     },
   };
 }
 
-/** How many pictures of 1080p this computer encodes in a second. Drawing is part of it, as in a stream. */
-async function probe() {
-  const [W, H, N, fps] = [1920, 1080, 90, 60];
+/** How many pictures of 1080p this computer draws and encodes in a second: a screen with a small camera on it, as in most streams. */
+async function probe(effects: Layer['effects']) {
+  const [W, H, N, fps] = [1920, 1080, 120, 60];
   const config = await wayFor(W, H, fps, 6e6);
-  if (!config) return send({ is: 'probed', fps: 0 });
-  const canvas = new OffscreenCanvas(W, H);
-  const ctx = canvas.getContext('2d', { alpha: false })!;
+  const sources = new Map<string, VideoFrame>();
+  const own = painterFor(W, H, { get: (id) => sources.get(id), mask: () => undefined });
+  if (!config) return send({ is: 'probed', fps: 0, by: own.kind });
   let bad = false;
   const video = new VideoEncoder({ output: () => {}, error: () => { bad = true; } });
   video.configure(config);
-  const paint = (i: number) => {
-    ctx.fillStyle = `hsl(${i * 4} 60% 40%)`;
+  // Some different pictures that move, made before the clock runs.
+  const film = Array.from({ length: 6 }, (_, i) => {
+    const c = new OffscreenCanvas(W, H);
+    const ctx = c.getContext('2d', { alpha: false })!;
+    ctx.fillStyle = `hsl(${i * 40} 60% 40%)`;
     ctx.fillRect(0, 0, W, H);
-    for (let j = 0; j < 40; j++) { ctx.fillStyle = `hsl(${j * 17 + i} 70% 60%)`; ctx.fillRect((j * 97 + i * 9) % W, (j * 61 + i * 5) % H, 90, 60); }
-    const frame = new VideoFrame(canvas, { timestamp: (i * 1e6) / fps });
+    for (let j = 0; j < 40; j++) { ctx.fillStyle = `hsl(${j * 17 + i * 9} 70% 60%)`; ctx.fillRect((j * 97 + i * 30) % W, (j * 61 + i * 20) % H, 90, 60); }
+    return c;
+  });
+  const layers: Layer[] = [{ from: 'screen', place: { x: 0.5, y: 0.5, scale: 1 }, fit: 'fill', ...(effects && { effects }) }, { from: 'camera', place: { x: 0.85, y: 0.82, scale: 0.28 }, fit: 'fill' }];
+  const paint = (i: number) => {
+    for (const [id, step] of [['screen', 0], ['camera', 3]] as const) { sources.get(id)?.close(); sources.set(id, new VideoFrame(film[(i + step) % film.length], { timestamp: i })); }
+    own.draw({ color: 'black', layers }, null, i / fps);
+    const frame = new VideoFrame(own.canvas, { timestamp: (i * 1e6) / fps });
     video.encode(frame);
     frame.close();
   };
@@ -248,16 +256,25 @@ async function probe() {
   }
   await video.flush().catch(() => { bad = true; });
   if (video.state !== 'closed') video.close();
-  send({ is: 'probed', fps: bad ? 0 : Math.round(N / ((performance.now() - begun) / 1000)) });
+  for (const f of sources.values()) f.close();
+  send({ is: 'probed', fps: bad ? 0 : Math.round(N / ((performance.now() - begun) / 1000)), by: own.kind });
 }
+
+/** Mistakes of plugins that were told to the page. */
+const told = new Set<string>();
+const plugins = new Set<string>();
+onPlugins(() => { for (const p of plugins) for (const { id, text } of troublesOf(p)) if (!told.has(id)) { told.add(id); send({ is: 'trouble', id, text }); } });
 
 self.onmessage = ({ data: m }) => {
   if (m.do === 'start') void start(m).catch(() => send({ is: 'failed', why: 'This computer cannot encode it' }));
   else if (m.do === 'feed') take(m.id, m.pictures);
+  else if (m.do === 'picture') { const feed = feeds.get(m.id); feed?.frame?.close(); feeds.set(m.id, { frame: m.picture }); }
   else if (m.do === 'still') { stills.get(m.id)?.close(); stills.set(m.id, m.picture); }
+  else if (m.do === 'people') { masks.get(m.id)?.close(); masks.set(m.id, m.mask); }
+  else if (m.do === 'plugins') for (const [id, things] of m.plugins) { plugins.add(id); plug(id, things); }
   else if (m.do === 'drop') drop(m.id);
-  else if (m.do === 'scene') { if (m.move && m.move.kind !== 'cut' && m.move.ms > 0) leaving = { scene, move: m.move, begun: performance.now() }; scene = { color: m.color, layers: m.layers }; }
-  else if (m.do === 'bits') running?.bits(m.bits);
-  else if (m.do === 'probe') void probe().catch(() => send({ is: 'probed', fps: 0 }));
+  else if (m.do === 'scene') { for (const [id, layers] of Object.entries(m.layers)) { const v = viewOf(id); if (m.move && m.move.kind !== 'cut' && m.move.ms > 0) v.leaving = { scene: v.scene, move: m.move, begun: performance.now() }; v.scene = { color: m.color, layers }; } }
+  else if (m.do === 'bits') running?.bits(m.bits, m.out);
+  else if (m.do === 'probe') void probe(m.effects).catch(() => send({ is: 'probed', fps: 0, by: 'canvas' }));
   else if (m.do === 'stop') void (running?.stop() ?? Promise.resolve()).then(() => { for (const id of [...feeds.keys(), ...stills.keys()]) drop(id); send({ is: 'stopped' }); });
 };

@@ -1,0 +1,11 @@
+{
+  "id": "oneclick.scene-deck",
+  "name": "Scene deck",
+  "version": "1.0.0",
+  "api": 1,
+  "by": "OneClick",
+  "about": "Large buttons for every scene and every sound, and scenes that change by themselves.",
+  "off": true,
+  "main": "main.cjs",
+  "panels": [{ "id": "deck", "name": "Scene deck", "page": "deck.html" }]
+}

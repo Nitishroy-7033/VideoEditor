@@ -105,11 +105,11 @@ export function enhanced(item: Item, needs: Needs, how: Strength): Item {
 }
 
 /** Is there anything that "Before" would take away? */
-export const isChanged = (item: Item) => !!(item.enhanced || item.denoise || item.pitch || item.eq && (item.eq.low || item.eq.mid || item.eq.high || item.eq.bands?.length) || SOUND_AMOUNTS.some((k) => isUsed(item, `fx.${k}`))
-  || Object.keys(item.auto ?? {}).some((path) => /^(denoise|pitch|eq|fx)\b/.test(path)));
+export const isChanged = (item: Item) => !!(item.enhanced || item.denoise || item.pitch || item.plugs?.length || item.eq && (item.eq.low || item.eq.mid || item.eq.high || item.eq.bands?.length) || SOUND_AMOUNTS.some((k) => isUsed(item, `fx.${k}`))
+  || Object.keys(item.auto ?? {}).some((path) => /^(denoise|pitch|eq|fx|plugs)\b/.test(path)));
 
 /** The clip without any change of its sound, to compare. Its place in the mix stays: fades and giving way. */
 export function plainSound(item: Item): Item {
   const old = notEnhanced(item);
-  return { ...old, ...noAuto(old, 'denoise', 'pitch', 'eq', 'fx'), denoise: undefined, pitch: undefined, eq: undefined, fx: undefined };
+  return { ...old, ...noAuto(old, 'denoise', 'pitch', 'eq', 'fx', 'plugs'), denoise: undefined, pitch: undefined, eq: undefined, fx: undefined, plugs: undefined };
 }

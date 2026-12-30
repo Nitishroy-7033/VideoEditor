@@ -1,8 +1,15 @@
 // Connects CreatorCam on the phone: shows the code to scan, and what the phone is sending.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import qrcode from 'qrcode-generator';
-import { Note, Button, IconButton } from './ui';
+import { Note, Button, IconButton, Segmented } from './ui';
 import type { Editor } from './useEditor';
+
+/** Where people get CreatorCam. main.cjs opens only this address in the browser of the computer. */
+export const GET_APP = 'https://github.com/Nitishroy-7033/CreatorCam/releases/latest';
+const APP = ['get', 'have'] as const;
+const APP_NAME = { get: 'Get the app', have: 'I have the app' };
+const KNOWN = 'video-editor:has-creatorcam';
+const SEND = ['Put the phone and this computer in the same Wi-Fi.', 'In CreatorCam, tap Scan and point the phone at this code.', 'Send a project from the Studio. It opens here.'];
 
 /** Only the desktop app can receive over Wi-Fi. */
 export function PhoneButton({ ed }: { ed: Editor }) {
@@ -30,10 +37,21 @@ function useCode(text?: string) {
   }, [text]);
 }
 
-export function PhoneDialog({ ed, onClose }: { ed: Editor; onClose(): void }) {
+export function PhoneDialog({ ed, onClose, onOff, steps = SEND, children }: {
+  ed: Editor; onClose(): void; onOff?(): void;
+  /** What to do on the phone, one after the other, when it is not for sending a project. */
+  steps?: string[];
+  /** Choices above the code. */
+  children?: ReactNode;
+}) {
   const { link, phone, incoming, startLink, stopLink } = ed.phoneLink;
   const box = useRef<HTMLDialogElement>(null);
-  const code = useCode(link?.url);
+  // Who had a phone connected has the app. Everybody else is asked first.
+  const [app, setApp] = useState<(typeof APP)[number]>(() => (phone || ed.live.phones.length || localStorage.getItem(KNOWN) ? 'have' : 'get'));
+  const choose = (v: (typeof APP)[number]) => { setApp(v); if (v === 'have') localStorage.setItem(KNOWN, '1'); };
+  useEffect(() => { if (phone || ed.live.phones.length) choose('have'); }, [phone, ed.live.phones.length]);
+  const get = app === 'get';
+  const code = useCode(get ? GET_APP : link?.url);
   useEffect(() => {
     const el = box.current!;
     el.showModal();
@@ -50,9 +68,13 @@ export function PhoneDialog({ ed, onClose }: { ed: Editor; onClose(): void }) {
           <h2>Connect phone</h2>
           <IconButton icon="x" label="Close" size={16} onClick={onClose} />
         </header>
-        <p className="dialog__facts">Open CreatorCam on your phone, choose Scan and point it at this code. Then a project in the Studio can be sent here.</p>
+        <Segmented label="CreatorCam" options={APP} value={app} render={(v) => APP_NAME[v]} onChange={choose} />
+        {!get && children}
+        <ol className="phonesteps">
+          {(get ? ['Scan this code with the camera of your Android phone.', 'Download CreatorCam and install it.', 'Come back here and choose "I have the app".'] : steps).map((step) => <li key={step}>{step}</li>)}
+        </ol>
         {code ? (
-          <svg className="phonecode" viewBox={`0 0 ${code.side} ${code.side}`} role="img" aria-label="Code for the phone" shapeRendering="crispEdges"><path d={code.d} /></svg>
+          <svg className="phonecode" viewBox={`0 0 ${code.side} ${code.side}`} role="img" aria-label={get ? 'Code to get CreatorCam' : 'Code for the phone'} shapeRendering="crispEdges"><path d={code.d} /></svg>
         ) : <p className="hint">Getting ready…</p>}
         {incoming ? (
           <div className="stack" role="status">
@@ -60,10 +82,19 @@ export function PhoneDialog({ ed, onClose }: { ed: Editor; onClose(): void }) {
             <progress className="dialog__bar" value={incoming.opening ? undefined : incoming.done} max={incoming.total || 1} aria-label="Progress" />
           </div>
         ) : phone && <Note role="status">Connected with {phone}</Note>}
-        <p className="hint">Both need the same Wi-Fi. If Windows asks, allow OneClick in private networks. Files go straight from the phone to this computer, encrypted.</p>
+        {!get && <p className="hint">If Windows asks, allow OneClick in private networks. Everything goes straight from the phone to this computer.</p>}
         <footer className="dialog__foot">
-          <Button title="Phones that used the old code cannot connect any more" onClick={() => void startLink(true)}>New code</Button>
-          <Button onClick={() => { void stopLink(); onClose(); }}>Turn off</Button>
+          {get ? (
+            <>
+              <Button icon="web" onClick={() => window.open(GET_APP)}>Open the download page</Button>
+              <Button variant="primary" onClick={() => choose('have')}>I have the app</Button>
+            </>
+          ) : (
+            <>
+              <Button title="Phones that used the old code cannot connect any more" onClick={() => void startLink(true)}>New code</Button>
+              <Button onClick={() => { void stopLink(); onOff?.(); onClose(); }}>Turn off</Button>
+            </>
+          )}
         </footer>
       </div>
     </dialog>

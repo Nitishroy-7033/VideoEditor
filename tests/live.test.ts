@@ -184,3 +184,24 @@ test('the check of the internet: a number, or null without internet', async () =
   assert.ok(mbit! > 0 && mbit! < 90, String(mbit)); // two lanes with 40 Mbit/s each at most. A busy computer is slower
   assert.equal(await measure(async () => { throw new Error('offline'); }, { seconds: 0.2 }), null);
 });
+
+test('with a delay the stream waits that long, and what waits still goes out at the end', async () => {
+  const a = await server();
+  const states: string[] = [];
+  const s = createStream([{ id: 'a', server: readServer(`rtmp://127.0.0.1:${a.port}/live`), key: 'good' }], { width: 640, height: 360, fps: 30, bits: 1e6, sound: 128000, delay: 0.4 },
+    (x: { state: string }) => states.push(x.state), { wait: () => 20 });
+  const media = () => a.got.types.filter(([t]) => t === 8 || t === 9).length;
+  try {
+    await until(() => states.at(-1) === 'live', 'live');
+    s.head('video', Buffer.from('avcc'));
+    s.send('video', true, 1000, Buffer.from('K'));
+    const sent = Date.now();
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(media(), 0, 'nothing before the delay');
+    await until(() => media() >= 2, 'after the delay');
+    assert.ok(Date.now() - sent >= 390, String(Date.now() - sent));
+    s.send('video', false, 1033, Buffer.from('p'));
+    await s.close(); // waits for what is still held back
+    await until(() => media() >= 3, 'the last picture');
+  } finally { await s.close(); a.close(); }
+});

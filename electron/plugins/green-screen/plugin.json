@@ -1,0 +1,18 @@
+{
+  "id": "oneclick.green-screen",
+  "name": "Green screen",
+  "version": "1.0.0",
+  "api": 1,
+  "by": "OneClick",
+  "about": "Makes one color see-through, for a camera in front of a green or blue wall. For clips and for sources of a scene.",
+  "off": true,
+  "effects": [{
+    "id": "key", "name": "Green screen", "group": "Background", "shader": "key.frag", "amount": 100,
+    "values": [
+      { "key": "hue", "label": "Color of the wall", "min": 0, "max": 360, "normal": 135 },
+      { "key": "reach", "label": "How much", "min": 0, "max": 100, "normal": 60 },
+      { "key": "edge", "label": "Soft edge", "min": 0, "max": 100, "normal": 25 },
+      { "key": "spill", "label": "Clean the edges", "min": 0, "max": 100, "normal": 70 }
+    ]
+  }]
+}

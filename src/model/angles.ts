@@ -27,7 +27,7 @@ function partsOf(p: Project, track: string, from: number, to: number, goal: stri
     if (b - a < SHORTEST) return [];
     return [{
       ...i, ...noAuto({ ...i, ...keysMoved(i, (k) => k + i.at - a) }, ...SOUND), id: newId(), track: goal, link: undefined, at: a, start: sourceAt(i, a - i.at), end: sourceAt(i, b - i.at),
-      volume: 0, fadeIn: 0, fadeOut: 0, tIn: null, tOut: null, eq: undefined, denoise: undefined, duck: undefined, pitch: undefined, fx: undefined,
+      volume: 0, fadeIn: 0, fadeOut: 0, tIn: null, tOut: null, eq: undefined, denoise: undefined, duck: undefined, pitch: undefined, fx: undefined, plugs: undefined,
     } satisfies Item];
   });
 }

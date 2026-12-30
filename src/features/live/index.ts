@@ -1,6 +1,10 @@
 // The door of live streaming. The record view opens it and gives it the scene.
 export { fromRecording, toRecording, type RecordLike } from './advice';
-export { LiveBar, LiveTime } from './LiveBar';
-export { LivePanel, LiveSettings } from './LivePanel';
+export { LiveBar, LiveTime, type Break } from './LiveBar';
+export { LivePanel, LiveSettings, StreamPanel } from './LivePanel';
+export { edgeOf, shiftIn } from './frame';
 export type { Scene, OverOf } from './scene';
 export { canGoLive, useLive, type Live_ } from './useLive';
+export { canShowPages, pageAddress, PAGE, watchPage } from './webPage';
+export { ChatPanel } from './ChatPanel';
+export { COUNTDOWNS, DELAYS, liveLook } from './advice';

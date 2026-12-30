@@ -1,0 +1,9 @@
+# The build needs three files of the app and the server. Everything else stays out, the keys first of all.
+*
+!electron/plugin-check.cjs
+!electron/rtmp.cjs
+!store-server/package.json
+!store-server/package-lock.json
+!store-server/app/plugin-zip.cjs
+!store-server/src
+!store-server/tools

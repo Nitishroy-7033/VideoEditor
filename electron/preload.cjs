@@ -48,6 +48,13 @@ contextBridge.exposeInMainWorld('desktop', {
   screenPictures: () => ipcRenderer.invoke('screen-pictures'),
   recordWeb: (address) => ipcRenderer.invoke('record-web', String(address)),
   recordView: (state) => ipcRenderer.send('record-view', state),
+  pageOpen: (address) => ipcRenderer.invoke('page-open', String(address)),
+  pageClose: (id) => ipcRenderer.send('page-close', id),
+  onPageFrame: (cb) => {
+    const handler = (_e, id, width, height, data) => { try { cb(id, width, height, data); } finally { ipcRenderer.send('page-seen', id); } };
+    ipcRenderer.on('page-frame', handler);
+    return () => ipcRenderer.removeListener('page-frame', handler);
+  },
   onRecordKey: (cb) => {
     const handler = (_e, what) => cb(what);
     ipcRenderer.on('record-key', handler);
@@ -63,15 +70,39 @@ contextBridge.exposeInMainWorld('desktop', {
     ipcRenderer.on('capture', handler);
     return () => ipcRenderer.removeListener('capture', handler);
   },
+  onStudioAsk: (answer) => {
+    const handler = async (_e, n, what, args) => ipcRenderer.send('studio-answer', n, await Promise.resolve(answer(what, args)).catch((e) => ({ error: String(e?.message ?? e) })));
+    ipcRenderer.on('studio-ask', handler);
+    return () => ipcRenderer.removeListener('studio-ask', handler);
+  },
+  studioState: (state) => ipcRenderer.send('studio-state', state),
+  pluginsList: () => ipcRenderer.invoke('plugins-list'),
+  pluginPlaces: (id, places) => ipcRenderer.invoke('plugin-places', id, places),
+  pluginSwitch: (id, on) => ipcRenderer.invoke('plugin-switch', id, on === true),
+  pluginAgain: (id) => ipcRenderer.invoke('plugin-again', id),
+  pluginsSafe: (on) => ipcRenderer.invoke('plugins-safe', on === true),
+  pluginAsk: (id, is, body) => ipcRenderer.invoke('plugin-ask', String(id), is, body),
+  onPlugins: (cb) => {
+    const handlers = { plugins: () => cb({ is: 'list' }), 'plugin-say': (_e, text) => cb({ is: 'say', text }), 'plugin-tell': (_e, id, kind, value) => cb({ is: 'tell', id, kind, value }) };
+    for (const [name, handler] of Object.entries(handlers)) ipcRenderer.on(name, handler);
+    return () => { for (const [name, handler] of Object.entries(handlers)) ipcRenderer.removeListener(name, handler); };
+  },
+  remoteState: () => ipcRenderer.invoke('remote-state'),
+  remoteSet: (next) => ipcRenderer.invoke('remote-set', next),
+  onRemote: (cb) => {
+    const handler = (_e, v) => cb(v);
+    ipcRenderer.on('remote', handler);
+    return () => ipcRenderer.removeListener('remote', handler);
+  },
   liveList: () => ipcRenderer.invoke('live-list'),
   liveSave: (platform) => ipcRenderer.invoke('live-save', platform),
   liveRemove: (id) => ipcRenderer.invoke('live-remove', id),
   liveCheck: () => ipcRenderer.invoke('live-check'),
   livePage: (kind) => ipcRenderer.send('live-page', kind),
   liveStart: (ids, facts) => ipcRenderer.invoke('live-start', ids, facts),
-  liveHead: (kind, data) => ipcRenderer.send('live-head', kind, data),
-  liveSend: (kind, whole, time, data) => ipcRenderer.send('live-send', kind, whole, time, data),
-  liveBits: (bits) => ipcRenderer.send('live-bits', bits),
+  liveHead: (kind, data, out) => ipcRenderer.send('live-head', kind, data, out),
+  liveSend: (kind, whole, time, data, out) => ipcRenderer.send('live-send', kind, whole, time, data, out),
+  liveBits: (bits, out) => ipcRenderer.send('live-bits', bits, out),
   liveAgain: (id) => ipcRenderer.send('live-again', id),
   liveStop: (ids) => ipcRenderer.invoke('live-stop', ids),
   onLive: (cb) => {

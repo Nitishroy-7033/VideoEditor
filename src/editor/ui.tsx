@@ -1,9 +1,11 @@
 // Small building blocks used by every panel, on desktop and in the phone's bottom sheet.
 // This is the React side of the design system: look here before making a new control. See DESIGN.md.
-import { Children, createContext, isValidElement, useContext, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { Children, createContext, isValidElement, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../components/Icon';
 import { addStop, changeStop, MOST_COLORS, removeColor, toStrip, type Gradient } from '../model/gradient';
+import { LEVEL_MARKS, levelPlace, moveLevel, SILENT } from './levels';
+import { token } from './look';
 import { fromHsv, fromRgb, hslToHsv, hsvToHsl, isHex, toHsv, toRgb, type Three } from '../model/colors';
 
 export function IconButton({ icon, label, onClick, active, disabled, size = 18, variant = 'ghost', className = '' }: {
@@ -135,7 +137,9 @@ export function Menu({ label, at, page, keepOpen, list, panel, onClose: close, c
  * `arrow={false}` for a button with only an icon.
  */
 export function Pop({ label, className = 'chipbtn', button, keepOpen, arrow = true, children }: {
-  label: string; className?: string; button: ReactNode; keepOpen?: boolean; arrow?: boolean; children: ReactNode;
+  label: string; className?: string; button: ReactNode; keepOpen?: boolean; arrow?: boolean;
+  /** As a function it gets the way to close the menu, for an entry of a menu that stays open but opens a window. */
+  children: ReactNode | ((close: () => void) => ReactNode);
 }) {
   const [at, setAt] = useState<DOMRect | null>(null);
   // The panel around the button may be in another window. The menu has to open in the same one.
@@ -147,7 +151,7 @@ export function Pop({ label, className = 'chipbtn', button, keepOpen, arrow = tr
         {button}
         {arrow && <Icon name="down" size={12} className="chev" />}
       </button>
-      {at && <Menu label={label} at={at} page={anchor.current!.ownerDocument} keepOpen={keepOpen} onClose={() => setAt(null)}>{children}</Menu>}
+      {at && <Menu label={label} at={at} page={anchor.current!.ownerDocument} keepOpen={keepOpen} onClose={() => setAt(null)}>{typeof children === 'function' ? children(() => setAt(null)) : children}</Menu>}
     </>
   );
 }
@@ -303,10 +307,12 @@ export function NumInput({ value, min = -Infinity, max = Infinity, step = 1, lab
 }
 
 /** A slider. The blue part starts at zero, so it goes to both sides when the lowest value is below zero. */
-export function Range({ label, value, min = 0, max = 100, step = 1, onChange, onReset, tone, look, title, says }: {
-  label: string; value: number; min?: number; max?: number; step?: number; onChange(v: number): void;
+export function Range({ label, value, min = 0, max = 100, step = 1, onChange, onReset, tone, look, fader, title, says }: {
+  label: string; value: number; min?: number; max?: number; step?: number | 'any'; onChange(v: number): void;
   /** Double-click. */
   onReset?(): void; tone?: 'temp' | 'tint' | 'hue'; look?: 'mini' | 'vertical'; title?: string;
+  /** The thick one of a sound mixer, with a mark in the middle for the normal volume. */
+  fader?: boolean;
   /** What a screen reader says instead of the number. */
   says?: string;
 }) {
@@ -315,10 +321,72 @@ export function Range({ label, value, min = 0, max = 100, step = 1, onChange, on
   return (
     <input
       type="range" min={min} max={max} step={step} value={value} aria-label={label} aria-valuetext={says} title={title}
-      className={`range ${tone ? `range--${tone}` : ''} ${look ? `range--${look}` : ''}`}
+      className={`range ${tone ? `range--${tone}` : ''} ${look ? `range--${look}` : ''} ${fader ? 'range--fader' : ''}`}
       style={{ ['--a' as string]: `${Math.min(from, to)}%`, ['--b' as string]: `${Math.max(from, to)}%` }}
       onChange={(e) => onChange(Number(e.target.value))} onDoubleClick={onReset}
     />
+  );
+}
+
+/** How loud a sound is, from -60 to 0 dB. The bar moves with every picture of the screen, and a line stays at the loudest moment. */
+export function LevelMeter({ read, upright, scale, onHold }: {
+  /** The loudest moment of the sound just now, from 0 to 1. Asked for every picture. */
+  read(): number; upright?: boolean;
+  /** Shows the dB numbers next to it. */
+  scale?: boolean;
+  /** Gets the place of the line in dB, when it changes. */
+  onHold?(db: number): void;
+}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const now = useRef({ read, onHold });
+  now.current = { read, onHold };
+  useEffect(() => {
+    const el = canvas.current!;
+    const ctx = el.getContext('2d')!;
+    // A panel can move to a window of its own, so the window is asked for again each time.
+    const view = () => el.ownerDocument.defaultView ?? window;
+    let [state, before, drawn, told] = [SILENT, performance.now(), '', NaN];
+    let [paint, painted]: [CanvasGradient | null, number] = [null, 0];
+    let [frame, asked] = [0, view()];
+    const next = () => { asked = view(); frame = asked.requestAnimationFrame(tick); };
+    const tick = () => {
+      next();
+      const time = performance.now();
+      state = moveLevel(state, now.current.read(), (time - before) / 1000);
+      before = time;
+      if (state.hold !== told) now.current.onHold?.(told = state.hold);
+      const [w, h] = [Math.round(el.clientWidth * asked.devicePixelRatio), Math.round(el.clientHeight * asked.devicePixelRatio)];
+      if (!w || !h) return;
+      if (el.width !== w || el.height !== h) { el.width = w; el.height = h; paint = null; }
+      // The colors can change in the settings while it runs.
+      if (!paint || time - painted > 1000) {
+        paint = upright ? ctx.createLinearGradient(0, h, 0, 0) : ctx.createLinearGradient(0, 0, w, 0);
+        for (const [at, color] of [[0, '--ok'], [0.62, '--ok'], [0.8, '--warn'], [0.96, '--bad']] as const) paint.addColorStop(at, token(color));
+        [painted, drawn] = [time, ''];
+      }
+      const long = upright ? h : w;
+      const [bar, line] = [levelPlace(state.level) * long, levelPlace(state.hold) * long];
+      const picture = `${bar.toFixed(1)} ${line.toFixed(1)}`;
+      if (picture === drawn) return;
+      drawn = picture;
+      const fill = (from: number, size: number) => (upright ? ctx.fillRect(0, h - from - size, w, size) : ctx.fillRect(from, 0, size, h));
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = paint;
+      ctx.globalAlpha = 0.16;
+      fill(0, long);
+      ctx.globalAlpha = 1;
+      fill(0, bar);
+      const thick = 2 * asked.devicePixelRatio;
+      if (line > 0) fill(Math.max(0, line - thick), thick);
+    };
+    next();
+    return () => asked.cancelAnimationFrame(frame);
+  }, [upright]);
+  return (
+    <span className={`level ${upright ? 'level--upright' : ''}`} title="Loudness" aria-hidden>
+      <canvas ref={canvas} />
+      {scale && <span className="level__scale">{LEVEL_MARKS.map((db) => <span key={db}>{`${db}`.replace('-', '−')}</span>)}</span>}
+    </span>
   );
 }
 
@@ -373,7 +441,7 @@ export function PairRow({ label, names = ['X', 'Y'], keyed, onReset, children }:
   label: string; names?: [string, string]; keyed?: Keyed; onReset?: () => void; children: ReactNode;
 }) {
   return (
-    <div className="pairrow">
+    <div className={`pairrow ${names.some((n) => n.length > 1) ? 'pairrow--words' : ''}`}>
       <span className="pairrow__label">{label}</span>
       <div className="pairrow__pair">
         {Children.toArray(children).map((child, i) => <span key={i} className="pairrow__cell"><em>{names[i]}</em>{child}</span>)}

@@ -31,13 +31,14 @@ export interface RecordInfo {
   exact?: boolean;
 }
 export interface Recorded { info: RecordInfo; blob: Blob; /** Deletes it from the disk. Only after it is stored somewhere else. */ forget(keepAs?: string): Promise<void>; /** Nobody took it now: `leftRecordings` finds it again. */ leave(): void }
-/** The name of a recording in the folder for recordings: the project, the source and when, as "Talk - Camera 2026-12-29 14.05.webm". */
-export function keepName(info: RecordInfo, project: string) {
+/** The name of a recording in the folder for recordings: the project, the source and when, as "Talk - Camera 2026-12-29 14.05.webm". `naming` is the choice in the settings of a recording: which part comes first. */
+export function keepName(info: RecordInfo, project: string, naming: 'project' | 'date' | 'source' = 'project') {
   const d = new Date(info.made ?? Date.now());
   const two = (n: number) => String(n).padStart(2, '0');
   const when = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}`;
   const ext = info.type.includes('mp4') ? 'mp4' : info.type.includes('ogg') ? 'ogg' : 'webm';
-  return `${project} - ${info.name} ${when}.${ext}`;
+  const name = naming === 'date' ? `${when} ${project} - ${info.name}` : naming === 'source' ? `${info.name} ${when}` : `${project} - ${info.name} ${when}`;
+  return `${name}.${ext}`;
 }
 /** What this window has in its hands, so it is not found a second time. */
 const taken = new Set<string>();

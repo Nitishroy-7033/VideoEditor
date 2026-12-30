@@ -20,10 +20,10 @@ export interface Preset {
 const LOOK: (keyof Item)[] = [
   'adjust', 'wheels', 'grade', 'filter', 'filterAmount', 'frame', 'crop', 'cropRatio', 'blend', 'opacity', 'flipX', 'flipY',
   'scale', 'scaleX', 'scaleY', 'x', 'y', 'turn', 'skewX', 'skewY', 'ax', 'ay', 'fit', 'chroma', 'masks', 'effects', 'effectsOff', 'person', 'smear', 'loop', 'tIn', 'tOut',
-  'volume', 'fadeIn', 'fadeOut', 'eq', 'denoise', 'duck', 'duckBy', 'pitch', 'fx',
+  'volume', 'fadeIn', 'fadeOut', 'eq', 'denoise', 'duck', 'duckBy', 'pitch', 'fx', 'plugs',
 ];
 /** What a sound can take of a look. */
-const SOUND: string[] = ['volume', 'fadeIn', 'fadeOut', 'eq', 'denoise', 'duck', 'duckBy', 'pitch', 'fx'];
+const SOUND: string[] = ['volume', 'fadeIn', 'fadeOut', 'eq', 'denoise', 'duck', 'duckBy', 'pitch', 'fx', 'plugs'];
 const EFFECTS: (keyof Item)[] = ['filter', 'filterAmount', 'effects', 'effectsOff', 'smear', 'loop', 'tIn', 'tOut', 'person'];
 /** Never part of a preset: they tie a clip to one place of one project. */
 const OWN: (keyof Item)[] = ['id', 'track', 'at', 'link', 'merged', 'forward', 'caption', 'words'];

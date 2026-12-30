@@ -1,6 +1,7 @@
 // Work on several keyframes of a clip at once: move, delete, copy, paste, and how they go on. Used by the panel "Keyframes".
 import { effectName, effectOf, infoOf } from './effects.ts';
 import { maskOf } from './masks.ts';
+import { plugInfo, plugName } from './plugs.ts';
 import { clamp, CURVE, KEY_NEAR, lengthOf, removeStop, setStop, type Curve, type Item, type Stop } from './project.ts';
 
 /** One keyframe: the value it belongs to and its time from the start of the clip. */
@@ -36,6 +37,11 @@ export function nameOf(path: string, item?: Item): string {
     const effect = effectOf(item, id);
     const label = infoOf(effect?.kind)?.values?.find((v) => v.key === value)?.label ?? (value === 'amount' ? 'Strength' : value);
     return `${effect ? effectName(effect.kind) : 'Effect'} ${label.toLowerCase()}`;
+  }
+  if (top === 'plugs' && value) {
+    const plug = item?.plugs?.find((e) => e.id === id);
+    const label = (plug && plugInfo('sounds', plug.kind)?.values?.find((v) => v.key === value)?.label) ?? (value === 'amount' ? 'Strength' : value);
+    return `${plug ? plugName('sounds', plug.kind) : 'Sound effect'} ${label.toLowerCase()}`;
   }
   if (NAMES[path]) return NAMES[path];
   const parts = path.split('.').filter((p, i, all) => !(i === 0 && all.length > 1 && SILENT.has(p)));
@@ -89,6 +95,7 @@ const fits = (item: Item, path: string) => {
   if (item.auto?.[path] || !rest.length) return true;
   if (top === 'masks') return !!maskOf(item, rest[0]);
   if (top === 'effects') return !!effectOf(item, rest[0]);
+  if (top === 'plugs') return !!item.plugs?.some((e) => e.id === rest[0]);
   return ['adjust', 'eq', 'fx', 'frame', 'wheels', 'grade', 'crop'].includes(top) || !!item[top as keyof Item];
 };
 /** Puts them in with the first one at this time of the clip. What would lie behind the end of the clip, or has no place in it, is left out. */
@@ -133,6 +140,7 @@ export const isFree = (path: string) => /^(x|y|turn|angle|skewX|skewY)$/.test(LA
 export function inRange(path: string, value: number, stops: readonly Stop[]): number {
   if (isFree(path)) return value;
   const top = path.split('.')[0];
+  if (top === 'plugs') return LAST(path) === 'amount' ? clamp(value, 0, 100) : value; // the sound effect itself knows its limits
   const both = ['adjust', 'wheels', 'grade'].includes(top) || stops.some((s) => s.value < 0);
   const most = path === 'opacity' || top === 'crop' ? 1 : path === 'volume' ? 2 : ['adjust', 'chroma', 'effects', 'filterAmount', 'smear'].includes(top) || /^masks\..*\.(feather|opacity|grow)$/.test(path) ? 100 : Infinity;
   return clamp(value, both ? (most === 100 ? -100 : -Infinity) : 0, most);

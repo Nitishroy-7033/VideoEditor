@@ -12,7 +12,9 @@ import { applyLook } from './editor/look';
 import { readBrand } from './editor/library';
 import { ColorChoices } from './editor/ui';
 import { onEachWindow } from './editor/windows';
+import { PluginManager, usePluginStart } from './features/plugins';
 import { RecordView } from './features/record';
+import { setPlace } from './model/plugins';
 import { colorsOf } from './model/project';
 import { actionFor, comboOf } from './model/settings';
 
@@ -55,6 +57,8 @@ export default function App() {
   if (import.meta.env.DEV) (window as { editor?: typeof ed }).editor = ed;
 
   useExportNotes(ed);
+  usePluginStart(ed);
+  setPlace(isDesktop && ed.recordView ? 'record' : 'edit'); // the menus offer the plugins of the workspace on the screen
   const { settings } = ed;
   useLayoutEffect(() => applyLook(settings), [settings]);
   useLayoutEffect(() => window.desktop?.zoom(settings.size / 100), [settings.size]);
@@ -116,6 +120,7 @@ export default function App() {
       {dropping && <div className="dropnote">Drop to import</div>}
       {ed.exporting && <ExportDialog ed={ed} />}
       {ed.finding && <Finder ed={ed} />}
+      <PluginManager ed={ed} />
       {ed.working && <div className="worknote" role="status"><span>{ed.working.text}</span><progress value={ed.working.done} max={1} />{ed.working.stop && <button type="button" className="link" onClick={ed.working.stop}>Stop</button>}</div>}
       {ed.toast && !ed.adjusting && (
         <div className={`toast ${ed.toast.ok ? 'toast--ok' : 'toast--err'}`} role="status">

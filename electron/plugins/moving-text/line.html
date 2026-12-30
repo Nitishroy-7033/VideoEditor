@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Moving text</title>
+<style>
+  body { margin: 0; height: 100vh; overflow: hidden; font: 600 44px system-ui, sans-serif; color: white; }
+  #bar { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 0; background: rgb(0 0 0 / .65); white-space: nowrap; overflow: hidden; }
+  #bar.top { top: 0; bottom: auto; }
+  #bar.quiet { display: none; }
+  #line { display: inline-block; will-change: transform; }
+</style>
+<div id="bar" class="quiet"><span id="line"></span></div>
+<script>
+  const bar = document.getElementById('bar');
+  const line = document.getElementById('line');
+  let speed = 160; // pixels a second
+  let x = innerWidth;
+  let last = performance.now();
+  const step = (now) => {
+    x -= speed * Math.min(0.2, (now - last) / 1000);
+    last = now;
+    if (x < -line.offsetWidth) x = innerWidth;
+    line.style.transform = `translateX(${x}px)`;
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  oneclick.on('settings', (settings) => {
+    const now = { words: 'Welcome to the stream', speed: 160, top: false, ...settings };
+    if (line.textContent !== now.words) { line.textContent = now.words; x = innerWidth; }
+    speed = now.speed;
+    bar.className = now.words.trim() ? (now.top ? 'top' : '') : 'quiet';
+  });
+</script>

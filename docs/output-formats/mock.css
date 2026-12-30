@@ -1,0 +1,18 @@
+/* Only the places of the mock. The app gets its styles in src/styles/editor.css. */
+html, body, #root { height: 100%; }
+.mock { display: grid; grid-template-columns: minmax(0, 1fr) 300px 320px; gap: var(--space-8); height: 100%; padding: var(--space-8); box-sizing: border-box; background: var(--app); }
+.mock > section, .mock__col > section { display: flex; flex-direction: column; min-height: 0; border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--panel); overflow: hidden; }
+.mock__col { display: flex; flex-direction: column; min-height: 0; }
+.mock__col > section { flex: 1; }
+.mock .screen__head { margin: 0; }
+.mock__tabs { min-width: 300px; }
+.mock__room { flex: 1; min-height: 0; margin: var(--space-12); container-type: size; display: grid; place-items: center; }
+.mock__pic { position: relative; overflow: hidden; background: black; color: var(--ink-light); }
+.mock__pic > div { position: absolute; display: grid; place-content: center; justify-items: center; gap: var(--space-6); }
+.mock__screen { inset: 0; background: var(--clip-video); }
+.mock__cam { right: 3%; bottom: 5%; width: 26%; height: 28%; border-radius: var(--radius-l); background: var(--clip-audio); }
+.mock__text { left: 4%; bottom: 7%; font-size: var(--type-large); font-weight: 600; }
+.mock__pic.is-tall .mock__screen { inset: 0 0 55% 0; }
+.mock__pic.is-tall .mock__cam { inset: 45% 0 0 0; width: auto; height: auto; border-radius: 0; }
+.mock__pic.is-tall .mock__text { left: 0; right: 0; bottom: 8%; }
+.mock__pick { padding: 0 var(--space-6) var(--space-8); }

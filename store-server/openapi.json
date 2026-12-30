@@ -1,0 +1,1501 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "OneClick plugin store",
+    "version": "1.0.0",
+    "description": "The plugins that people can install into OneClick. An error is always `{ error, code }`: `error` is a text for people."
+  },
+  "components": {
+    "securitySchemes": {
+      "adminKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "The value of STORE_ADMIN_KEY of the server"
+      }
+    },
+    "schemas": {}
+  },
+  "paths": {
+    "/v1/health": {
+      "get": {
+        "summary": "Does the server work, and does it reach its database",
+        "tags": [
+          "Server"
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "database"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "database": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "database"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "database": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins": {
+      "get": {
+        "summary": "The plugins of the store, the one with the newest version first",
+        "tags": [
+          "Plugins"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 60
+            },
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "description": "Letters that are in the name, in the text or in the maker"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "record",
+                "edit"
+              ]
+            },
+            "in": "query",
+            "name": "place",
+            "required": false,
+            "description": "record: the recording workspace. edit: the video editing workspace"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 4000,
+              "pattern": "^[a-z0-9.,-]*$"
+            },
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "description": "Only these plugins: ids with a comma between them, 100 at most"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 1
+            },
+            "in": "query",
+            "name": "page",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 24
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items",
+                    "total",
+                    "page",
+                    "limit"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "name",
+                          "by",
+                          "about",
+                          "version",
+                          "api",
+                          "places",
+                          "full",
+                          "count",
+                          "size",
+                          "sha256",
+                          "downloads",
+                          "listed",
+                          "updatedAt"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+                            "maxLength": 80,
+                            "description": "The id of a plugin, as \"oneclick.look-pack\""
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "by": {
+                            "type": "string",
+                            "description": "Who made it. May be empty"
+                          },
+                          "about": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "string",
+                            "pattern": "^\\d+\\.\\d+\\.\\d+$",
+                            "maxLength": 30,
+                            "description": "The newest version"
+                          },
+                          "api": {
+                            "type": "integer",
+                            "description": "The number of the plugin rules that it is made for"
+                          },
+                          "places": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": [
+                                "record",
+                                "edit"
+                              ],
+                              "description": "record: the recording workspace. edit: the video editing workspace"
+                            },
+                            "description": "Where it can work"
+                          },
+                          "full": {
+                            "type": "boolean",
+                            "description": "It has a program part, which can read files and use the internet"
+                          },
+                          "count": {
+                            "type": "object",
+                            "required": [
+                              "effects",
+                              "moves",
+                              "looks",
+                              "sounds",
+                              "sources",
+                              "panels",
+                              "platforms"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "effects": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "moves": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "looks": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "sounds": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "sources": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "panels": {
+                                "type": "integer",
+                                "minimum": 0
+                              },
+                              "platforms": {
+                                "type": "integer",
+                                "minimum": 0
+                              }
+                            },
+                            "description": "How many things of each kind it adds"
+                          },
+                          "size": {
+                            "type": "integer",
+                            "description": "Bytes of the file of the newest version"
+                          },
+                          "sha256": {
+                            "type": "string",
+                            "description": "SHA-256 sum of that file, in hex"
+                          },
+                          "downloads": {
+                            "type": "integer"
+                          },
+                          "listed": {
+                            "type": "boolean"
+                          },
+                          "updatedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        }
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "description": "How many plugins fit the question, on all pages"
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "A text for people"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "A short name for programs, as \"not_found\""
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "A text for people"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "A short name for programs, as \"not_found\""
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Puts a new version of a plugin into the store",
+        "tags": [
+          "Admin"
+        ],
+        "description": "The server opens the file and checks it with the rules of the app. A version that is in the store never changes: a new file needs a higher version.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "The .ocplugin file"
+                  },
+                  "notes": {
+                    "type": "string",
+                    "maxLength": 2000,
+                    "description": "What is new in this version"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "adminKey": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "name",
+                    "by",
+                    "about",
+                    "version",
+                    "api",
+                    "places",
+                    "full",
+                    "count",
+                    "size",
+                    "sha256",
+                    "downloads",
+                    "listed",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+                      "maxLength": 80,
+                      "description": "The id of a plugin, as \"oneclick.look-pack\""
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "by": {
+                      "type": "string",
+                      "description": "Who made it. May be empty"
+                    },
+                    "about": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string",
+                      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+                      "maxLength": 30,
+                      "description": "The newest version"
+                    },
+                    "api": {
+                      "type": "integer",
+                      "description": "The number of the plugin rules that it is made for"
+                    },
+                    "places": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "record",
+                          "edit"
+                        ],
+                        "description": "record: the recording workspace. edit: the video editing workspace"
+                      },
+                      "description": "Where it can work"
+                    },
+                    "full": {
+                      "type": "boolean",
+                      "description": "It has a program part, which can read files and use the internet"
+                    },
+                    "count": {
+                      "type": "object",
+                      "required": [
+                        "effects",
+                        "moves",
+                        "looks",
+                        "sounds",
+                        "sources",
+                        "panels",
+                        "platforms"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "effects": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "moves": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "looks": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "sounds": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "sources": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "panels": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "platforms": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "description": "How many things of each kind it adds"
+                    },
+                    "size": {
+                      "type": "integer",
+                      "description": "Bytes of the file of the newest version"
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "description": "SHA-256 sum of that file, in hex"
+                    },
+                    "downloads": {
+                      "type": "integer"
+                    },
+                    "listed": {
+                      "type": "boolean"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "A text for people"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "A short name for programs, as \"not_found\""
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "A text for people"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "A short name for programs, as \"not_found\""
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "A text for people"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "A short name for programs, as \"not_found\""
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "A text for people"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "A short name for programs, as \"not_found\""
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "A text for people"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "A short name for programs, as \"not_found\""
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "A text for people"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "A short name for programs, as \"not_found\""
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/{id}": {
+      "get": {
+        "summary": "One plugin with all its versions",
+        "tags": [
+          "Plugins"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+              "maxLength": 80
+            },
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "The id of a plugin, as \"oneclick.look-pack\""
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "name",
+                    "by",
+                    "about",
+                    "version",
+                    "api",
+                    "places",
+                    "full",
+                    "count",
+                    "size",
+                    "sha256",
+                    "downloads",
+                    "listed",
+                    "updatedAt",
+                    "versions"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+                      "maxLength": 80,
+                      "description": "The id of a plugin, as \"oneclick.look-pack\""
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "by": {
+                      "type": "string",
+                      "description": "Who made it. May be empty"
+                    },
+                    "about": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string",
+                      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+                      "maxLength": 30,
+                      "description": "The newest version"
+                    },
+                    "api": {
+                      "type": "integer",
+                      "description": "The number of the plugin rules that it is made for"
+                    },
+                    "places": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "record",
+                          "edit"
+                        ],
+                        "description": "record: the recording workspace. edit: the video editing workspace"
+                      },
+                      "description": "Where it can work"
+                    },
+                    "full": {
+                      "type": "boolean",
+                      "description": "It has a program part, which can read files and use the internet"
+                    },
+                    "count": {
+                      "type": "object",
+                      "required": [
+                        "effects",
+                        "moves",
+                        "looks",
+                        "sounds",
+                        "sources",
+                        "panels",
+                        "platforms"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "effects": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "moves": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "looks": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "sounds": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "sources": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "panels": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "platforms": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "description": "How many things of each kind it adds"
+                    },
+                    "size": {
+                      "type": "integer",
+                      "description": "Bytes of the file of the newest version"
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "description": "SHA-256 sum of that file, in hex"
+                    },
+                    "downloads": {
+                      "type": "integer"
+                    },
+                    "listed": {
+                      "type": "boolean"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "versions": {
+                      "type": "array",
+                      "description": "The newest first",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "version",
+                          "api",
+                          "size",
+                          "sha256",
+                          "notes",
+                          "publishedAt"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "version": {
+                            "type": "string",
+                            "pattern": "^\\d+\\.\\d+\\.\\d+$",
+                            "maxLength": 30
+                          },
+                          "api": {
+                            "type": "integer"
+                          },
+                          "size": {
+                            "type": "integer"
+                          },
+                          "sha256": {
+                            "type": "string"
+                          },
+                          "notes": {
+                            "type": "string",
+                            "description": "What is new in it"
+                          },
+                          "publishedAt": {
+                            "type": "string",
+                            "format": "date-time"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "A text for people"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "A short name for programs, as \"not_found\""
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "A text for people"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "A short name for programs, as \"not_found\""
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "A text for people"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "A short name for programs, as \"not_found\""
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Takes a plugin out of the list, or puts it back",
+        "tags": [
+          "Admin"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "listed"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "listed": {
+                    "type": "boolean",
+                    "description": "false: people do not find it any more, and cannot download it"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+              "maxLength": 80
+            },
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "The id of a plugin, as \"oneclick.look-pack\""
+          }
+        ],
+        "security": [
+          {
+            "adminKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "name",
+                    "by",
+                    "about",
+                    "version",
+                    "api",
+                    "places",
+                    "full",
+                    "count",
+                    "size",
+                    "sha256",
+                    "downloads",
+                    "listed",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+                      "maxLength": 80,
+                      "description": "The id of a plugin, as \"oneclick.look-pack\""
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "by": {
+                      "type": "string",
+                      "description": "Who made it. May be empty"
+                    },
+                    "about": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string",
+                      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+                      "maxLength": 30,
+                      "description": "The newest version"
+                    },
+                    "api": {
+                      "type": "integer",
+                      "description": "The number of the plugin rules that it is made for"
+                    },
+                    "places": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "record",
+                          "edit"
+                        ],
+                        "description": "record: the recording workspace. edit: the video editing workspace"
+                      },
+                      "description": "Where it can work"
+                    },
+                    "full": {
+                      "type": "boolean",
+                      "description": "It has a program part, which can read files and use the internet"
+                    },
+                    "count": {
+                      "type": "object",
+                      "required": [
+                        "effects",
+                        "moves",
+                        "looks",
+                        "sounds",
+                        "sources",
+                        "panels",
+                        "platforms"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "effects": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "moves": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "looks": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "sounds": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "sources": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "panels": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "platforms": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "description": "How many things of each kind it adds"
+                    },
+                    "size": {
+                      "type": "integer",
+                      "description": "Bytes of the file of the newest version"
+                    },
+                    "sha256": {
+                      "type": "string",
+                      "description": "SHA-256 sum of that file, in hex"
+                    },
+                    "downloads": {
+                      "type": "integer"
+                    },
+                    "listed": {
+                      "type": "boolean"
+                    },
+                    "updatedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "A text for people"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "A short name for programs, as \"not_found\""
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "A text for people"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "A short name for programs, as \"not_found\""
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "A text for people"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "A short name for programs, as \"not_found\""
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "A text for people"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "A short name for programs, as \"not_found\""
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/{id}/versions/{version}/file": {
+      "get": {
+        "summary": "The .ocplugin file of one version",
+        "tags": [
+          "Plugins"
+        ],
+        "description": "The header `x-sha256` has the SHA-256 sum of the file. It counts as one download.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+              "maxLength": 80
+            },
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "The id of a plugin, as \"oneclick.look-pack\""
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^(latest|\\d+\\.\\d+\\.\\d+)$",
+              "maxLength": 30
+            },
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "description": "A version, or \"latest\""
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "A text for people"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "A short name for programs, as \"not_found\""
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "A text for people"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "A short name for programs, as \"not_found\""
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "A text for people"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "A short name for programs, as \"not_found\""
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/{id}/versions/{version}": {
+      "delete": {
+        "summary": "Removes one version and its file",
+        "tags": [
+          "Admin"
+        ],
+        "description": "The plugin goes with its last version. People who have it installed keep it.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]*(\\.[a-z][a-z0-9-]*)+$",
+              "maxLength": 80
+            },
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "The id of a plugin, as \"oneclick.look-pack\""
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d+\\.\\d+\\.\\d+$",
+              "maxLength": 30
+            },
+            "in": "path",
+            "name": "version",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "adminKey": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "It is gone"
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "A text for people"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "A short name for programs, as \"not_found\""
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "A text for people"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "A short name for programs, as \"not_found\""
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "A text for people"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "A short name for programs, as \"not_found\""
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error",
+                    "code"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "description": "A text for people"
+                    },
+                    "code": {
+                      "type": "string",
+                      "description": "A short name for programs, as \"not_found\""
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "Plugins",
+      "description": "What the app reads"
+    },
+    {
+      "name": "Admin",
+      "description": "Putting plugins in and taking them out. Needs the admin key"
+    },
+    {
+      "name": "Server"
+    }
+  ]
+}

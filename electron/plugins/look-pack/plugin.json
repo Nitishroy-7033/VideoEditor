@@ -1,0 +1,14 @@
+{
+  "id": "oneclick.look-pack",
+  "name": "Look pack",
+  "version": "1.0.0",
+  "api": 1,
+  "by": "OneClick",
+  "about": "Four looks for the colors: warm film, cold night, faded print and strong black and white.",
+  "looks": [
+    { "name": "Warm film", "file": "looks/warm-film.cube", "kind": "creative" },
+    { "name": "Cold night", "file": "looks/cold-night.cube", "kind": "creative" },
+    { "name": "Faded print", "file": "looks/faded-print.cube", "kind": "creative" },
+    { "name": "Strong black and white", "file": "looks/strong-bw.cube", "kind": "creative" }
+  ]
+}

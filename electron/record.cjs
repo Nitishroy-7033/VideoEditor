@@ -1,7 +1,11 @@
 // What the record view needs from the computer: pictures of the screens to choose from, keys that work in every program, and the small window with the controls.
 const { BrowserWindow, desktopCapturer, globalShortcut, ipcMain } = require('electron');
 
-const KEYS = { record: 'CommandOrControl+Shift+F9', pause: 'CommandOrControl+Shift+F10' };
+const KEYS = {
+  record: 'CommandOrControl+Shift+F9', pause: 'CommandOrControl+Shift+F10', mark: 'CommandOrControl+Shift+F8', next: 'CommandOrControl+Shift+F7',
+  // One key for each of the first nine scenes.
+  ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [`scene${n}`, `CommandOrControl+Shift+${n}`])),
+};
 const CONTROLS = 'record-controls';
 
 /** How the small window looks. `null` for every other window. */

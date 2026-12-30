@@ -5,6 +5,7 @@ import {
 } from 'dockview-react';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type FunctionComponent } from 'react';
 import { Icon } from '../components/Icon';
+import { plugged } from '../model/plugins';
 import { addWindow, removeWindow } from './windows';
 import { Button, IconButton, MenuItem, Pop } from './ui';
 import type { View } from './useEditor';
@@ -13,6 +14,8 @@ export const MAIN_PANELS = [['library', 'Library'], ['preview', 'Preview'], ['in
 export type MainPanel = (typeof MAIN_PANELS)[number][0];
 /** A page of the library that is opened as its own panel gets this in front of its name. */
 export const PAGE = 'page:';
+/** The same for a panel of a plugin. */
+export const PLUGIN = 'plugin:';
 export const PAGES = ['Media', 'Text', 'Effects', 'Transitions', 'Projects', 'Templates', 'Brand Kit', 'Assets', 'Audio', 'Help'];
 
 /** Every screen keeps its own layout. The first one has the name from before there were several. */
@@ -38,9 +41,10 @@ const themeFor = (gap: number): DockviewTheme => ({ name: 'editor', className: '
 
 export function add(api: DockviewApi, id: string, position?: Place, size: { initialWidth?: number; initialHeight?: number } = {}) {
   const page = id.startsWith(PAGE);
-  const title = page ? id.slice(PAGE.length) : [...MAIN_PANELS, ...Object.values(SETUPS).flatMap((s) => s.panels)].find(([p]) => p === id)![1];
+  const plugin = id.startsWith(PLUGIN) && id.slice(PLUGIN.length);
+  const title = plugin ? plugged.panels.get(plugin)?.name ?? 'Plugin' : page ? id.slice(PAGE.length) : [...MAIN_PANELS, ...Object.values(SETUPS).flatMap((s) => s.panels)].find(([p]) => p === id)![1];
   return api.addPanel({
-    id, title, component: page ? 'page' : id, params: page ? { page: title } : undefined, minimumWidth: id === 'tools' ? 68 : 180, minimumHeight: id === 'timeline' ? 72 : id === 'tools' ? 48 : 120, position, ...size,
+    id, title, component: plugin ? 'plugin' : page ? 'page' : id, params: plugin ? { page: plugin } : page ? { page: title } : undefined, minimumWidth: id === 'tools' ? 68 : 180, minimumHeight: id === 'timeline' ? 72 : id === 'tools' ? 48 : 120, position, ...size,
   });
 }
 

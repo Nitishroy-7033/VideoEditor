@@ -1,6 +1,7 @@
 // The effects of a clip or an effect layer: a list, worked through from the first to the last.
-import { EFFECTS, type EffectInfo } from '../data/catalog.ts';
+import { EFFECT_GROUPS, EFFECTS, TRANSITIONS, type EffectInfo, type EffectValue } from '../data/catalog.ts';
 import { keysFor } from './masks.ts';
+import { isPlugged, missingName, offered, plugged } from './plugins.ts';
 import { newId, noAuto, type Effect, type Item, type Stop } from './project.ts';
 
 /** Effects with their keyframes, as they are copied. */
@@ -8,8 +9,18 @@ export interface CopiedEffects { effects: Effect[]; auto: Record<string, Stop[]>
 type Change = Pick<Item, 'effects' | 'auto' | 'name'>;
 
 const INFO = new Map(EFFECTS.map((e) => [e.id, e]));
-export const infoOf = (kind: string | undefined): EffectInfo | undefined => (kind ? INFO.get(kind) : undefined);
-export const effectName = (kind: string) => infoOf(kind)?.name ?? 'Effect';
+export const infoOf = (kind: string | undefined): EffectInfo | undefined => (kind ? INFO.get(kind) ?? plugged.effects.get(kind) : undefined);
+/** Those that people can choose here: those of the app, and after them those of the plugins for this workspace. */
+export const allEffects = (): EffectInfo[] => [...EFFECTS, ...offered('effects')];
+export const effectGroups = (): string[] => [...new Set([...EFFECT_GROUPS, ...allEffects().map((e) => e.group)])];
+/** Every transition, those of plugins last. `now`: the one that is chosen, which stays in the list also when its plugin is missing. */
+export function allMoves(now?: string): { id: string; name: string }[] {
+  const all = [...TRANSITIONS, ...offered('moves').map(({ id, name }) => ({ id, name }))];
+  return isPlugged(now) && !all.some((m) => m.id === now) ? [...all, { id: now, name: plugged.moves.get(now)?.name ?? missingName(now) }] : all;
+}
+/** A number of the effect. One from a newer plugin may have a value that this clip does not know yet. */
+export const numberOf = (effect: Effect, v: EffectValue) => (effect as unknown as Record<string, number | undefined>)[v.key] ?? v.normal;
+export const effectName = (kind: string) => infoOf(kind)?.name ?? (isPlugged(kind) ? missingName(kind) : 'Effect');
 export const effectOf = (item: Item | undefined, id: string | null) => item?.effects?.find((e) => e.id === id);
 /** The numbers of a kind in the beginning. They are all written down, so every one of them can have keyframes. */
 export const normalOf = (kind: string): Omit<Effect, 'id' | 'kind'> => ({ amount: infoOf(kind)?.amount ?? 60, ...Object.fromEntries((infoOf(kind)?.values ?? []).map((v) => [v.key, v.normal])) });

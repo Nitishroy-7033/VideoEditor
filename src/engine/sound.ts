@@ -2,7 +2,7 @@
 import { PEAKS_PER_SECOND, type MediaMeta } from '../model/media.ts';
 import { DUCK, effectKeys, fadeShape, isUsed } from '../model/audio.ts';
 import { clamp, endOf, intoAt, lengthOf, noAuto, posed, sourceAt, trackLevel, valueAt, valuesOf, type Item, type Project } from '../model/project.ts';
-import { glide, isLoaded, isReady, line, loadEffects, put, STAGES, type Put, type Stage, type StageKind } from './effects.ts';
+import { glide, isLoaded, isReady, line, loadEffects, put, stagesOf, type Put, type Stage, type StageKind, type StageMaker } from './effects.ts';
 
 type MediaOf = (id?: string) => MediaMeta | undefined;
 
@@ -116,6 +116,7 @@ export class Chain {
   readonly gain: GainNode;
   private stages = new Map<StageKind, Stage>();
   private order = ''; // the stages that are connected now
+  private row: StageMaker[] = [];
   private ctx: BaseAudioContext;
   private out: AudioNode;
   private since: number;
@@ -171,12 +172,13 @@ export class Chain {
   /** Puts the stages together that this clip needs at any time. So nothing is taken apart while it plays. Gives the new ones. */
   private build(item: Item): Stage[] {
     const fresh: Stage[] = [];
-    const wanted = STAGES.filter((s) => s.on(item));
+    const wanted = stagesOf(item);
     if (wanted.some((s) => s.file) && !isLoaded(this.ctx, item)) loadEffects(this.ctx, [item]).catch(() => {});
     const now = wanted.filter((s) => !s.file || isReady(this.ctx, s.file));
     const order = now.map((s) => s.kind).join();
     if (order !== this.order) {
       this.order = order;
+      this.row = now;
       for (const [kind, stage] of this.stages) if (!now.some((s) => s.kind === kind)) { stage.close(); this.stages.delete(kind); }
       for (const s of now) if (!this.stages.has(s.kind)) { const stage = s.make(this.ctx, this.since); this.stages.set(s.kind, stage); fresh.push(stage); }
       this.connect();
@@ -191,7 +193,7 @@ export class Chain {
     for (const stage of this.stages.values()) stage.out.disconnect();
     let last: AudioNode = this.input;
     for (const late of [false, true]) {
-      for (const s of STAGES) {
+      for (const s of this.row) {
         const stage = !!s.late === late && this.stages.get(s.kind);
         if (stage) { last.connect(stage.in); last = stage.out; }
       }

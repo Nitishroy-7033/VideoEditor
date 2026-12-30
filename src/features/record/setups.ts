@@ -2,7 +2,7 @@
 import type { TrackSource } from '../../model/project.ts';
 import type { Extra } from './extras.ts';
 
-export type Kept = Pick<TrackSource, 'device' | 'name' | 'place' | 'crop' | 'want' | 'sound' | 'off'>;
+export type Kept = Pick<TrackSource, 'device' | 'name' | 'place' | 'crop' | 'want' | 'sound' | 'off' | 'filters' | 'only' | 'spots'>;
 /** Only texts are kept with it. Files belong to one project. */
 export interface Setup { id: string; name: string; sources: Kept[]; texts: Extra[] }
 
@@ -11,7 +11,7 @@ const ALL = 'video-editor:record-setups';
 const read = (key: string): unknown[] => { try { const all = JSON.parse(localStorage.getItem(key) ?? '[]'); return Array.isArray(all) ? all : []; } catch { return []; } };
 const isKept = (x: unknown): x is Kept => typeof (x as Kept | null)?.device === 'string';
 
-export const keptOf = ({ device, name, place, crop, want, sound, off }: TrackSource): Kept => ({ device, name, place, crop, want, sound, off });
+export const keptOf = ({ device, name, place, crop, want, sound, off, filters, only, spots }: TrackSource): Kept => ({ device, name, place, crop, want, sound, off, filters, ...(only && { only }), ...(spots && { spots }) });
 export const readLast = (): Kept[] => read(LAST).filter(isKept);
 export const keepLast = (all: Kept[]) => localStorage.setItem(LAST, JSON.stringify(all));
 export function cleanSetups(raw: unknown[]): Setup[] {

@@ -4,6 +4,8 @@ import type { Engine } from '../engine/Engine';
 import { needsProxy, proxyKey } from '../engine/proxy';
 import { keepName, leftRecordings, startRecording, type Recorded, type Recording } from '../engine/recorder';
 import { bitsFor, canRecordExactly, canRecordSound, isPaused, joints, lookOf, newClock, openGrab, passed, pauseAt, readSettings, resumeAt, screensBelow, shapeOf, sizeFor, skipped, startExact, startGrab, wayFor, type Clock, type Grab, type Way } from '../features/record';
+import { itemFilters } from '../features/filters';
+import { isNeeded, useFormats } from '../features/formats';
 import { angleTracks, cutAngles, switchAngle, type Switch } from '../model/angles';
 import * as db from '../model/db';
 import type { LiveMark, Media } from '../model/media';
@@ -78,9 +80,10 @@ export function useStudio({ engine, history, media, loaded, proxies, change, imp
   /** While it is live nothing is closed, so a source that was switched off is back at once. */
   const [holding, setHolding] = useState(false);
 
+  useFormats(); // another format can need a source that the first one does not show
   const links = linkedTracks(project);
   const active = open || !!running || starting;
-  const { sources, looked, lookAgain, tryAgain } = useSources(phones, active || links.length > 0, active ? links.filter((t) => !t.source!.off || t.source!.kept).map((t) => t.source!.device) : [], !!running || holding, say, Object.fromEntries(links.flatMap((t) => (t.source!.want ? [[t.source!.device, t.source!.want]] : []))));
+  const { sources, looked, lookAgain, tryAgain } = useSources(phones, active || links.length > 0, active ? links.filter((t) => isNeeded(t.source!) || t.source!.kept).map((t) => t.source!.device) : [], !!running || holding, say, Object.fromEntries(links.flatMap((t) => (t.source!.want ? [[t.source!.device, t.source!.want]] : []))));
   const latest = useRef({ sources, onAir });
   latest.current = { sources, onAir };
 
@@ -199,7 +202,7 @@ export function useStudio({ engine, history, media, loaded, proxies, change, imp
     try {
       const fresh = phonesToo && linkPhones();
       // A source of another scene is recorded too, so a change of scene can be undone in the editor.
-      const wish = linkedTracks(history.current.now).filter((t) => !t.locked && (!t.source!.off || t.source!.kept));
+      const wish = linkedTracks(history.current.now).filter((t) => !t.locked && (isNeeded(t.source!) || t.source!.kept));
       if (!wish.length) return say('Link a layer to a camera or a microphone first, with the button at the layer');
       const find = (t: Track) => latest.current.sources.find((s) => s.id === t.source!.device);
       for (const until = performance.now() + READY; performance.now() < until;) {
@@ -219,10 +222,10 @@ export function useStudio({ engine, history, media, loaded, proxies, change, imp
           const fps = s.kind === 'screen' ? chosen.fps : Math.max(1, Math.min(chosen.fps, Math.round(frameRate)));
           const [w, h] = sizeFor(width, height, s.phone ? 0 : chosen.size);
           const bits = s.phone ? LIVE_BITS : bitsFor(chosen, w, h, fps);
-          hows.set(t.id, { way: await wayFor(w, h, fps, bits, chosen.encoder), bits, fps, size: w < (width & ~1) ? [w, h] : undefined });
+          hows.set(t.id, { way: await wayFor(w, h, fps, bits, chosen.encoder, chosen.codec), bits, fps, size: w < (width & ~1) ? [w, h] : undefined });
         }
         // The helper is faster than the browser. It runs before the clock does, and without it the browser records the screen.
-        if (chosen.encoder === 'auto') await Promise.all(ready.filter((t) => find(t)!.kind === 'screen').map(async (t) => { const how = hows.get(t.id)!; how.grab = await openGrab(find(t)!.id, how.fps, how.bits, chosen.size, chosen.pointer); }));
+        if (chosen.encoder === 'auto' && chosen.codec === 'auto') await Promise.all(ready.filter((t) => find(t)!.kind === 'screen').map(async (t) => { const how = hows.get(t.id)!; how.grab = await openGrab(find(t)!.id, how.fps, how.bits, chosen.size, chosen.pointer); }));
       }
       const pictureBits = ready.filter((t) => t.source!.picture).reduce((sum, t) => sum + (hows.get(t.id)?.bits || LIVE_BITS), 0);
       const left = await askRoom(ready.filter((t) => t.source!.picture).length, ready.length, pictureBits);
@@ -357,6 +360,7 @@ export function useStudio({ engine, history, media, loaded, proxies, change, imp
       const q = landed.reduce((r, { rec, file, at, start }) => {
         return P.placeItem(r, P.newItem({
           ...(file.kind === 'video' && lookOf(p, trackOf(rec.info.track))),
+          ...itemFilters(trackOf(rec.info.track)?.source?.filters, file.kind === 'video'),
           type: file.kind === 'video' ? 'video' : 'audio', name: file.name, media: file.id, track: rec.info.track, at, start, end: file.duration, source: file.duration,
           ...(!heard[layers.indexOf(rec.info.track)] && { volume: 0 }),
         }));
@@ -367,7 +371,7 @@ export function useStudio({ engine, history, media, loaded, proxies, change, imp
     const kept = await Promise.all(landed.map((x) => stored(x.file.id)));
     await save();
     // Only now it is safe to let the recording itself go.
-    for (const [i, x] of landed.entries()) if (kept[i]) await x.rec.forget(keepName(x.rec.info, history.current.now.name));
+    for (const [i, x] of landed.entries()) if (kept[i]) await x.rec.forget(keepName(x.rec.info, history.current.now.name, readSettings().naming));
     const cameras = landed.every((x) => x.file.kind === 'video');
     const count = layers.length === 1 ? (cameras ? 'one camera' : 'one source') : `${layers.length} ${cameras ? 'cameras' : 'sources'}, in step`;
     if (late) say('A recording that was cut off is on the timeline again', true);

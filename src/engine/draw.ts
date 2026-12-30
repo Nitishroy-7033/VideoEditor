@@ -13,8 +13,10 @@ import { mattesOf } from '../model/matte';
 import { roundsAt } from '../model/repeat';
 import { steadyAt } from '../model/steady';
 import { ungraded } from '../model/grade';
+import { isPlugged } from '../model/plugins';
 import { isGraded, recolor, type Part } from './chroma';
-import { bentPicture, brightness, isOnCard, onCard } from './fx';
+import { bentPicture, brightness, isOnCard, movedOnCard, onCard } from './fx';
+import { hasMove } from './plugged';
 import { personMask } from './vision';
 import { warp } from './warp';
 
@@ -27,7 +29,7 @@ function scratch() {
   return canvas.getContext('2d')!;
 }
 const NO_CROP = { l: 0, t: 0, r: 0, b: 0 };
-const kept: Partial<Record<'layer' | 'copy' | 'steady' | 'cut' | 'before' | 'one' | 'sum' | 'small' | 'words' | 'mask' | 'masks' | 'around' | 'ring' | 'fx' | 'adjust' | 'whole' | 'inside' | 'matte' | 'people' | 'part' | 'shape' | 'flat', Ctx>> = {};
+const kept: Partial<Record<'layer' | 'copy' | 'steady' | 'cut' | 'before' | 'one' | 'sum' | 'small' | 'words' | 'mask' | 'masks' | 'around' | 'ring' | 'fx' | 'adjust' | 'whole' | 'inside' | 'matte' | 'people' | 'part' | 'shape' | 'flat' | 'under' | 'to' | 'ground', Ctx>> = {};
 let measureCtx: Ctx | null = null;
 
 /** An empty canvas of this size, used again for every frame. */
@@ -438,6 +440,7 @@ const leaving = (kind: string, k: number): Motion => (kind === 'whip' ? { ...STI
 
 /** `k` goes from 0 (not there) to 1 (fully there). */
 function motion(kind: string, k: number): Motion {
+  if (hasMove(kind)) return STILL; // it is made of the two whole pictures, in drawScene
   if (SHAPES.has(kind)) return { ...STILL, alpha: k > 0 ? 1 : 0, shape: { kind, k } };
   const e = 1 - (1 - k) ** 3;
   switch (kind) {
@@ -502,6 +505,21 @@ function edgeMotion(item: Item, time: number): Motion {
   };
   const into = time - item.at;
   return (tIn && move(tIn, into)) || (tOut && move(tOut, length - into)) || STILL;
+}
+
+/** The move of a plugin that this clip is in: how far, 0 to 1. `out`: from the scene with the clip to the one without it. */
+function plugMove(item: Item, time: number): { kind: string; k: number; out: boolean } | null {
+  const length = lengthOf(item);
+  const at = (move: Transition | null | undefined, from: number, out: boolean) => {
+    if (!move || !hasMove(move.kind)) return null;
+    const long = Math.min(move.seconds, length);
+    const { delay = 0, ease } = move;
+    if (from >= long + delay) return null;
+    const k = clamp((from - delay) / long, 0, 1);
+    return { kind: move.kind, k: out ? 1 - (ease ? eased({ ease }, k) : k) : ease ? eased({ ease }, k) : k, out };
+  };
+  const into = time - item.at;
+  return at(item.tIn, into, false) ?? at(item.tOut, length - into, true);
 }
 
 /* ---------- Masks ---------- */
@@ -950,12 +968,19 @@ const random = (n: number) => { const s = Math.sin(n * 127.1) * 43758.5453; retu
 
 /** These only paint over the picture. On a clip with holes they must not fill them. */
 const PAINTS = new Set(['flare', 'vignette', 'grain', 'bars', 'flash', 'scan', 'vhs', 'old', 'strobe', 'spot', 'leak', 'snow', 'rain', 'confetti']);
-/** One after the other. `cut`: the picture of one clip, which keeps its shape. */
-function runEffects(ctx: Ctx, effects: Effect[], t: number, w: number, h: number, open: boolean, cut = false) {
+/** These can cut holes in the picture. */
+const cutsHoles = ({ kind }: Effect) => kind === 'key' || isPlugged(kind);
+/** One after the other. `cut`: the picture of one clip, which keeps its shape. `ground`: what is seen through a hole in the whole scene. */
+function runEffects(ctx: Ctx, effects: Effect[], t: number, w: number, h: number, open: boolean, cut = false, ground?: HTMLCanvasElement) {
   for (const e of effects) {
     const shape = open && cut && PAINTS.has(e.kind) ? blank('whole', w, h) : null;
     shape?.drawImage(ctx.canvas, 0, 0);
     applyEffect(ctx, e, t, w, h, open);
+    if (ground && cutsHoles(e)) { // at once, so the next effect has a whole picture again
+      ctx.globalCompositeOperation = 'destination-over';
+      ctx.drawImage(ground, 0, 0);
+      ctx.globalCompositeOperation = 'source-over';
+    }
     if (!shape) continue;
     ctx.globalCompositeOperation = 'destination-in';
     ctx.drawImage(shape.canvas, 0, 0);
@@ -1253,7 +1278,7 @@ export function drawAlone(ctx: Ctx, item: Item, source: Source) {
 }
 
 /** Everything on an effect layer: its colors, its effects, how strong it is, how it blends and where. */
-function adjustScene(ctx: Ctx, item: Item, t: number, W: number, H: number, open: boolean, show: Show) {
+function adjustScene(ctx: Ctx, item: Item, t: number, W: number, H: number, open: boolean, show: Show, ground?: HTMLCanvasElement) {
   const effects = shownEffects(item);
   const graded = isGraded(item) && (!item.gradeOff || !!show);
   const masks = shownMasks(item);
@@ -1266,7 +1291,7 @@ function adjustScene(ctx: Ctx, item: Item, t: number, W: number, H: number, open
   if (!graded && normal && item.opacity >= 1) {
     const before = masks.length ? blank('before', W, H) : null;
     before?.drawImage(ctx.canvas, 0, 0);
-    runEffects(ctx, effects, t, W, H, open);
+    runEffects(ctx, effects, t, W, H, open, false, ground);
     if (before) { // outside of the shape the picture stays as it was
       applyMasks(before, masks, W, H, true, people);
       if (open) { applyMasks(ctx, masks, W, H, false, people); ctx.globalCompositeOperation = 'lighter'; }
@@ -1280,7 +1305,7 @@ function adjustScene(ctx: Ctx, item: Item, t: number, W: number, H: number, open
   held = null;
   layer.drawImage((graded && colored(item, ctx.canvas, W, H, unit(W, H), show, t, people)) || ctx.canvas, 0, 0);
   held = null;
-  runEffects(layer, effects, t, W, H, open);
+  runEffects(layer, effects, t, W, H, open, false, ground);
   if (masks.length) applyMasks(layer, masks, W, H, false, people);
   ctx.save();
   ctx.globalAlpha = Math.min(1, item.opacity);
@@ -1320,6 +1345,9 @@ export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: str
   }
 
   const open = p.background.color === 'transparent';
+  // The background alone. An effect layer that takes a color out of the whole scene shows it there, not nothing.
+  const ground = !open && list.some(({ item }) => item.type === 'effect' && shownEffects(item).some(cutsHoles)) ? blank('ground', W, H) : null;
+  ground?.drawImage(ctx.canvas, 0, 0);
   let light = 0;
   const broken: { kind: string; amount: number }[] = [];
   /** `alone`: on an empty canvas, so its blend mode is for later. */
@@ -1355,11 +1383,28 @@ export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: str
   };
   const mattes = mattesOf(p, list.filter((d) => !d.next).map((d) => d.item));
   const hidden = new Set([...mattes.values()].map((i) => i.id));
+  /** The scene below a clip that comes in with a move of a plugin. The clip before it is not in it. */
+  let under: Ctx | null = null;
+  const keepUnder = () => { under = blank('under', W, H); under.drawImage(ctx.canvas, 0, 0); };
   for (const d of list) {
     const { item } = d;
     if (hidden.has(item.id)) continue;
+    if (d.next && hasMove(d.next.tIn!.kind)) keepUnder();
+    const move = !d.next && item.type !== 'effect' && !mattes.has(item.id) ? plugMove(item, time) : null;
+    if (move) {
+      if (!under || move.out) keepUnder();
+      const to = blank('to', W, H);
+      to.drawImage(under!.canvas, 0, 0);
+      drawClip(move.out ? ctx : to, d);
+      held = null;
+      const made = movedOnCard(ctx.canvas, to.canvas, move.kind, move.k, time - item.at);
+      held = null;
+      if (made) { ctx.globalCompositeOperation = 'copy'; ctx.drawImage(made, 0, 0); ctx.globalCompositeOperation = 'source-over'; } else { ctx.globalAlpha = move.k; ctx.drawImage(to.canvas, 0, 0); ctx.globalAlpha = 1; }
+      under = null;
+      continue;
+    }
     const from = mattes.get(item.id);
-    if (item.type === 'effect') adjustScene(ctx, posed(item, time), time - item.at, W, H, open, shown(item));
+    if (item.type === 'effect') adjustScene(ctx, posed(item, time), time - item.at, W, H, open, shown(item), ground?.canvas);
     else if (!from) drawClip(ctx, d);
     else {
       const [layer, matte] = [blank('inside', W, H), blank('matte', W, H)];

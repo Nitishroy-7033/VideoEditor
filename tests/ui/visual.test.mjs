@@ -79,7 +79,7 @@ describe('every look', { concurrency: 3 }, () => {
       const P = await import('/src/model/project.ts');
       const { BLENDS, EFFECTS, LOOPS, MASKS, TRANSITIONS } = await import('/src/data/catalog.ts');
       const { newEffect } = await import('/src/model/effects.ts');
-      const effectOf = (kind) => ({ ...newEffect(kind, { amount: 80, ...(kind === 'lensfix' && { bend: 90, fringe: 100, dark: 100 }) }), id: kind });
+      const effectOf = (kind) => ({ ...newEffect(kind, { amount: 80, ...(kind === 'lensfix' && { bend: 90, fringe: 100, dark: 100 }), ...(kind === 'key' && { angle: 38 }) }), id: kind }); // the color of the letters
       const e = window.editor;
       const [photo, screen] = ['photo.png', 'shadow.png'].map((n) => e.library.find((m) => m.name === n).id);
       const videos = e.project.tracks.filter((t) => t.kind === 'video');

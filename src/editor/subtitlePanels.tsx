@@ -1,9 +1,10 @@
 // The right side of the Subtitles screen: listen, style, movement, languages and files. The transcript is in transcript.tsx.
 import { useRef, useState } from 'react';
-import { FONTS, LANGUAGES, LOOPS, NEW_COLORS, SAFE_AREAS, SUBTITLE_LOOKS, SUBTITLE_MOVES, TEXT, TRANSITIONS, type SubtitleLook } from '../data/catalog';
+import { FONTS, LANGUAGES, LOOPS, NEW_COLORS, SAFE_AREAS, SUBTITLE_LOOKS, SUBTITLE_MOVES, TEXT, type SubtitleLook } from '../data/catalog';
 import { boxOf } from '../engine/draw';
 import { canTranslate, modelFor } from '../engine/translate';
 import { captionsOf } from '../model/captions';
+import { allMoves } from '../model/effects';
 import { itemById, ratioValue, removeTrack, updateTrack, type Item, type Spoken, type TextStyle, type Transition } from '../model/project';
 import { cuesIn, followTimes, heardBefore, isOld, keywordsIn, LIMITS, markKeywords, pairsOf, renameSpeaker, speakersIn, styleMany } from '../model/subtitles';
 import * as T from './subtitleTools';
@@ -248,7 +249,7 @@ function Edge({ title, value, advanced, onChange }: { title: string; value: Tran
   const v = value ?? null;
   return (
     <Section title={title} onReset={v ? () => onChange(null, '') : undefined}>
-      <Select label={title} value={v?.kind ?? ''} options={[['', 'No movement'], ...TRANSITIONS.map((t) => [t.id, t.name] as const)]} onChange={(kind) => onChange(kind ? { ...(v ?? { seconds: 0.3 }), kind } : null, '')} />
+      <Select label={title} value={v?.kind ?? ''} options={[['', 'No movement'], ...allMoves(v?.kind).map((t) => [t.id, t.name] as const)]} onChange={(kind) => onChange(kind ? { ...(v ?? { seconds: 0.3 }), kind } : null, '')} />
       {v && <SliderRow label="Seconds" min={0.05} max={2} step={0.05} value={v.seconds} onChange={(seconds) => onChange({ ...v, seconds }, 's')} />}
       {v && advanced && (
         <>

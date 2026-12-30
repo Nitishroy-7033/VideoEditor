@@ -24,6 +24,7 @@ try {
   page.on('pageerror', (e) => errors.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error' && !/^INFO: /.test(m.text())) errors.push(m.text()); });
   await page.getByRole('button', { name: 'Connect phone' }).click();
+  await page.getByRole('radio', { name: 'CreatorCam: I have the app' }).click();
   await page.getByRole('img', { name: 'Code for the phone' }).waitFor();
   await page.waitForTimeout(400);
   await shot(page, 'phone-connect');

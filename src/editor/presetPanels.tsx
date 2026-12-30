@@ -3,12 +3,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { SAMPLE_PICTURE } from '../data/catalog';
 import { hasLut } from '../engine/chroma';
 import { cleanGrade, takesAllColors } from '../model/grade';
-import { LUT_GROUPS, LUT_KINDS, READY_LOOKS } from '../model/lut';
+import { LUT_GROUPS, LUT_KINDS, plugLooks, READY_LOOKS } from '../model/lut';
 import { KIND_NAMES, type Preset, type PresetKind } from '../model/presets';
 import { isLocked, itemById } from '../model/project';
 import { Icon } from '../components/Icon';
 import { LutCard, useLutPictures } from './colorPanels';
 import { Note, Button, IconButton, MenuItem, Pop, Search, Section, Tabs } from './ui';
+import { usePlugins } from './usePlugins';
 import type { Editor } from './useEditor';
 
 type Page = 'luts' | 'colors' | PresetKind;
@@ -81,7 +82,9 @@ function LutPage({ ed, find }: { ed: Editor; find: string }) {
   const file = useRef<HTMLInputElement>(null);
   const item = ed.item && takesAllColors(ed.item) ? ed.item : undefined;
   const thumb = (item && ed.media.find((m) => m.id === item.media)?.frames[0]) || SAMPLE_PICTURE;
-  const all = useMemo(() => [...READY_LOOKS.map((l) => l.id), ...luts.map((l) => l.id)], [luts]);
+  const version = usePlugins();
+  const looks = useMemo(() => [...plugLooks(), ...READY_LOOKS], [version]); // eslint-disable-line react-hooks/exhaustive-deps
+  const all = useMemo(() => [...looks, ...luts].map((l) => l.id), [looks, luts]);
   const pictures = useLutPictures(thumb, all);
   const now = item?.grade?.lut?.id;
 
@@ -139,8 +142,8 @@ function LutPage({ ed, find }: { ed: Editor; find: string }) {
           if (picked) await importLut(picked);
         }} />
       </Section>
-      {LUT_GROUPS.map((g, n) => {
-        const list = READY_LOOKS.filter((l) => l.group === g && (has(l.name, find) || has(g, find)));
+      {[...new Set<string>([...LUT_GROUPS, ...looks.map((l) => l.group)])].map((g, n) => {
+        const list = looks.filter((l) => l.group === g && (has(l.name, find) || has(g, find)));
         if (!list.length) return null;
         return (
           <Section key={g} title={`${g} (${list.length})`} closed={!find && n > 1}>

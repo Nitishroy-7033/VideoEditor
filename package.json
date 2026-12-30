@@ -21,6 +21,8 @@
     "test:studio": "npm run build && node scripts/test-studio.mjs",
     "test:record": "npm run build && node scripts/test-record.mjs",
     "test:live": "npm run build && node scripts/test-live.mjs",
+    "test:formats": "npm run build && node scripts/test-formats.mjs",
+    "test:plugins": "npm run build && node scripts/test-plugins.mjs",
     "build:capture": "node scripts/build-capture.mjs",
     "build:setup": "node scripts/build-setup.mjs",
     "test:setup": "node scripts/test-setup.mjs",

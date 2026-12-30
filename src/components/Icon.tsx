@@ -11,11 +11,10 @@ import {
   ScanFace, SkipForward, SlidersHorizontal, Snowflake, Sparkles, Square, SquareDashed, SquareSplitHorizontal, TextAlignCenter, TextAlignEnd, TextAlignJustify, TextAlignStart,
   Columns2, SplitSquareHorizontal, Images, ImagePlus, Paintbrush, PaintRoller, Rainbow, Spline,
   Target, Trash2, Type, UserRound, Undo2, UnfoldVertical, Ungroup, Upload, Volume2, VolumeX, WandSparkles, X, ZoomIn, ZoomOut, FileMusic, History, Archive, FileUp, BetweenVerticalStart, SeparatorVertical, ChevronsLeftRight, ArrowLeftRight, ArrowBigRightDash, ArrowDownToLine, SquarePlay, Star, Layers, Smartphone, ClipboardPaste, Ruler, Webcam, Monitor, Radio, type LucideIcon,
-  TriangleAlert, CircleAlert, Headphones, MessagesSquare, Puzzle, Gamepad2,
+  TriangleAlert, CircleAlert, Headphones, MessagesSquare, Globe, Timer, Puzzle, Gamepad2,
 } from 'lucide-react';
 
 const ICONS: Record<string, LucideIcon> = {
-  hear: Headphones, chat: MessagesSquare, plugin: Puzzle, remote: Gamepad2,
   home: House, folder: FolderOpen, templates: LayoutTemplate, brand: Palette, sparkles: Sparkles, music: Music, sound: AudioLines, help: CircleQuestionMark, warn: TriangleAlert, error: CircleAlert,
   settings: Settings, back: ChevronLeft, pencil: Pencil, cloud: Cloud, share: Share2, export: Upload, panel: PanelRight, image: Image, text: Type, transitions: Blend,
   search: Search, filter: Funnel, check: Check, down: ChevronDown, update: CircleArrowDown, up: ChevronUp, crop: Crop, expand: Maximize2, shrink: Minimize2, undo: Undo2, redo: Redo2,
@@ -32,6 +31,7 @@ const ICONS: Record<string, LucideIcon> = {
   language: Languages, curve: Spline, compare: SplitSquareHorizontal, beside: Columns2, falseColors: Rainbow, still: ImagePlus, stills: Images, copyGrade: Paintbrush, pasteGrade: PaintRoller,
   history: History, backup: Archive, openFile: FileUp, phone: Smartphone, paste: ClipboardPaste, ruler: Ruler, webcam: Webcam, screen: Monitor, live: Radio,
   ripple: BetweenVerticalStart, roll: SeparatorVertical, slip: ChevronsLeftRight, slide: ArrowLeftRight, insert: ArrowBigRightDash, overwrite: ArrowDownToLine, source: SquarePlay, proxy: Layers, chapter: Flag,
+  hear: Headphones, chat: MessagesSquare, web: Globe, timer: Timer, plugin: Puzzle, remote: Gamepad2,
 };
 const FILLED = new Set(['play', 'pause', 'skipBack', 'skipFwd']);
 

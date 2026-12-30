@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { newItem, newProject, type Project, type Track } from '../src/model/project.ts';
-import { applyScene, cleanScenes, followScenes, newScene } from '../src/features/record/scenes.ts';
+import { labelOf } from '../src/features/record/extras.ts';
+import { applyScene, cleanScenes, followScenes, nameSource, newScene } from '../src/features/record/scenes.ts';
+import { cleanMixerView, uprightFor } from '../src/features/record/mixerView.ts';
 
 const STYLE = { content: '' } as never;
 let n = 0;
@@ -72,4 +74,25 @@ test('scenes: a text of one scene is laid only for its part', () => {
   assert.equal(texts.length, 1);
   assert.equal(texts[0].at, 3);
   assert.ok(Math.abs(texts[0].end - 4) < 1e-6);
+});
+
+test('a source gets its new name in every scene, and a text says its words until it has a name', () => {
+  const kept = (device: string) => ({ device, name: device, place: undefined });
+  const list = [newScene('a', 'A', { sources: [kept('camera:1'), kept('mic:1')] }), newScene('b', 'B', { sources: [kept('camera:1')] }), newScene('c', 'C')];
+  const next = nameSource(list, 'camera:1', 'Face');
+  assert.deepEqual(next.map((s) => s.sources.map((k) => k.name)), [['Face', 'mic:1'], ['Face'], []]);
+  assert.equal(next[2], list[2]);
+  const text = { id: 't', kind: 'text' as const, name: 'Text', text: 'Back soon', place: { x: 0.5, y: 0.5, scale: 1 } };
+  assert.equal(labelOf(text), 'Back soon');
+  assert.equal(labelOf({ ...text, name: 'Break' }), 'Break');
+});
+
+test('the sound mixer: strips only where they fit, unless one view is chosen', () => {
+  assert.equal(uprightFor('auto', 900, 300), true);
+  assert.equal(uprightFor('auto', 300, 900), false, 'a narrow panel gets rows');
+  assert.equal(uprightFor('auto', 900, 180), false, 'a low panel has no room for the sliders');
+  assert.equal(uprightFor('vertical', 300, 180), true);
+  assert.equal(uprightFor('horizontal', 900, 300), false);
+  assert.equal(cleanMixerView('sideways'), 'auto');
+  assert.equal(cleanMixerView('vertical'), 'vertical');
 });

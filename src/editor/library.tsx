@@ -1,13 +1,15 @@
 // What can be put into a project: files, texts, effects, transitions, projects, templates, brand, shapes and sounds.
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
-import { BACKGROUNDS, CAPTION_LOOKS, EFFECT_GROUPS, EFFECTS, EMOJI, FONTS, LANGUAGES, NEW_COLORS, SHAPES, STICKERS, TEXTS, TEMPLATES, TRANSITIONS } from '../data/catalog';
+import { BACKGROUNDS, CAPTION_LOOKS, EMOJI, FONTS, LANGUAGES, NEW_COLORS, SHAPES, STICKERS, TEXTS, TEMPLATES } from '../data/catalog';
+import { allEffects, allMoves, effectGroups } from '../model/effects';
 import { captionsOf } from '../model/captions';
 import { endOf, type Item, MAX_STILL, newItem, noAuto, SHORTEST, updateItem, type TextStyle, posed } from '../model/project';
 import { ACTIONS, keyOf } from '../model/settings';
 import { Note, Button, ColorField, IconButton, MenuItem, Pop, Row, Search, Section, Segmented, Select, SliderRow } from './ui';
 import { carried, type Carry } from './Timeline';
 import { SourcePanel } from './SourcePanel';
+import { usePlugins } from './usePlugins';
 import { tc, type Editor } from './useEditor';
 
 export const has = (name: string, find: string) => name.toLowerCase().includes(find.trim().toLowerCase());
@@ -132,7 +134,8 @@ export function EffectLibrary({ ed }: { ed: Editor }) {
   const clip = ed.item && ed.item.type !== 'audio' ? ed.item : undefined;
   const toClip = !!clip && ed.effectTo === 'clip';
   const used = new Set(toClip ? clip.effects?.map((e) => e.kind) : []);
-  const found = EFFECTS.filter((e) => `${e.name} ${e.group}`.toLowerCase().includes(find.trim().toLowerCase()));
+  usePlugins();
+  const found = allEffects().filter((e) => `${e.name} ${e.group}`.toLowerCase().includes(find.trim().toLowerCase()));
   return (
     <>
       <div className="pad stack">
@@ -141,7 +144,7 @@ export function EffectLibrary({ ed }: { ed: Editor }) {
         <Button icon="adjust" onClick={() => ed.addEffect()}>Adjustment layer</Button>
         <p className="hint">{toClip ? (clip.type === 'effect' ? 'Adds the effect to the selected effect layer.' : 'Adds the effect to the selected clip. Or drag it onto a clip.') : 'Makes a new layer at the playhead. It changes all layers below it.'}</p>
       </div>
-      {EFFECT_GROUPS.filter((g) => found.some((e) => e.group === g)).map((g) => (
+      {effectGroups().filter((g) => found.some((e) => e.group === g)).map((g) => (
         <Fragment key={g}>
           <div className="pad"><span className="caption">{g}</span></div>
           <div className="cards">
@@ -158,6 +161,7 @@ export function TransitionLibrary({ ed }: { ed: Editor }) {
   const [side, setSide] = useState<'tIn' | 'tOut'>('tIn');
   const { item } = ed;
   const now = item?.[side];
+  usePlugins();
   const ok = !!item && item.type !== 'audio' && item.type !== 'effect';
   return (
     <>
@@ -168,7 +172,7 @@ export function TransitionLibrary({ ed }: { ed: Editor }) {
       </div>
       <div className="cards">
         <button type="button" className={`card-btn ${ok && !now ? 'is-active' : ''}`} disabled={!ok} onClick={() => ed.edit({ [side]: null })}><Icon name="x" size={16} />None</button>
-        {TRANSITIONS.map((t) => <button key={t.id} type="button" className={`card-btn ${now?.kind === t.id ? 'is-active' : ''}`} {...carry(() => ({ transition: t.id }))} onClick={() => ed.addTransition(t.id, side)}><Icon name="transitions" size={16} />{t.name}</button>)}
+        {allMoves().map((t) => <button key={t.id} type="button" className={`card-btn ${now?.kind === t.id ? 'is-active' : ''}`} {...carry(() => ({ transition: t.id }))} onClick={() => ed.addTransition(t.id, side)}><Icon name="transitions" size={16} />{t.name}</button>)}
       </div>
     </>
   );

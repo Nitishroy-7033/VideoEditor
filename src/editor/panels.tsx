@@ -1,7 +1,8 @@
 // Inspector panels for the selected clip. The same ones show in the desktop right panel and the phone's bottom sheet.
 import type { ReactNode } from 'react';
 import { Icon } from '../components/Icon';
-import { BLENDS, EFFECTS, FONTS, LOOPS, MASKS, MOVES, NEW_COLORS, RAMPS, TEXT, TRANSITIONS } from '../data/catalog';
+import { BLENDS, EFFECTS, FONTS, LOOPS, MASKS, MOVES, NEW_COLORS, RAMPS, TEXT } from '../data/catalog';
+import { allMoves } from '../model/effects';
 import { captionsOf, styleCaptions } from '../model/captions';
 import { PLAIN_SHAPE } from '../model/arrange';
 import { startGradient } from '../model/gradient';
@@ -15,6 +16,7 @@ import { AdjustPanel } from './colorPanels';
 import { AnchorSection, CornerRow, LayoutSection, MergeSection, OwnRatio, PlaceRow, resetPlace, ScenesSection, SteadySection } from './editPanels';
 import { BorderSection, CropSection, LooksSection, PerspectiveSection, ShadowSection, ShapeSection } from './framePanels';
 import { CutoutPanel, EffectsPanel, FollowSection } from './effectPanels';
+import { usePlugins } from './usePlugins';
 import { Note, Button, ColorField, CurveBox, GradientField, IconButton, Keyable, MenuItem, NumField, PairRow, PinGroup, Pop, Row, Section, Segmented, Select, SliderRow, SwitchRow, type Keyed } from './ui';
 import { between, keyedOf, tc, useTimeIf, type Editor, type Tab, type View } from './useEditor';
 
@@ -276,11 +278,11 @@ function ManyPanel({ ed }: { ed: Editor }) {
         <Section title="Picture">
           <SliderRow label="Opacity" min={0} max={100} value={Math.round(first.opacity * 100)} onChange={(v) => ed.editAll({ opacity: v / 100 }, isVisual, 'opacity')} />
           <Row label="Start">
-            <Select label="Transition at the start of all" value={first.tIn?.kind ?? ''} options={TRANSITION_OPTIONS}
+            <Select label="Transition at the start of all" value={first.tIn?.kind ?? ''} options={transitionOptions(first.tIn?.kind)}
               onChange={(kind) => ed.editAll({ tIn: kind ? { kind, seconds: 0.6 } : null }, isVisual)} />
           </Row>
           <Row label="End">
-            <Select label="Transition at the end of all" value={first.tOut?.kind ?? ''} options={TRANSITION_OPTIONS}
+            <Select label="Transition at the end of all" value={first.tOut?.kind ?? ''} options={transitionOptions(first.tOut?.kind)}
               onChange={(kind) => ed.editAll({ tOut: kind ? { kind, seconds: 0.6 } : null }, isVisual)} />
           </Row>
           <Button onClick={() => ed.color.useOnSelected(first)}>Use the colors of the first clip</Button>
@@ -371,13 +373,14 @@ function KeySection({ ed, item }: { ed: Editor; item: Item }) {
   );
 }
 
-const TRANSITION_OPTIONS = [['', 'None'] as const, ...TRANSITIONS.map((t) => [t.id, t.name] as const)];
+const transitionOptions = (now?: string) => [['', 'None'] as const, ...allMoves(now).map((t) => [t.id, t.name] as const)];
 function TransitionRow({ ed, item, side, label }: { ed: Editor; item: Item; side: 'tIn' | 'tOut'; label: string }) {
+  usePlugins();
   const now = item[side];
   const most = Math.max(SHORTEST, Math.min(5, Math.round(lengthOf(item) * 10) / 10));
   return (
     <Row label={label}>
-      <Select label={`Transition at the ${label.toLowerCase()}`} value={now?.kind ?? ''} options={TRANSITION_OPTIONS}
+      <Select label={`Transition at the ${label.toLowerCase()}`} value={now?.kind ?? ''} options={transitionOptions(now?.kind)}
         onChange={(kind) => (kind ? ed.addTransition(kind, side) : ed.edit({ [side]: null }))} />
       {now && <SliderRow label="Seconds" min={0.1} max={most} step={0.1} value={Math.min(most, now.seconds)} onChange={(seconds) => ed.edit({ [side]: { ...now, seconds } }, side)} />}
     </Row>

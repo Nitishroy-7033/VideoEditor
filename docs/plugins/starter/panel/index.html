@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Starter</title>
+<style>body { margin: 12px; background: var(--panel); color: var(--text); font: 12px Inter, system-ui, sans-serif; }</style>
+<p id="scene"></p>
+<input id="text" placeholder="Text for the source Hello">
+<script src="/oneclick.js"></script>
+<script>
+  oneclick.on('state', (state) => {
+    document.getElementById('scene').textContent = state ? `Scene: ${state.scenes.find((s) => s.id === state.scene)?.name}` : 'Open Record or Go live';
+  });
+  document.getElementById('text').onchange = (e) => oneclick.send(e.target.value);
+</script>

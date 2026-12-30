@@ -1,0 +1,17 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Clock</title>
+<style>
+  body { margin: 12px; background: var(--panel); color: var(--text); font: 12px Inter, system-ui, sans-serif; }
+  label { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+  input { accent-color: var(--value); }
+  p { color: var(--text-3); }
+</style>
+<label><input type="checkbox" id="day24"> 24 hours</label>
+<label><input type="checkbox" id="seconds"> Seconds</label>
+<p>Add the clock in Sources: Add, Media, From plugins.</p>
+<script src="/oneclick.js"></script>
+<script>
+  for (const key of ['day24', 'seconds']) document.getElementById(key).onchange = (e) => oneclick.save({ [key]: e.target.checked });
+  oneclick.on('settings', (settings) => { for (const key of ['day24', 'seconds']) document.getElementById(key).checked = settings?.[key] ?? true; });
+</script>

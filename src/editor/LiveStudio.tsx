@@ -1,14 +1,15 @@
 // The live studio over the preview: all linked cameras at once, the sound that comes in, and the record button. A click on a camera shows it.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Icon } from '../components/Icon';
 import { angleTracks } from '../model/angles';
 import type { Track } from '../model/project';
 import { filmed } from '../model/speakers';
 import { isPaused, passed, type Clock } from '../features/record';
+import { FLOOR } from './levels';
 import type { LivePhone } from './liveTools';
 import { SOURCE_ICON, type Source, type SourceKind } from './sources';
 import { linkedTracks } from './studioTools';
-import { Button, IconButton, Menu, MenuItem, Pop } from './ui';
+import { Button, IconButton, LevelMeter, Menu, MenuItem, Pop } from './ui';
 import { tc, type Editor } from './useEditor';
 
 const GROUPS: [SourceKind, string][] = [['phone', 'Phones'], ['camera', 'Cameras'], ['mic', 'Microphones'], ['sound', 'Computer'], ['screen', 'Screens and windows']];
@@ -109,29 +110,38 @@ function Caption({ ed, track, source }: { ed: Editor; track: Track; source?: Sou
 
 let ears: AudioContext | null = null;
 /** How loud a source is now. */
-export function Level({ stream }: { stream: MediaStream }) {
-  const bar = useRef<HTMLElement>(null);
+export function Level({ stream, upright, scale, gain = 1, peak }: {
+  stream: MediaStream; upright?: boolean; scale?: boolean;
+  /** The volume that is set for it, so the bar shows what others hear. */
+  gain?: number;
+  /** Gets the loudest moment of the last seconds as a number in dB. */
+  peak?: RefObject<HTMLElement | null>;
+}) {
+  const loudest = useRef((): number => 0);
   useEffect(() => {
     if (!stream.getAudioTracks().length) return;
     ears ??= new AudioContext();
     void ears.resume();
     const node = ears.createMediaStreamSource(stream);
     const meter = ears.createAnalyser();
-    meter.fftSize = 1024;
+    meter.fftSize = 2048; // about 43 ms, longer than one picture of the screen, so no short sound is missed
     node.connect(meter);
     const samples = new Float32Array(meter.fftSize);
-    let shown = 0;
-    const timer = setInterval(() => {
+    loudest.current = () => {
       meter.getFloatTimeDomainData(samples);
       let top = 0;
       for (const v of samples) top = Math.max(top, Math.abs(v));
-      const part = Math.min(1, Math.max(0, 1 + (20 * Math.log10(top + 1e-6)) / 60)); // from -60 dB to 0 dB
-      shown = Math.max(part, shown - 0.06); // it falls slowly, so a short sound can be seen
-      if (bar.current) bar.current.style.transform = `scaleX(${1 - shown})`;
-    }, 50);
-    return () => { clearInterval(timer); node.disconnect(); };
+      return top;
+    };
+    return () => { loudest.current = () => 0; node.disconnect(); };
   }, [stream]);
-  return <span className="studio__level" title="Loudness" aria-hidden><i ref={bar} /></span>;
+  const tell = (db: number) => {
+    if (!peak?.current) return;
+    const text = db <= FLOOR ? '−∞ dB' : `${db.toFixed(0).replace('-', '−')} dB`;
+    if (peak.current.textContent !== text) peak.current.textContent = text;
+    peak.current.classList.toggle('is-loud', db >= -0.1);
+  };
+  return <LevelMeter read={() => loudest.current() * gain} upright={upright} scale={scale} onHold={tell} />;
 }
 
 /** All devices, by kind. */

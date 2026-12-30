@@ -1,0 +1,35 @@
+# The plugin store with its own MongoDB. From the folder of the whole project:
+#   docker compose -f store-server/compose.yaml up -d --build
+# Set STORE_ADMIN_KEY first (in store-server/.env, or in the environment). Without it the store can only be read.
+name: oneclick-store
+services:
+  store:
+    build:
+      context: ..
+      dockerfile: store-server/Dockerfile
+    restart: unless-stopped
+    environment:
+      MONGODB_URI: mongodb://mongo:27017
+      MONGODB_DB: ${MONGODB_DB:-oneclick_store}
+      STORE_ADMIN_KEY: ${STORE_ADMIN_KEY:-}
+      STORE_MAX_BYTES: ${STORE_MAX_BYTES:-300000000}
+      STORE_RATE: ${STORE_RATE:-300}
+      TRUST_PROXY: ${TRUST_PROXY:-0}
+    ports:
+      # This computer only. Put a proxy with https in front of it before other computers use it.
+      - "127.0.0.1:${PORT:-4610}:4610"
+    depends_on:
+      mongo:
+        condition: service_healthy
+  mongo:
+    image: mongo:8
+    restart: unless-stopped
+    volumes:
+      - store-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+volumes:
+  store-data:

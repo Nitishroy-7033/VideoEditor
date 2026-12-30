@@ -4,6 +4,7 @@ import { FILTERS } from '../data/catalog.ts';
 import { bakeTables, falseTable, HUE_CURVES, LEVEL_CURVES, TABLE, type Film, type Grade, type Only, type Toning } from '../model/grade.ts';
 import { brightnessOf, contrastOf, hueMatrix, LUMA, lookOf, pivotOf, SAME, STOPS, times, whiteMatrix, type Matrix } from '../model/light.ts';
 import { exact, readyLook, type Lut } from '../model/lut.ts';
+import { isPlugged } from '../model/plugins.ts';
 import type { Adjust, Chroma, Item, Wheel, Wheels } from '../model/project';
 import { CUBE, useCard, type Card, type Target, type Values } from './gpu.ts';
 import { kneeOf, spaceOf, toScreen } from '../model/spaces.ts';
@@ -22,7 +23,7 @@ const looks = new Map<string, Lut>();
 export function keepLuts(list: Lut[]) { for (const l of list) looks.set(l.id, exact(l)); }
 function lutOf(id: string): Lut | undefined {
   const known = looks.get(id) ?? readyLook(id);
-  if (known) looks.set(id, known);
+  if (known && !isPlugged(id)) looks.set(id, known);
   return known;
 }
 export const hasLut = (id: string) => !!lutOf(id);

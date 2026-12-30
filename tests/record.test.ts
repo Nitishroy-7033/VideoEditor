@@ -77,7 +77,7 @@ test('more sources and larger screens need easier settings, a full disk smaller 
 
 test('stored settings are made safe', () => {
   assert.equal(cleanSettings({ countdown: true }).countdown, 3); // from before the seconds could be chosen
-  assert.equal(cleanSettings({ size: 999 }).size, 0);
+  assert.equal(cleanSettings({ size: 999 }).size, NORMAL.size);
   assert.deepEqual(cleanSettings(null), NORMAL);
   assert.deepEqual(cleanSettings({ quality: 'x', mbit: 9999, fps: 12, hideApp: false }), { ...NORMAL, hideApp: false });
 });

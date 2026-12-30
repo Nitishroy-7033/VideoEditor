@@ -1,0 +1,10 @@
+{
+  "id": "oneclick.clock",
+  "name": "Clock",
+  "version": "1.0.0",
+  "api": 1,
+  "by": "OneClick",
+  "about": "The time over the picture, with a panel to choose how it looks.",
+  "sources": [{ "id": "clock", "name": "Clock", "page": "clock.html" }],
+  "panels": [{ "id": "look", "name": "Clock", "page": "panel.html" }]
+}
