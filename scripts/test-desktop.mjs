@@ -1,5 +1,6 @@
 // Tests the built desktop app: what works in Chrome can still be missing behind the address app://.
 // Run: npm run test:desktop. It uses files that npm run test:ui makes, and its own empty storage.
+// With the app.asar of a finished package it tests that one: node scripts/test-desktop.mjs release/win-unpacked/resources/app.asar
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -17,7 +18,7 @@ const voice = join(FILES, 'voice.wav');
 const person = video.endsWith('face.mp4');
 
 const own = mkdtempSync(join(tmpdir(), 'video-editor-desktop-'));
-const app = await _electron.launch({ executablePath: electronPath, args: ['-r', './scripts/builtin-screen.cjs', '.', `--user-data-dir=${join(own, 'data')}`], cwd: ROOT, env: { ...process.env, VITE_DEV_SERVER_URL: '', ELECTRON_RUN_AS_NODE: undefined } });
+const app = await _electron.launch({ executablePath: electronPath, args: ['-r', './scripts/builtin-screen.cjs', process.argv[2] ?? '.', `--user-data-dir=${join(own, 'data')}`], cwd: ROOT, env: { ...process.env, VITE_DEV_SERVER_URL: '', ELECTRON_RUN_AS_NODE: undefined } });
 const step = async (name, run) => { const from = Date.now(); const more = await run(); console.log(`ok   ${name}${more ? `: ${more}` : ''} (${((Date.now() - from) / 1000).toFixed(1)} s)`); };
 const probe = (path) => {
   const { stdout } = spawnSync('ffprobe', ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', path], { encoding: 'utf8' });

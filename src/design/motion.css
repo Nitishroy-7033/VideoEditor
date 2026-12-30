@@ -77,6 +77,38 @@ button > .ico { transition: scale .15s; }
 .ptile__frame { transition: scale var(--normal) var(--ease); }
 .ptile__ask { animation: show var(--fast) var(--ease); }
 
+/* ---------- Installer (src/features/setup) ---------- */
+@keyframes slide-by { from { opacity: 0; translate: calc(var(--way) * 90px) 0; } }
+@keyframes clip-fill { from { transform: scaleX(0); } }
+@keyframes party { from { opacity: 0; transform: translateX(0) scale(.3); } 25% { opacity: 1; } to { opacity: .8; transform: translateX(var(--far)); } }
+@keyframes to-phone { from { left: 100%; opacity: 0; } 20%, 80% { opacity: 1; } to { left: -18px; opacity: 0; } }
+.slides__one { animation: slide-by .55s cubic-bezier(.2, .8, .2, 1); }
+.slides__one :is(h2, p, ul) { animation: slide-by .55s cubic-bezier(.2, .8, .2, 1) .07s backwards; }
+.slides__one .setpic :is(h2, p, ul) { animation: none; }
+.slides__clip { transition: flex var(--slow) var(--ease), opacity var(--normal); }
+.slides__clip.is-now i { animation: clip-fill linear both; }
+.is-held .slides__clip.is-now i { animation: none; }
+.setup__words > * { animation: letter-in .45s var(--ease) backwards; }
+.setup__words > :nth-child(2) { animation-delay: .08s; }
+.setup__words > :nth-child(3) { animation-delay: .16s; }
+.setup__options { animation: show var(--normal) var(--ease); }
+.setup__dot, .setup__steps li { transition: color var(--normal), background var(--normal), border-color var(--normal); }
+.is-now > .setup__dot { animation: beat .9s infinite alternate; }
+.setup .logo-parts { animation: clap .6s ease-out 2.05s; }
+.setparty > i { animation: party 1.1s cubic-bezier(.15, .8, .3, 1) calc(1.9s + var(--i) * .03s) backwards; }
+.setcut .setclip, .setcut__second, .setcut__knife { transition: left .45s var(--ease), width var(--normal) var(--ease), opacity var(--slow), translate .45s var(--ease), rotate .45s var(--ease), scale var(--slow) var(--ease-pop); }
+.setcolor__wheel i { transition: left .6s var(--ease), top .6s var(--ease); }
+.setcap span, .setanim__card span { transition: opacity var(--normal), translate var(--slow) var(--ease-pop), scale var(--normal) var(--ease-pop), color var(--fast); }
+.setrec__screen, .setrec__cam { transition: inset .55s var(--ease), border-radius .55s var(--ease); }
+.setrec__list span, .setlive__places span, .setlive__places i, .setlive__places .ico, .setown__row, .setown__row .ico, .setown__phone { transition: color var(--normal), background var(--normal), border-color var(--normal), opacity var(--normal); }
+.settag.is-rec i { animation: beat .8s infinite alternate; }
+.setlive__chat p { transition: opacity var(--slow), translate var(--slow) var(--ease-pop); }
+.setexp__frame { transition: width .6s var(--ease), height .6s var(--ease); }
+.setown__way i { animation: to-phone 2.4s linear infinite both; }
+.setown__way i:nth-child(2) { animation-delay: .8s; }
+.setown__way i:nth-child(3) { animation-delay: 1.6s; }
+.setleave .setclip { transition: opacity var(--slow), translate .5s var(--ease), rotate .5s var(--ease); }
+
 /* ---------- Off ---------- */
 .calm, .calm *, .calm *::before, .calm *::after { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

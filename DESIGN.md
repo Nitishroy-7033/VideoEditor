@@ -20,6 +20,7 @@ See everything at once: `npm run dev`, then open `http://localhost:5173/design.h
 | `src/design/motion.css` | All movement |
 | `src/components/Icon.tsx` | All icons (Lucide) |
 | `src/design/gallery.tsx` | All parts of the system. Shown by `/design.html` (`src/design/main.tsx`) and by Settings > Design system. Development only |
+| `src/features/setup/`, `setup.html` | The window of the installer (`npm run build:setup`). Its places are in `src/styles/editor.css` under Installer. Look at it with `npm run dev`, then `/setup.html?mode=install`, `update` or `remove` |
 | `src/site/`, `site.html` | The website that shows the app (`npm run site:build`). `src/site/site.css` has its places, and it follows every rule of this file. The pictures of its examples are content and live in `src/data/scenes.ts` |
 
 ## Before you add something
@@ -69,7 +70,8 @@ Inter for words, JetBrains Mono for numbers that change or are compared: time, s
 | `--type-title` 13 | Panel titles |
 | `--type-head` 16 | Dialog titles |
 | `--type-large` 20 | One short message over the whole window, the title of the home page |
-| `--type-display`, `--type-hero` | Headlines of the website only. They grow with the window. Never in the app |
+| `--type-display` | Headlines of the website and of the installer, which are seen once and from further away. Never in the app |
+| `--type-hero` | The first headline of the website only |
 
 The phone layout and the home page on a phone make the small sizes larger by themselves. Weights: 400 text, 500 controls, 600 titles and the main button.
 

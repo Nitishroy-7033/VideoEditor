@@ -71,6 +71,7 @@ Different: the camera studio joins its main clips without gaps. Here all layers 
 | `src/features/record/`, `electron/record.cjs`, `electron/capture.cjs`, `electron/capture/` | Record view: sources, places, quality, pause, setups, and the helper for Windows for fast screens and the sound of one program. How it works: `docs/record-workspace-plan.md` |
 | `src/features/live/`, `electron/live.cjs`, `electron/rtmp.cjs` | Live streaming to several platforms: one picture and one sound, platforms with encrypted keys, advice, the copy. How it works: `docs/live-stream-plan.md` |
 | `src/editor/LiveStudio.tsx`, `studioTools.ts`, `sources.ts`, `src/engine/recorder.ts` | Live studio: phones, cameras, microphones and screens recorded onto their layers. How it works: `docs/live-studio-plan.md` |
+| `src/features/setup/`, `build/setup/`, `build/installer.nsh` | The window that installs, updates and removes the app. How it works: `docs/installer.md` |
 | `src/model/angles.ts`, `takes.ts` | The camera cut, and where the original of a phone lies |
 | `src/model/speakers.ts`, `src/editor/speakerCut.tsx` | Cut by who speaks: finds the loudest microphone and fills the camera cut |
 | `src/model/captions.ts` | SRT, cutting a text, caption look |

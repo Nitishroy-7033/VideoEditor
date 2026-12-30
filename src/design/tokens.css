@@ -72,7 +72,7 @@
   --type-title: 13px;    /* panel titles */
   --type-head: 16px;     /* dialog titles */
   --type-large: 20px;    /* one short message over the whole window */
-  --type-display: clamp(26px, 3.6vw, 44px); /* the headline of one part of the website (site.html) */
+  --type-display: clamp(26px, 3.6vw, 44px); /* the headline of one part of the website (site.html), and of the installer (setup.html) */
   --type-hero: clamp(40px, 7.5vw, 92px);    /* the first headline of the website */
   --track-caption: .08em;
 
