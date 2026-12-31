@@ -40,6 +40,7 @@ try {
   assert.deepEqual(readdirSync(join(data, 'from-phone')), [], 'nothing is left behind');
   console.log('ok   a sent project opens');
 
+
   const phone = await connect(url);
   const list = (await phone.ask({ do: 'ask', what: 'luts' })).answer;
   assert.deepEqual(list.map((l) => l.name), ['Only red']);
@@ -123,6 +124,21 @@ try {
   await page.getByRole('button', { name: 'Disconnect Phone A' }).click();
   await camera.waitForFunction(() => window.heard.some(([n, c]) => n === 0 && c.bye), null, { timeout: 5000 });
   console.log('ok   two phones are live and recorded in step');
+
+  // In the record view a linked phone needs no code: the window says that it is connected, and shows the code only when asked.
+  await page.getByRole('button', { name: 'Home: all projects' }).click();
+  await page.getByRole('button', { name: 'Record or go live' }).click();
+  await page.getByRole('region', { name: 'Sources' }).getByRole('button', { name: 'Add a source' }).click();
+  await page.getByRole('radio', { name: 'Kind of source: Phone' }).click();
+  await page.getByRole('button', { name: 'Connect phone' }).click();
+  const box = page.getByRole('dialog', { name: 'Connect phone' });
+  await box.getByText('Connected with Test phone').waitFor();
+  assert.equal(await box.getByRole('img', { name: 'Code for the phone' }).count(), 0);
+  await shot(page, 'phone-linked');
+  await box.getByRole('button', { name: 'Show the code' }).click();
+  await box.getByRole('img', { name: 'Code for the phone' }).waitFor();
+  await box.getByRole('button', { name: 'Close' }).click();
+  console.log('ok   a linked phone hides the code');
 
   const fresh = await page.evaluate(() => window.desktop.linkOpen(true));
   assert.notEqual(fresh.url, url);

@@ -51,6 +51,9 @@ export function PhoneDialog({ ed, onClose, onOff, steps = SEND, children }: {
   const choose = (v: (typeof APP)[number]) => { setApp(v); if (v === 'have') localStorage.setItem(KNOWN, '1'); };
   useEffect(() => { if (phone || ed.live.phones.length) choose('have'); }, [phone, ed.live.phones.length]);
   const get = app === 'get';
+  // A linked phone needs no code. It comes back for a second phone or with a new code.
+  const [more, setMore] = useState(false);
+  const linked = !get && !!phone && !more;
   const code = useCode(get ? GET_APP : link?.url);
   useEffect(() => {
     const el = box.current!;
@@ -70,10 +73,10 @@ export function PhoneDialog({ ed, onClose, onOff, steps = SEND, children }: {
         </header>
         <Segmented label="CreatorCam" options={APP} value={app} render={(v) => APP_NAME[v]} onChange={choose} />
         {!get && children}
-        <ol className="phonesteps">
+        {!linked && <ol className="phonesteps">
           {(get ? ['Scan this code with the camera of your Android phone.', 'Download CreatorCam and install it.', 'Come back here and choose "I have the app".'] : steps).map((step) => <li key={step}>{step}</li>)}
-        </ol>
-        {code ? (
+        </ol>}
+        {linked ? null : code ? (
           <svg className="phonecode" viewBox={`0 0 ${code.side} ${code.side}`} role="img" aria-label={get ? 'Code to get CreatorCam' : 'Code for the phone'} shapeRendering="crispEdges"><path d={code.d} /></svg>
         ) : <p className="hint">Getting ready…</p>}
         {incoming ? (
@@ -91,7 +94,8 @@ export function PhoneDialog({ ed, onClose, onOff, steps = SEND, children }: {
             </>
           ) : (
             <>
-              <Button title="Phones that used the old code cannot connect any more" onClick={() => void startLink(true)}>New code</Button>
+              {linked && <Button onClick={() => setMore(true)}>Show the code</Button>}
+              <Button title="Phones that used the old code cannot connect any more" onClick={() => { setMore(true); void startLink(true); }}>New code</Button>
               <Button onClick={() => { void stopLink(); onOff?.(); onClose(); }}>Turn off</Button>
             </>
           )}

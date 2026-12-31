@@ -60,12 +60,15 @@ export function PhoneChoices({ phone, busy, onClose }: { phone: PhoneSource; bus
 export function PhoneConnect({ ed, phone }: { ed: Editor; phone: PhoneSource }) {
   if (!phone.asking) return null;
   const ready = phone.phones.filter((s) => s.state === 'on' && !phone.isUsed(s));
+  const opening = phone.phones.filter((s) => s.state !== 'on');
   return (
     <PhoneDialog ed={ed} onClose={phone.close} onOff={phone.off} steps={STEPS}>
       <div className="stack">
         <span className="caption">Use the phone for</span>
         <Segmented label="Use the phone for" options={PHONE_USES} value={phone.use} render={(v) => USE_NAME[v]} onChange={phone.setUse} />
         {ready.map((s) => <Button key={s.id} icon="phone" onClick={() => phone.add(s)}>Add {s.name}</Button>)}
+        {opening.map((s) => <p key={s.id} className="hint" role="status">Waiting for the picture of {s.name}…</p>)}
+        {phone.linked && !ready.length && !opening.length && <Note role="status">{phone.linked} is linked, but sends no picture yet. In CreatorCam, open the settings, Video, and switch on "Live in OneClick".</Note>}
       </div>
     </PhoneDialog>
   );
