@@ -137,7 +137,18 @@ try {
   await shot(page, 'phone-linked');
   await box.getByRole('button', { name: 'Show the code' }).click();
   await box.getByRole('img', { name: 'Code for the phone' }).waitFor();
-  await box.getByRole('button', { name: 'Close' }).click();
+  await box.getByRole('button', { name: 'Hide the code' }).click();
+  assert.equal(await box.getByRole('img', { name: 'Code for the phone' }).count(), 0);
+  assert.equal(await box.getByRole('radiogroup', { name: 'Use the phone for' }).count(), 0, 'the choice is in Properties now');
+  // A live phone is added with video and audio. Properties chooses what it is used for.
+  await box.getByRole('button', { name: /^Add Phone/ }).first().click();
+  const props = page.getByRole('region', { name: 'Properties' });
+  await props.getByRole('radio', { name: 'Use the phone for: Both' }).waitFor();
+  await props.getByRole('radio', { name: 'Use the phone for: Audio' }).click();
+  await props.getByRole('radio', { name: 'Use the phone for: Audio', checked: true }).waitFor();
+  await shot(page, 'phone-audio');
+  await props.getByRole('radio', { name: 'Use the phone for: Video' }).click();
+  await props.getByRole('radio', { name: 'Use the phone for: Video', checked: true }).waitFor();
   console.log('ok   a linked phone hides the code');
 
   const fresh = await page.evaluate(() => window.desktop.linkOpen(true));

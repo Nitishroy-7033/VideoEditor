@@ -94,7 +94,7 @@ export function PhoneDialog({ ed, onClose, onOff, steps = SEND, children }: {
             </>
           ) : (
             <>
-              {linked && <Button onClick={() => setMore(true)}>Show the code</Button>}
+              {!!phone && <Button active={more} onClick={() => setMore(!more)}>{more ? 'Hide the code' : 'Show the code'}</Button>}
               <Button title="Phones that used the old code cannot connect any more" onClick={() => { setMore(true); void startLink(true); }}>New code</Button>
               <Button onClick={() => { void stopLink(); onOff?.(); onClose(); }}>Turn off</Button>
             </>

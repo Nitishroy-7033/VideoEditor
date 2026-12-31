@@ -16,6 +16,7 @@ import { keptLook, placeOf, placeReset, shapeOf, WHOLE } from './places';
 import { LONGEST_SCENE } from './scenes';
 import { labelOf, SLIDE, type Extra, type ExtraKind } from './extras';
 import { PhoneChoices, PhoneConnect, usePhoneSource } from './PhoneSource';
+import { PHONE_USES, usedAs, type PhoneUse } from './phoneUse';
 import type { Record_ } from './useRecord';
 
 const HEIGHTS = [['720', '720p'], ['1080', '1080p'], ['1440', '1440p'], ['2160', '4K']] as const;
@@ -111,6 +112,14 @@ export function SourcesPanel({ ed, rec, live }: { ed: Editor; rec: Record_; live
 }
 
 /** The settings of the chosen source, in a panel of their own beside the picture. */
+const USE_NAME: Record<PhoneUse, string> = { both: 'Both', video: 'Video', audio: 'Audio' };
+
+/** What a phone is used for: its video, its audio, or both. */
+function PhoneUseRow({ source, use, busy, onChange }: { source: Source; use: PhoneUse; busy: boolean; onChange(use: PhoneUse): void }) {
+  const options = source.picture ? PHONE_USES : (['audio'] as const);
+  return <Row label="Use"><Segmented label="Use the phone for" options={options} value={use} render={(v) => USE_NAME[v]} onChange={(v) => { if (!busy) onChange(v); }} /></Row>;
+}
+
 export function SourceSettings({ ed, rec, live }: { ed: Editor; rec: Record_; live?: boolean }) {
   const { tracks, extras, chosen } = rec;
   const track = chosen && 'track' in chosen ? tracks.find((t) => t.id === chosen.track) : undefined;
@@ -195,7 +204,15 @@ function TrackSettings({ ed, rec, track, source, live }: { ed: Editor; rec: Reco
       )}
       {s.picture && real?.width && <p className="hint">Comes in as {real.width} × {real.height}{camera && real.frameRate ? `, ${Math.round(real.frameRate)} frames` : ''}.</p>}
       {live && <SeenIn only={s.only} onChange={(only) => rec.editSource(track.id, { only })} />}
-      {source?.sound && s.picture && <SwitchRow label="With its sound" on={s.sound} onChange={(sound) => rec.editSource(track.id, { sound })} />}
+      {source?.phone && <PhoneUseRow source={source} use={s.picture ? (s.sound ? 'both' : 'video') : 'audio'} busy={rec.busy}
+        onChange={(use) => {
+          const next = usedAs(source, use);
+          if (next.picture === s.picture) return rec.editSource(track.id, { sound: next.sound });
+          // A layer is for a picture or for sound, so the phone comes in again on a new layer.
+          rec.remove({ track: track.id });
+          rec.add(next);
+        }} />}
+      {!source?.phone && source?.sound && s.picture && <SwitchRow label="With its sound" on={s.sound} onChange={(sound) => rec.editSource(track.id, { sound })} />}
       {s.sound && <SwitchRow label="Hear it here" on={rec.heard.includes(s.device)} onChange={(on) => rec.setHeard(on ? [...rec.heard, s.device] : rec.heard.filter((d) => d !== s.device))} />}
       {s.sound && <SliderRow label="Volume" min={0} max={200} value={Math.round((track.volume ?? 1) * 100)} normal={100} onChange={(v) => ed.change((p) => updateTrack(p, track.id, { volume: v === 100 ? undefined : v / 100 }), `${track.id}:volume`)} />}
       {s.picture && (
