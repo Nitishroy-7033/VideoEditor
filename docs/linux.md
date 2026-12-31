@@ -36,4 +36,4 @@ A desktop that puts windows side by side (sway, i3, Hyprland) makes OneClick nar
 - A shared screen with Wayland on a real desktop, as GNOME or KDE
 - The keys for every program with Wayland
 - The speed with a real graphics card. Without one, live streaming in 1080p is much too slow
-- An update from one version to the next
+- An update from one version to the next. `.github/workflows/release.yml` publishes only the Windows files, so a Linux app does not find updates yet

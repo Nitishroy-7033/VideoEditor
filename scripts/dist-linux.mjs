@@ -18,7 +18,7 @@ if (process.platform === 'linux') {
 } else {
   mkdirSync(join(ROOT, 'release'), { recursive: true });
   // The sources are copied, so the packages of Linux never mix with those of this computer. The two volumes keep what was downloaded for the next time.
-  const work = 'mkdir /work && cd /from && tar -cf - --exclude=./node_modules --exclude=./release --exclude=./dist --exclude=./dist-setup --exclude=./dist-site --exclude=./android --exclude=./website --exclude=./.git --exclude=./.claude --exclude=./test-results . | tar -xf - -C /work'
+  const work = 'mkdir /work && cd /from && tar -cf - --exclude=node_modules --exclude=./release --exclude=./dist --exclude=./dist-setup --exclude=./dist-site --exclude=./android --exclude=./website --exclude=./.git --exclude=./.claude --exclude=./test-results . | tar -xf - -C /work'
     + ' && cd /work && npm ci --no-audit --no-fund && npm run build && npx electron-builder --linux --publish never && cp release/*.AppImage release/*.deb release/latest-linux.yml /to/';
   run('docker', ['run', '--rm', '-v', `${ROOT}:/from:ro`, '-v', `${join(ROOT, 'release')}:/to`, '-v', 'oneclick-npm:/root/.npm', '-v', 'oneclick-cache:/root/.cache', 'node:24-bookworm', 'bash', '-c', work]);
 }
