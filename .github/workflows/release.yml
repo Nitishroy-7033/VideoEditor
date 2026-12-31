@@ -1,7 +1,6 @@
 # Publishes a new version of the Windows app with every push or merge to main. The number goes up by itself (scripts/next-version.mjs).
 # A tag that is pushed by hand, as v1.2.0, works too.
-# The code stays private. The files go to the releases of the public repository Nitishroy-7033/oneclick,
-# where installed apps find them by latest.yml (electron/update.cjs). PUBLIC_REPO_TOKEN may write there.
+# Installed apps find it by the file latest.yml of the newest release (electron/update.cjs).
 name: Release
 on:
   push:
@@ -34,21 +33,14 @@ jobs:
       - name: Publish
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
-          PUBLIC: Nitishroy-7033/oneclick
+          GH_TOKEN: ${{ github.token }}
         run: |
           tag="v$VERSION"
           cd release
-          if gh release view "$tag" --repo "$PUBLIC" > /dev/null 2>&1; then
-            # latest.yml comes last: apps look for it.
-            gh release upload "$tag" OneClick-Setup.exe OneClick-Setup.exe.blockmap --clobber --repo "$PUBLIC"
-            gh release upload "$tag" latest.yml --clobber --repo "$PUBLIC"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            # The release was made by hand on the website, which also made the tag. latest.yml comes last: apps look for it.
+            gh release upload "$tag" OneClick-Setup.exe OneClick-Setup.exe.blockmap --clobber
+            gh release upload "$tag" latest.yml --clobber
           else
-            gh release create "$tag" OneClick-Setup.exe OneClick-Setup.exe.blockmap latest.yml --repo "$PUBLIC" --title "OneClick $VERSION" --notes "OneClick $VERSION for Windows." --latest
+            gh release create "$tag" OneClick-Setup.exe OneClick-Setup.exe.blockmap latest.yml --target "$GITHUB_SHA" --title "OneClick $VERSION" --generate-notes --latest
           fi
-      # The tag stays here too, so the next version counts on from it (scripts/next-version.mjs).
-      - name: Tag
-        shell: bash
-        run: |
-          tag="v$VERSION"
-          if ! git rev-parse "$tag" > /dev/null 2>&1; then git tag "$tag" "$GITHUB_SHA" && git push origin "$tag"; fi

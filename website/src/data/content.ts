@@ -9,7 +9,7 @@ import {
 export const VERSION = '1.0.0';
 
 /** Always the newest installer. The release workflow puts it there under this name. */
-export const GET_WINDOWS = 'https://github.com/Nitishroy-7033/oneclick/releases/latest/download/OneClick-Setup.exe';
+export const GET_WINDOWS = 'https://github.com/Nitishroy-7033/VideoEditor/releases/latest/download/OneClick-Setup.exe';
 
 /** The parts of the page that the bar at the top names. */
 export const NAV = [['record', 'Record'], ['live', 'Go live'], ['phones', 'Phones'], ['edit', 'Edit'], ['plugins', 'Plugins'], ['features', 'Features'], ['roadmap', 'Coming up']] as const;
