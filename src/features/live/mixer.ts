@@ -20,6 +20,7 @@ const DUCKED = 0.3; // how loud other sound is while someone talks
 const HOLD = 400; // ms that it stays quieter after the last word
 const open = () => new Worker(new URL('./mixer.worker.ts', import.meta.url), { type: 'module' });
 
+const LET_GO = 200; // ms that the last picture of a source may take, before its track stops
 const PEOPLE = 66; // ms from one look for people to the next. In between the last one is used
 /** What plugins can draw, for the worker: it has lists of its own. */
 const drawn = (): ToMixer => {
@@ -108,17 +109,30 @@ export function startMix({ outputs, fps, how, scene: first, muted, hear }: { out
   let stopped!: () => void;
   const ended = new Promise<void>((done) => { stopped = done; });
   const begun = performance.now();
-  const feeds = new Map<string, { stream: MediaStream; track: MediaStreamTrack }>();
+  interface Feed { stream: MediaStream; track: MediaStreamTrack; free: Promise<void> }
+  const feeds = new Map<string, Feed>();
+  /** By the number of a stream of pictures: what to do when the worker reads no more from it. */
+  const freed = new Map<number, () => void>();
+  let turns = 0;
+  const leaving = new Set<Promise<void>>();
+  /** Stops the track of a feed that the worker was told to forget. Chromium loses a picture that comes in while a read waits and the track stops,
+      without closing it. So the worker takes the one it waits for first. A still screen sends none, so this has a limit. */
+  const letGo = ({ track, free }: Feed) => {
+    const end = Promise.race([free, new Promise<void>((done) => setTimeout(done, LET_GO))]).then(() => { track.stop(); leaving.delete(end); });
+    leaving.add(end);
+  };
   const sounds = new Map<string, { stream: MediaStream; node: MediaStreamAudioSourceNode; late: DelayNode; voice: Voice; gain: GainNode }>();
   const files = new Map<string, { key: string; film?: { el: HTMLVideoElement; gain: GainNode; track?: MediaStreamTrack }; page?: () => void }>();
 
   const feed = (id: string, stream: MediaStream) => {
     const track = stream.getVideoTracks()[0]?.clone();
     if (!track) return;
-    feeds.get(id)?.track.stop();
-    feeds.set(id, { stream, track });
+    const before = feeds.get(id);
+    const turn = ++turns;
+    feeds.set(id, { stream, track, free: new Promise((done) => freed.set(turn, done)) });
     const pictures = new MediaStreamTrackProcessor<VideoFrame>({ track, maxBufferSize: 2 }).readable;
-    tell({ do: 'feed', id, pictures }, [pictures]);
+    tell({ do: 'feed', id, turn, pictures }, [pictures]);
+    if (before) letGo(before);
   };
   const still = (id: string, picture: Promise<ImageBitmap> | ImageBitmap) => void Promise.resolve(picture).then((p) => { if (over) p.close(); else tell({ do: 'still', id, picture: p }, [p]); }, () => {});
   const film = (o: OverOf) => {
@@ -141,9 +155,10 @@ export function startMix({ outputs, fps, how, scene: first, muted, hear }: { out
     files.delete(id);
     if (f?.film) { f.film.el.pause(); f.film.el.removeAttribute('src'); f.film.track?.stop(); f.film.gain.disconnect(); }
     f?.page?.();
-    feeds.get(id)?.track.stop();
+    const own = feeds.get(id);
     feeds.delete(id);
     tell({ do: 'drop', id });
+    if (own) letGo(own);
   };
   const slide = (o: OverOf) => Math.floor((performance.now() - begun) / 1000 / (o.seconds ?? 5)) % o.urls!.length;
 
@@ -247,7 +262,7 @@ export function startMix({ outputs, fps, how, scene: first, muted, hear }: { out
   };
 
   worker.onerror = () => hear({ is: 'failed', why: 'This computer cannot mix the picture' });
-  worker.onmessage = ({ data }: MessageEvent<FromMixer>) => { if (data.is === 'stopped') stopped(); else if (data.is === 'trouble') trouble(data.id, data.text); else hear(data); };
+  worker.onmessage = ({ data }: MessageEvent<FromMixer>) => { if (data.is === 'stopped') stopped(); else if (data.is === 'free') { freed.get(data.turn)?.(); freed.delete(data.turn); } else if (data.is === 'trouble') trouble(data.id, data.text); else hear(data); };
   tell(drawn());
   update(first);
   const sound = new MediaStreamTrackProcessor<AudioData>({ track: all.stream.getAudioTracks()[0], maxBufferSize: 100 }).readable;
@@ -279,6 +294,7 @@ export function startMix({ outputs, fps, how, scene: first, muted, hear }: { out
       for (const el of watched.values()) el.srcObject = null;
       watched.clear();
       for (const id of [...files.keys(), ...feeds.keys()]) forget(id);
+      await Promise.all(leaving);
       await new Promise((done) => setTimeout(done, 100)); // pictures that are on their way arrive and are closed
       worker.terminate();
       await ears.close().catch(() => {});

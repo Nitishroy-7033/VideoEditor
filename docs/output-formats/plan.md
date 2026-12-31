@@ -65,4 +65,4 @@ Old scenes and settings open as before. Their places become the layout of the fi
 
 ## Open risk
 
-`scripts/test-filters.mjs` fails now and then with the warning that a video frame was not closed. The cause is not known. Step 3 works in the same code, so it is looked for first.
+`scripts/test-filters.mjs` and `scripts/test-record.mjs` failed now and then with the warning that a video frame was not closed. Chromium loses a picture that comes in while a read waits and the track stops. The recorder and the mixer now take that picture first. On a very busy computer the warning can still come, but rarely.

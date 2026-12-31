@@ -8,7 +8,8 @@ declare const self: { postMessage(message: unknown, move?: Transferable[]): void
 
 export type ToMixer =
   | { do: 'start'; outputs: OutputOf[]; fps: number; sound: ReadableStream<AudioData>; soundBits: number; how?: How }
-  | { do: 'feed'; id: string; pictures: ReadableStream<VideoFrame> }
+  /** `turn`: the number of this stream, to say when nothing is read from it any more. */
+  | { do: 'feed'; id: string; turn: number; pictures: ReadableStream<VideoFrame> }
   /** One picture of a page. Not as a stream: a stream copies each picture and does not close the first one. */
   | { do: 'picture'; id: string; picture: VideoFrame }
   | { do: 'still'; id: string; picture: ImageBitmap }
@@ -24,6 +25,8 @@ export type ToMixer =
   | { do: 'probe'; effects?: Layer['effects'] };
 export type FromMixer =
   /** `out`: the output that a picture is of. The sound is the same for all. */
+  /** Nothing is read from this stream any more, so its track can stop. */
+  | { is: 'free'; turn: number }
   | { is: 'head'; of: 'video' | 'audio'; out?: string; config: { codec: string; description: Uint8Array; codedWidth?: number; codedHeight?: number; sampleRate?: number; numberOfChannels?: number } }
   | { is: 'piece'; of: 'video' | 'audio'; out?: string; whole: boolean; /** Seconds. */ time: number; long: number; data: Uint8Array }
   | { is: 'speed'; fps: number; left: number }
@@ -62,7 +65,7 @@ async function wayFor(width: number, height: number, fps: number, bits: number, 
   return null;
 }
 
-function take(id: string, pictures: ReadableStream<VideoFrame>) {
+function take(id: string, turn: number, pictures: ReadableStream<VideoFrame>) {
   drop(id);
   const feed = { frame: null as VideoFrame | null, reader: pictures.getReader() };
   feeds.set(id, feed);
@@ -70,12 +73,12 @@ function take(id: string, pictures: ReadableStream<VideoFrame>) {
     for (;;) {
       const { value, done } = await feed.reader.read();
       if (done || !value) return; // the last picture stays
-      // Not wanted any more: the pictures that are still on their way are closed too, until the page has stopped the camera.
-      if (feeds.get(id) !== feed) { value.close(); continue; }
+      // Not wanted any more: this was the last one that was asked for. The page stops the camera only now, see `letGo` in mixer.ts.
+      if (feeds.get(id) !== feed) { value.close(); return; }
       feed.frame?.close();
       feed.frame = value;
     }
-  })().catch(() => {});
+  })().catch(() => {}).finally(() => send({ is: 'free', turn }));
 }
 function drop(id: string) {
   const feed = feeds.get(id);
@@ -267,7 +270,7 @@ onPlugins(() => { for (const p of plugins) for (const { id, text } of troublesOf
 
 self.onmessage = ({ data: m }) => {
   if (m.do === 'start') void start(m).catch(() => send({ is: 'failed', why: 'This computer cannot encode it' }));
-  else if (m.do === 'feed') take(m.id, m.pictures);
+  else if (m.do === 'feed') take(m.id, m.turn, m.pictures);
   else if (m.do === 'picture') { const feed = feeds.get(m.id); feed?.frame?.close(); feeds.set(m.id, { frame: m.picture }); }
   else if (m.do === 'still') { stills.get(m.id)?.close(); stills.set(m.id, m.picture); }
   else if (m.do === 'people') { masks.get(m.id)?.close(); masks.set(m.id, m.mask); }

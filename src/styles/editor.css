@@ -1154,8 +1154,6 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .srcrow__warn { display: inline-flex; color: var(--warn); }
 .recview__set > .caption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recview__acts { display: flex; flex-wrap: wrap; gap: var(--space-6); }
-.recview__acts--even { display: grid; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); }
-.recview__acts--even > .btn { padding: 0 var(--space-4); }
 /* What belongs to the whole source and not to the last group: a line parts it from the groups. */
 .recview__foot { display: flex; flex-wrap: wrap; gap: var(--space-8); padding-top: var(--space-12); border-top: 1px solid var(--line); }
 .recview__foot > .hint { flex: 1 0 100%; }

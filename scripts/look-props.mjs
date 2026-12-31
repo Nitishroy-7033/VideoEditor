@@ -58,7 +58,7 @@ try {
   await shot('circle');
   await props.getByText('Crop in the picture').scrollIntoViewIfNeeded();
   await shot('crop');
-  await props.getByText('The chosen source is the large one.').scrollIntoViewIfNeeded();
+  await props.getByRole('textbox', { name: /name/i }).last().scrollIntoViewIfNeeded();
   await shot('foot');
   await type('Roundness', 40);
   // White, because it cannot be seen on the black background.
@@ -74,8 +74,7 @@ try {
   await props.getByText('Outline', { exact: true }).click();
   await page.waitForTimeout(800);
   await shot('text');
-  // Layout, lower third, green screen and voice strength.
-  await props.getByRole('button', { name: 'Corner', exact: true }).click();
+  // Lower third, green screen and voice strength.
   await side.getByRole('button', { name: 'Add a source' }).click();
   await kind('Media');
   await page.getByRole('menuitem', { name: 'Lower third' }).click();

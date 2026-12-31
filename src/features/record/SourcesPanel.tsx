@@ -13,7 +13,6 @@ import { canShowPages, PAGE } from '../live';
 import { isProgram } from './capture';
 import { FileSettings, LookSettings, TextLookSettings } from './LookSettings';
 import { keptLook, placeOf, placeReset, shapeOf, WHOLE } from './places';
-import { LAYOUTS, layoutOf, type LayoutKind } from './layouts';
 import { LONGEST_SCENE } from './scenes';
 import { labelOf, SLIDE, type Extra, type ExtraKind } from './extras';
 import { PhoneChoices, PhoneConnect, usePhoneSource } from './PhoneSource';
@@ -123,7 +122,7 @@ export function SourceSettings({ ed, rec, live }: { ed: Editor; rec: Record_; li
         {track && <TrackSettings key={track.id} ed={ed} rec={rec} track={track} source={ed.studio.sources.find((s) => s.id === track.source!.device)} live={live} />}
         {extra && <ExtraSettings key={extra.id} rec={rec} extra={extra} live={live} r={ratioValue(ed.project.ratio)} shape={extra.kind === 'web' ? PAGE.shape : (() => { const m = ed.library.find((f) => f.id === extra.media?.[0]); return m?.width ? m.width / m.height : undefined; })()} />}
         {!track && !extra && <p className="hint recview__nochoice">No source chosen. Click one in Sources or in the picture.</p>}
-        <SceneSettings ed={ed} rec={rec} />
+        <SceneSettings rec={rec} />
       </div>
     </section>
   );
@@ -135,31 +134,13 @@ function SeenIn({ only, onChange }: { only?: 'stream' | 'record'; onChange(only:
   return <Row label="Seen in"><Segmented label="Seen in" options={SEEN.map(([k]) => k)} render={(k) => SEEN.find((x) => x[0] === k)![1]} value={only ?? 'both'} onChange={(k) => onChange(k === 'both' ? undefined : k)} /></Row>;
 }
 
-/** The scene itself: its name, and one click for where its cameras and screens go. */
-function SceneSettings({ ed, rec }: { ed: Editor; rec: Record_ }) {
-  const pictures = rec.tracks.filter((t) => t.source?.picture);
+/** The scene itself: its name. */
+function SceneSettings({ rec }: { rec: Record_ }) {
   const { now, rename } = rec.scenes;
-  const chosen = rec.chosen && 'track' in rec.chosen ? rec.chosen.track : undefined;
-  // The chosen one comes first: it is the large one.
-  const order = [...pictures].sort((a, b) => Number(b.id === chosen) - Number(a.id === chosen));
-  const use = (kind: LayoutKind) => layoutOf(kind, order.length).forEach((place, i) => {
-    const t = order[i];
-    if (!place) return rec.editSource(t.id, { off: true });
-    // It moves, but keeps its corners, border, shadow and opacity.
-    const look = keptLook(placeOf(ed.project, t));
-    const whole = place.scale === 1 && place.x === 0.5 && place.y === 0.5;
-    rec.editSource(t.id, { off: false, place: whole && !look ? undefined : { ...place, ...look } });
-  });
   return (
     <div className="recview__layout">
       <Section title="Scene">
         <NameRow key={now.id} of="scene" longest={LONGEST_SCENE} name={now.name} normal={now.name} onName={(name) => rename(now.id, name)} />
-        {pictures.length > 0 && (
-          <>
-            <div className="recview__acts recview__acts--even">{LAYOUTS.map(([k, name]) => <Button key={k} onClick={() => use(k)}>{name}</Button>)}</div>
-            <p className="hint">The chosen source is the large one.</p>
-          </>
-        )}
       </Section>
     </div>
   );

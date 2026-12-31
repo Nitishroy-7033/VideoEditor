@@ -140,16 +140,17 @@ export function startExact(stream: MediaStream, about: Omit<RecordInfo, 'type' |
     write(lastShown, at(now));
   };
   const beat = video && setInterval(again, STILL / 2);
-  if (video) reading.push((async () => {
+  let seeing: Promise<void> | undefined;
+  if (video) reading.push(seeing = (async () => {
     const reader = new MediaStreamTrackProcessor<VideoFrame>({ track: video, maxBufferSize: 4 }).readable.getReader();
     const here = toHere();
     const least = 0.75 / fps;
     for (;;) {
       const { value: frame, done } = await reader.read();
       if (done || !frame) break;
-      if (over) { frame.close(); continue; } // also those that still wait at the end
+      if (over) { frame.close(); if (wanted) break; continue; }
       const moment = here(frame.timestamp);
-      if (moment >= until) { frame.close(); continue; }
+      if (moment >= until) { frame.close(); break; } // the first one after the stop. No more are asked for, see `finish`
       if (isLeftOut(clock(), moment)) { // the newest one is kept, because it is what a still screen shows after the pause
         lastShown?.close();
         lastShown = frame;
@@ -209,10 +210,11 @@ export function startExact(stream: MediaStream, about: Omit<RecordInfo, 'type' |
   const finish = async () => {
     wanted = true;
     const now = until = performance.now();
-    // Pictures that are still on their way belong to it, but nothing after this moment.
-    if (!over) await new Promise((done) => setTimeout(done, Math.min(LAG, 60)));
+    // Pictures that are still on their way belong to it, but nothing after this moment. The track ends only when no picture is asked for any more:
+    // Chromium loses one that comes in just then without closing it. A still screen sends none, so this has a limit.
+    if (seeing) await Promise.race([seeing, new Promise((done) => setTimeout(done, LAG))]).catch(() => {});
     clearInterval(beat);
-    video?.stop(); // the pictures that still wait come out. The sound goes on until a piece from after the stop
+    video?.stop(); // on a busy computer the pictures that still wait come out. The sound goes on until a piece from after the stop
     await Promise.race([Promise.all(reading), new Promise((done) => setTimeout(done, DRAIN))]).catch(() => {});
     over = true;
     // Not the pictures: those that wait in a reader would be thrown away without being closed. They come out by themselves, because their track has ended.
