@@ -88,7 +88,8 @@ export function TranscriptPanel({ ed }: { ed: Editor }) {
   latest.current = ed;
 
   useEffect(() => {
-    if (playing && now) list.current?.querySelector(`[data-id="${now}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    // Also when the playhead is dragged, so the subtitle under it is always in sight.
+    if (now) list.current?.querySelector(`[data-id="${now}"]`)?.scrollIntoView({ block: 'nearest', behavior: playing ? 'smooth' : 'auto' });
   }, [now, playing]);
 
   // The rows keep these, so typing in one does not draw all the others.
@@ -182,7 +183,8 @@ const Row = memo(function Row({ n, one, two, beside, lang, other, old, speakers,
   const bad = S.tooMuch(m, limits);
   const check = one ? unsure(one) : [];
   const change = (run: (p: Project) => Project, group: string) => hands.ed().change(run, `${item.id}:${group}`);
-  const open = one && alone === one.id ? one : two && alone === two.id ? two : null;
+  // The words show for the chosen subtitle, and for the one under the playhead, where the spoken word is lit.
+  const open = one && alone === one.id ? one : two && alone === two.id ? two : now && one?.text ? one : null;
   return (
     <div className={`subrow ${active ? 'is-active' : ''} ${now ? 'is-now' : ''}`} role="listitem" data-id={item.id}>
       <div className="subrow__side">

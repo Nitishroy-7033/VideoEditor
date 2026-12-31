@@ -598,6 +598,7 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .clip::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: var(--shadow-clip); pointer-events: none; }
 .clip:hover { filter: brightness(1.08); }
 .clip.is-linked::after { border: 2px dashed var(--tint-3); }
+.clip.is-now::after { border: 2px solid var(--text); } /* the subtitle under the playhead */
 .clip.is-selected::after { border: 2px solid var(--accent); box-shadow: none; }
 /* A clip that is being dragged, or the one that shows where a dragged file goes. */
 .clip.is-moving { z-index: 2; opacity: .9; }

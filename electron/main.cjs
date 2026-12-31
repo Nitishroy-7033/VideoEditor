@@ -32,6 +32,7 @@ const capture = setUpCapture();
 require('./system.cjs').setUpSystem();
 const { addExport, setUpRecentExports } = require('./recentExports.cjs');
 setUpRecentExports();
+require('./tinyasr.cjs').setUpTinyAsr();
 const live = setUpLive();
 setUpChat();
 const studio = setUpStudio(() => win);

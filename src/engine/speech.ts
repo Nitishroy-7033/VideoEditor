@@ -17,7 +17,7 @@ const QUIET = 0.004;
 const loud = (data: Float32Array, from: number, to: number) => { let sum = 0; for (let i = from; i < to; i++) sum += data[i] ** 2; return Math.sqrt(sum / Math.max(1, to - from)); };
 
 /** Where to cut: the quietest moment in the last third, so no word is cut in two. */
-function quietEnd(data: Float32Array): number {
+export function quietEnd(data: Float32Array): number {
   const step = RATE / 10;
   let best = data.length;
   let least = Infinity;

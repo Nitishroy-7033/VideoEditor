@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { FONTS, LANGUAGES, LOOPS, NEW_COLORS, SAFE_AREAS, SUBTITLE_LOOKS, SUBTITLE_MOVES, TEXT, type SubtitleLook } from '../data/catalog';
 import { boxOf } from '../engine/draw';
 import { canTranslate, modelFor } from '../engine/translate';
+import { TINY_LANGUAGES, tinyLanguage } from '../features/tinyasr';
 import { captionsOf } from '../model/captions';
 import { allMoves } from '../model/effects';
 import { itemById, ratioValue, removeTrack, updateTrack, type Item, type Spoken, type TextStyle, type Transition } from '../model/project';
@@ -42,7 +43,8 @@ export function SubtitlePage({ ed, page }: { ed: Editor; page: T.Page }) {
 
 /* ---------- Write ---------- */
 
-const PARTS: Record<'all' | 'range' | 'chosen', string> = { all: 'Everything', range: 'In to out', chosen: 'Chosen' };
+const PARTS: Record<'all' | 'clip' | 'range' | 'chosen', string> = { all: 'Everything', clip: 'Selected clip', range: 'In to out', chosen: 'Chosen' };
+const MODEL_NAMES = { good: 'Careful', fast: 'Fast', tiny: 'Tiny' } as const;
 function ListenPage({ ed }: { ed: Editor }) {
   const c = T.useSubtitleChoices();
   const { main } = T.subtitlesNow(ed);
@@ -54,16 +56,19 @@ function ListenPage({ ed }: { ed: Editor }) {
   return (
     <div className="panel-body">
       <Section title="From the sound">
-        <Select label="Language" value={c.language} options={LANGUAGES} onChange={(language) => T.choose({ language })} />
+        <Segmented label="Model" options={['good', 'fast', 'tiny'] as const} value={c.model} onChange={(model) => T.choose({ model })} render={(v) => MODEL_NAMES[v]} />
+        {c.model === 'tiny'
+          ? <Select label="Language" value={tinyLanguage(c.language).code} options={TINY_LANGUAGES.map((l) => [l.code, l.name] as const)} onChange={(language) => T.choose({ language })} />
+          : <Select label="Language" value={c.language} options={LANGUAGES} onChange={(language) => T.choose({ language })} />}
         <Segmented label="Time of" options={['words', 'sentences'] as const} value={c.level} onChange={(level) => T.choose({ level })} render={(v) => (v === 'words' ? 'Every word' : 'Sentences')} />
-        <Segmented label="Model" options={['good', 'fast'] as const} value={c.model} onChange={(model) => T.choose({ model })} render={(v) => (v === 'good' ? 'Careful' : 'Fast')} />
-        <Segmented label="Part" options={['all', 'range', 'chosen'] as const} value={c.part} onChange={(part) => T.choose({ part })} render={(v) => PARTS[v]} />
+        <Segmented label="Part" options={['all', 'clip', 'range', 'chosen'] as const} value={c.part} onChange={(part) => T.choose({ part })} render={(v) => PARTS[v]} />
         {c.part === 'range' && !span && <p className="hint">Set an in and an out point with I and O.</p>}
+        {c.part === 'clip' && !span && <p className="hint">Select a video or sound clip on the timeline.</p>}
         <SwitchRow label="Large letters and stops" on={c.tidy} onChange={(tidy) => T.choose({ tidy })} />
         {all > 0 && <p className="hint">{all} subtitle{all === 1 ? ' is' : 's are'} written again{edited ? `. You corrected ${edited} of them` : ''}.</p>}
         {edited > 0 && <Segmented label="Corrected ones" options={['keep', 'aside'] as const} value={c.corrected} onChange={(corrected) => T.choose({ corrected })} render={(v) => (v === 'keep' ? 'Keep them' : 'Put on a hidden layer')} />}
         <Button variant="primary" icon="mic" disabled={!span || !!ed.working} onClick={() => T.listenNow(ed)}>{all ? 'Write them again' : 'Write the subtitles'}</Button>
-        <p className="hint">Runs on this device. The first time it loads the model.</p>
+        <p className="hint">{c.model === 'tiny' ? `Runs on this device. The first time it downloads about ${Math.round(tinyLanguage(c.language).pack.mb)} MB for ${tinyLanguage(c.language).name} and keeps it.` : 'Runs on this device. The first time it loads the model.'}</p>
       </Section>
       {main && (
         <Section title="Speakers">
