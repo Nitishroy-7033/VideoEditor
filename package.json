@@ -72,7 +72,7 @@
   "build": {
     "appId": "com.oneclick.videoeditor",
     "productName": "OneClick",
-    "artifactName": "OneClick-Setup-${version}.${ext}",
+    "artifactName": "OneClick-Setup.${ext}",
     "directories": {
       "output": "release"
     },

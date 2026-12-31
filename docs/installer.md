@@ -1,6 +1,6 @@
 # The installer
 
-One file, `OneClick-Setup-<version>.exe`. It shows our own window, and the features of the app slide by while it works.
+One file, `OneClick-Setup.exe`. Its name is the same for every version. It shows our own window, and the features of the app slide by while it works.
 
 ## Parts
 
@@ -45,9 +45,14 @@ Only the installed app does this, not `npm run desktop`.
 
 ## Publish a new version
 
-1. Set the version: `npm version 1.1.0 --no-git-tag-version`. Set it in `website/src/data/content.ts` too. Commit and push to `main`.
-2. Push a tag with the same number: `git tag v1.1.0`, then `git push origin v1.1.0`.
-3. `.github/workflows/release.yml` tests, builds and publishes it. `OneClick-Setup.exe` in the release is the same installer under a name that never changes, for the link of the website.
+Push or merge to `main`. `.github/workflows/release.yml` tests the app, builds it and publishes it. Every installed app then offers the update. When a test fails, nothing is published.
+
+- Every push to `main` makes a release, also one that only changes a text. Work that is not finished belongs on another branch.
+- The number goes up by itself: 1.0.1, 1.0.2. `scripts/next-version.mjs` takes the newest tag and adds one. The number in `package.json` is not changed in the repository.
+- For a larger step, set it before the push: `npm version 1.1.0 --no-git-tag-version`.
+- When several pushes come while a release is built, only the newest one is built after it. It has the work of all of them.
+- The name `OneClick-Setup.exe` never changes, so the link of the website always gives the newest version. The number that the website shows is set by hand in `website/src/data/content.ts`.
+- A tag or a release made by hand works too: its new tag starts the same workflow, and the files are added to that release after some minutes. Do not upload them yourself.
 
 `.github/workflows/website.yml` puts `website/` on GitHub Pages with every push to `main` that changes it.
 

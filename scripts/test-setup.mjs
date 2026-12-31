@@ -12,8 +12,7 @@ import electronPath from 'electron';
 import { chromium } from 'playwright-core';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const { version } = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
-const setup = resolve(process.argv[2] ?? join(ROOT, 'release', `OneClick-Setup-${version}.exe`));
+const setup = resolve(process.argv[2] ?? join(ROOT, 'release', 'OneClick-Setup.exe'));
 const newer = process.argv[3] && resolve(process.argv[3]);
 if (newer && !existsSync(newer)) { console.error(`${newer} is missing`); process.exit(1); }
 if (!existsSync(setup)) { console.error(`${setup} is missing. Run npm run dist:win first`); process.exit(1); }

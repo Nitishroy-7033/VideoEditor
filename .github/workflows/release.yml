@@ -1,11 +1,14 @@
-# Publishes a new version of the Windows app. Push a tag with the version of package.json, as v1.0.0.
+# Publishes a new version of the Windows app with every push or merge to main. The number goes up by itself (scripts/next-version.mjs).
+# A tag that is pushed by hand, as v1.2.0, works too.
 # Installed apps find it by the file latest.yml of the newest release (electron/update.cjs).
 name: Release
 on:
   push:
+    branches: [main]
     tags: ['v*']
 permissions:
   contents: write
+# One at a time. When several pushes wait, only the newest runs: it has the work of all of them.
 concurrency: release
 jobs:
   windows:
@@ -13,21 +16,31 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+        with: { fetch-depth: 0 } # with all tags: the next version comes from them
       - uses: actions/setup-node@v7
         with: { node-version: 26, cache: npm }
-      - name: The tag is the version of package.json
+      # Only for this build. Nothing is committed, so main stays as it was pushed.
+      - name: Version
         shell: bash
-        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+        run: |
+          version="$(node scripts/next-version.mjs)"
+          npm version "$version" --no-git-tag-version --allow-same-version
+          echo "VERSION=$version" >> "$GITHUB_ENV"
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run dist:win
-      # All files are there before the release is seen, so no app finds half of one.
+      # A new release is only seen when all files are there, so no app finds half of one.
       - name: Publish
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          tag="v$VERSION"
           cd release
-          cp "OneClick-Setup-$version.exe" OneClick-Setup.exe
-          gh release create "$GITHUB_REF_NAME" "OneClick-Setup-$version.exe" "OneClick-Setup-$version.exe.blockmap" latest.yml OneClick-Setup.exe --title "OneClick $version" --generate-notes --verify-tag
+          if gh release view "$tag" > /dev/null 2>&1; then
+            # The release was made by hand on the website, which also made the tag. latest.yml comes last: apps look for it.
+            gh release upload "$tag" OneClick-Setup.exe OneClick-Setup.exe.blockmap --clobber
+            gh release upload "$tag" latest.yml --clobber
+          else
+            gh release create "$tag" OneClick-Setup.exe OneClick-Setup.exe.blockmap latest.yml --target "$GITHUB_SHA" --title "OneClick $VERSION" --generate-notes --latest
+          fi
