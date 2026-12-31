@@ -1,7 +1,7 @@
 {
   "name": "video-editor",
   "version": "1.0.0",
-  "homepage": "https://github.com/Nitishroy-7033/VideoEditor",
+  "homepage": "https://github.com/Nitishroy-7033/oneclick",
   "description": "Cross-platform video editor: one React UI for desktop (Electron) and Android (Capacitor)",
   "main": "electron/main.cjs",
   "desktopName": "oneclick.desktop",
@@ -140,7 +140,7 @@
       {
         "provider": "github",
         "owner": "Nitishroy-7033",
-        "repo": "VideoEditor",
+        "repo": "oneclick",
         "releaseType": "release"
       }
     ]

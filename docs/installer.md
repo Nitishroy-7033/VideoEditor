@@ -35,7 +35,7 @@ An update that is installed when the app is closed has no window, as before.
 
 ## Updates in the app
 
-`electron/update.cjs` looks at the releases of `Nitishroy-7033/VideoEditor` when the app starts, and again every 4 hours. `src/features/update/` shows it.
+`electron/update.cjs` looks at the releases of `Nitishroy-7033/oneclick` (public, only the releases; the code is private) when the app starts, and again every 4 hours. `src/features/update/` shows it.
 
 1. A newer version is there: a card asks, on every screen except the record view. Later closes it until the next start. The button in the bar of the editor stays.
 2. Update downloads it in the background. Only the parts that changed are loaded, when the app was installed with an update before.

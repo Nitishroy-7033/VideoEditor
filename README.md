@@ -7,7 +7,7 @@
 **A full video editor, recorder and live studio that works on your own device.**
 One React app for Windows and Linux (Electron) and Android (Capacitor).
 
-[![Release](https://img.shields.io/github/v/release/Nitishroy-7033/VideoEditor?label=download)](https://github.com/Nitishroy-7033/VideoEditor/releases/latest)
+[![Release](https://img.shields.io/github/v/release/Nitishroy-7033/oneclick?label=download)](https://github.com/Nitishroy-7033/oneclick/releases/latest)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20Android-4b5563)
 ![React 19](https://img.shields.io/badge/React-19-61dafb)
 ![Electron 39](https://img.shields.io/badge/Electron-39-47848f)
@@ -128,7 +128,7 @@ The same editor with a touch layout for Android.
 
 ## Download and install
 
-Get the latest version from the [Releases page](https://github.com/Nitishroy-7033/VideoEditor/releases/latest).
+Get the latest version from the [Releases page](https://github.com/Nitishroy-7033/oneclick/releases/latest).
 
 | Platform | File |
 |---|---|
