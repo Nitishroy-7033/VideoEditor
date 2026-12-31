@@ -1,6 +1,6 @@
 /** The platforms: their names, where they take a stream, and what people have to do there. Those of plugins are saved as `other`, so they go on without the plugin. */
 import { plugged, type PluginPlatform } from '../../model/plugins.ts';
-export type Kind = 'youtube' | 'instagram' | 'facebook' | 'twitch' | 'other';
+export type Kind = 'youtube' | 'instagram' | 'facebook' | 'twitch' | 'kick' | 'other';
 export interface About { name: string; icon: string; /** The same for everybody. Missing: it has to be pasted. */ server?: string; shape: 'wide' | 'tall'; steps: string[]; /** What has to be done there after Go live. */ after?: string }
 
 export const KINDS: Record<Kind, About> = {
@@ -21,15 +21,19 @@ export const KINDS: Record<Kind, About> = {
   },
   twitch: {
     name: 'Twitch', icon: 'live', shape: 'wide', server: 'rtmps://ingest.global-contribute.live-video.net:443/app',
-    steps: ['Open the settings of your channel on Twitch, then Stream.', 'Copy the primary stream key and paste it here.', 'Twitch has rules for being live on other platforms at the same time.'],
+    steps: ['Open the settings of your channel on Twitch, then Stream.', 'Copy the primary stream key and paste it here.', 'Twitch allows you to be live on other platforms at the same time.'],
+  },
+  kick: {
+    name: 'Kick', icon: 'live', shape: 'wide',
+    steps: ['Open the Creator dashboard on kick.com, then Settings, then Stream URL and key.', 'Copy the stream URL and the stream key and paste both here.'],
   },
   other: { name: 'Other', icon: 'link', shape: 'wide', steps: ['Look for "RTMP" or "Streaming software" on your platform.', 'Copy the address and the stream key and paste both here.'] },
 };
 export const KIND_LIST = Object.keys(KINDS) as Kind[];
 /** The most megabits a second for the picture. */
-export const LIMIT: Record<Kind, number> = { youtube: 51, instagram: 6, facebook: 6, twitch: 6, other: 51 };
+export const LIMIT: Record<Kind, number> = { youtube: 51, instagram: 6, facebook: 6, twitch: 6, kick: 8, other: 51 };
 /** The largest shorter side that a platform takes. YouTube takes 4K, the others 1080p. */
-export const TALLEST: Record<Kind, number> = { youtube: 2160, instagram: 1080, facebook: 1080, twitch: 1080, other: 2160 };
+export const TALLEST: Record<Kind, number> = { youtube: 2160, instagram: 1080, facebook: 1080, twitch: 1080, kick: 1080, other: 2160 };
 
 /** What a platform takes: that of its kind, or numbers of its own when it comes from a plugin. */
 export type Takes = Kind | Pick<PluginPlatform, 'mbit' | 'tallest'>;

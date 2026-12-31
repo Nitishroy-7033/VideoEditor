@@ -27,7 +27,7 @@ function blocks(give) {
 async function taskOf(what) {
   if (what?.kind === 'program') return PROGRAM.test(what.exe) ? ['sound', what.exe] : null;
   if (what?.kind !== 'screen' || typeof what.id !== 'string') return null;
-  const rate = [String(what.fps === 30 ? 30 : 60), String(Math.round(Math.min(200e6, Math.max(1e6, Number(what.bits) || 25e6)))), String([2160, 1440, 1080, 720].includes(what.short) ? what.short : 0), what.pointer === false ? '0' : '1'];
+  const rate = [String([24, 30, 50, 60].includes(what.fps) ? what.fps : 60), String(Math.round(Math.min(200e6, Math.max(1e6, Number(what.bits) || 25e6)))), String([2160, 1440, 1080, 720].includes(what.short) ? what.short : 0), what.pointer === false ? '0' : '1', String([1, 2, 4].includes(what.whole) ? what.whole : 2), what.steady === true ? '1' : '0'];
   const win = /^window:(\d+):/.exec(what.id);
   if (win) return ['window', win[1], ...rate];
   const found = (await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })).find((s) => s.id === what.id);

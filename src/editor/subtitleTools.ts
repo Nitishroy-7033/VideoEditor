@@ -7,6 +7,7 @@ import { clamp, endOf, totalLength, updateTrack, type Item, type Project, type T
 import { FILE_KINDS, parseSubtitles, writeSubtitles, type FileKind } from '../model/subtitleFiles';
 import { addTranslation, clearFor, cuesIn, importLanguage, LIMITS, markKeywords, pairsOf, isOld, showLanguages, styleMany, subtitleTracks, type Limits } from '../model/subtitles';
 import type { Editor } from './useEditor';
+import { hearTiny, tinyLanguage } from '../features/tinyasr';
 
 /* ---------- What is chosen on the screen ---------- */
 
@@ -19,9 +20,10 @@ interface Choices {
   second: string;
   find: string;
   language: string;
-  model: 'fast' | 'good';
+  /** Whisper (fast, good) or TinyASR (tiny), which downloads one small model for each language. */
+  model: 'fast' | 'good' | 'tiny';
   level: 'words' | 'sentences';
-  part: 'all' | 'range' | 'chosen';
+  part: 'all' | 'range' | 'chosen' | 'clip';
   /** What happens to corrected ones when it listens again. */
   corrected: 'keep' | 'aside';
   tidy: boolean;
@@ -115,6 +117,7 @@ const lettersOf = (style: Partial<TextStyle>) => (style.wrap ?? choices.limits.c
 export function spanFor(ed: Editor): [number, number] | null {
   const { project: p } = ed;
   if (choices.part === 'range') return p.range ? [p.range.from, Math.min(p.range.to, totalLength(p))] : null;
+  if (choices.part === 'clip') { const clips = p.items.filter((i) => ed.selection.includes(i.id) && !i.caption && (i.type === 'video' || i.type === 'audio')); return clips.length ? [Math.min(...clips.map((i) => i.at)), Math.max(...clips.map(endOf))] : null; }
   if (choices.part === 'chosen') { const { chosen } = subtitlesNow(ed); return chosen.length ? [chosen[0].at, Math.max(...chosen.map(endOf))] : null; }
   return totalLength(p) > 0 ? [0, totalLength(p)] : null;
 }
@@ -131,7 +134,7 @@ export function putSubtitles(p: Project, cues: Cue[]): Project {
 /** Writes down what is said. Corrected subtitles are never lost. */
 export function listenNow(ed: Editor) {
   const span = spanFor(ed);
-  if (!span) return ed.say(choices.part === 'range' ? 'Set an in and an out point on the timeline first' : choices.part === 'chosen' ? 'Select the subtitles to listen to again' : 'Add a video or sound first');
+  if (!span) return ed.say(choices.part === 'clip' ? 'Select a video or sound clip on the timeline first' : choices.part === 'range' ? 'Set an in and an out point on the timeline first' : choices.part === 'chosen' ? 'Select the subtitles to listen to again' : 'Add a video or sound first');
   const { language, model, level, corrected, tidy } = choices;
   const [from, to] = span;
   void work(ed, 'Writing the subtitles', 'speech', async (signal, show) => {
@@ -140,7 +143,11 @@ export function listenNow(ed: Editor) {
     const p = projectNow(ed);
     const heardAs = sounding(p);
     let lang = language;
-    const heard = await hear(p, (id) => ed.media.find((m) => m.id === id && m.url), model, language || undefined, signal, show, { from, to, onLanguage: (code) => { lang ||= code; } });
+    const mediaOf = (id?: string) => ed.media.find((m) => m.id === id && m.url);
+    const hearing = { from, to, onLanguage: (code: string) => { lang ||= code; } };
+    const heard = model === 'tiny'
+      ? await hearTiny(p, mediaOf, tinyLanguage(language).code, signal, show, hearing)
+      : await hear(p, mediaOf, model, language || undefined, signal, show, hearing);
     if (!heard.length) return ed.say('No speech was found');
     const like = captionsOf(p)[0];
     const cues = cuesOf(heard, lettersOf(like?.text ?? lookNow().style)).map((c) => (level === 'words' ? c : { ...c, words: undefined, sure: c.sure }));

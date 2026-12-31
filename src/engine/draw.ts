@@ -1356,7 +1356,7 @@ export function drawScene(ctx: Ctx, p: Project, time: number, mediaOf: (id?: str
     const [now, media] = [posed(item, at), mediaOf(item.media)];
     const own = alone ? { ...now, blend: 'source-over' } : now;
     const source = item.text ? null : own.shape ? drawShape(own, W, H) : steadied(own, sourceOf(item), at - item.at);
-    const person = own.person && source ? personMask(source as HTMLCanvasElement, own.person.soft / 100) : null;
+    const person = own.person && source ? personMask(source as HTMLCanvasElement, own.person.soft / 100, own.person.by === 'best') : null;
     const way = own.smear && !next ? smeared(item, time, own.smear, blurs) : null;
     if (way) {
       const sum = blank('sum', W, H);

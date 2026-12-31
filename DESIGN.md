@@ -21,6 +21,7 @@ See everything at once: `npm run dev`, then open `http://localhost:5173/design.h
 | `src/components/Icon.tsx` | All icons (Lucide) |
 | `src/design/gallery.tsx` | All parts of the system. Shown by `/design.html` (`src/design/main.tsx`) and by Settings > Design system. Development only |
 | `src/features/setup/`, `setup.html` | The window of the installer (`npm run build:setup`). Its places are in `src/styles/editor.css` under Installer. Look at it with `npm run dev`, then `/setup.html?mode=install`, `update` or `remove` |
+| `src/features/desk/`, `desk.html` | The phone desk: the page that the app gives to a phone in the network. Its places are in `src/styles/editor.css` under Phone desk |
 | `src/site/`, `site.html` | The website that shows the app (`npm run site:build`). `src/site/site.css` has its places, and it follows every rule of this file. The pictures of its examples are content and live in `src/data/scenes.ts` |
 
 ## Before you add something
@@ -50,6 +51,7 @@ Pick a color by its meaning, never by how it looks.
 | A notice | `--warn` |
 | Error, delete | `--bad` as text or icon, `--bad-fill` as a surface |
 | Clips and layers | `--clip-video`, `--clip-audio`, `--clip-text`, `--clip-effect`, `--clip-chapter` (chapter lane), icons `--kind-...` |
+| A color that people give to their own thing, as a part of the phone desk | `--tag-blue`, `--tag-green`, `--tag-yellow`, `--tag-red`, `--tag-purple` |
 | One channel: lines and values of red, green, blue | `--channel-red`, `--channel-green`, `--channel-blue` |
 | On top of a picture | `--shade`, `--shade-strong`, `--tint-1` to `--tint-3`, `--ink-light` |
 
@@ -119,6 +121,7 @@ The phone layout and the home page on a phone make the small sizes larger by the
 | A group in a panel | `<Section title onReset>`, with `closed` for things that are not needed often; label and control: `<Row>` |
 | Groups that people can pin to the top of a panel | `<PinGroup name>` around the `<Section>`s, each with its own `key`. The pin shows on hover |
 | A group that can be switched off | `<Section on onToggle>`: switch before the title, reset as an icon, closed while off |
+| A large key for a finger, as on the phone desk | `<KeyTile icon label note>`: `on` with `tone="bad"` for muted or live, `hold` for what must not happen by mistake. A small one inside a part: `<SwitchTile>` |
 | A choice with the button that uses it | `<PickRow>` with a `<Select>` or `<NumField>` and a `<Button>` |
 | Something visual to choose | `card-btn` in `cards` |
 | A few large actions in a group | `card-btn` in `cards cards--2`, with what it does in `<small>` |

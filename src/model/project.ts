@@ -333,11 +333,14 @@ export interface Item {
   /** Only what lies inside the clip on the next layer above or below shows: inside its shape, or where it is bright. That clip is not seen itself. See matte.ts. */
   matte?: { from: 'above' | 'below'; by: 'alpha' | 'light'; invert?: boolean };
   /** Finds the people in the picture and changes what is behind them. `amount` is the blur, 0 to 100, `soft` the edge. */
-  person?: { mode: 'remove' | 'blur'; amount: number; soft: number };
+  /** `by`: 'best' finds the person with the AI model MODNet, else with the fast model of the app. */
+  person?: { mode: 'remove' | 'blur'; amount: number; soft: number; by?: 'best' };
   /** 0 to 100: how far a moving clip is smeared. */
   smear?: number;
   eq?: Eq;
   denoise?: number; // 0 to 100
+  /** Which AI model takes the noise out. Without it: the filter of the app. */
+  denoiseBy?: 'ai' | 'best';
   duck?: number; // 0 to 100: how much quieter it gets while another clip can be heard
   /** How it gives way. Without it: in the normal way, to every clip. */
   duckBy?: DuckBy;
@@ -1078,10 +1081,10 @@ export function detachAudio(p: Project, id: string): [Project, string] | null {
   const sound = newItem({
     type: 'audio', name: `Sound of ${item.name}`, media: item.media, at: item.at, start: item.start, end: item.end, source: item.source,
     speed: item.speed, ramp: item.ramp, volume: item.volume || 1, fadeIn: item.fadeIn, fadeOut: item.fadeOut,
-    eq: item.eq, denoise: item.denoise, duck: item.duck, duckBy: item.duckBy, pitch: item.pitch, fx: item.fx, plugs: item.plugs, enhanced: item.enhanced, ...noAuto(item, ...Object.keys(item.auto ?? {}).filter((path) => !(SOUND as readonly string[]).includes(path.split('.')[0]))),
+    eq: item.eq, denoise: item.denoise, denoiseBy: item.denoiseBy, duck: item.duck, duckBy: item.duckBy, pitch: item.pitch, fx: item.fx, plugs: item.plugs, enhanced: item.enhanced, ...noAuto(item, ...Object.keys(item.auto ?? {}).filter((path) => !(SOUND as readonly string[]).includes(path.split('.')[0]))),
   });
   // The effects go with the sound. Keyframes of the volume would make the video heard again.
-  const silent = { volume: 0, eq: undefined, denoise: undefined, duck: undefined, duckBy: undefined, pitch: undefined, fx: undefined, plugs: undefined, enhanced: undefined, ...noAuto(item, ...SOUND) };
+  const silent = { volume: 0, eq: undefined, denoise: undefined, denoiseBy: undefined, duck: undefined, duckBy: undefined, pitch: undefined, fx: undefined, plugs: undefined, enhanced: undefined, ...noAuto(item, ...SOUND) };
   return [linkItems(placeItem(updateItem(p, id, silent), sound), [id, sound.id]), sound.id];
 }
 

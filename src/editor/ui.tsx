@@ -36,6 +36,34 @@ export function Button({ children, icon, variant = 'soft', active, onClick, disa
   );
 }
 
+const HOLD = 1000; // ms. As long as the movement of .keytile::after in motion.css
+
+/** A large key of a control desk, for a finger. `note` says its state in words. `hold`: it works only after a press of one second, so a touch by mistake does nothing. */
+export function KeyTile({ icon, label, note, on, tone, hold, disabled, onPress }: {
+  icon: string; label: string; note?: string; on?: boolean; /** Of the switched on state: chosen, or something to be careful with. */ tone?: 'accent' | 'bad'; hold?: boolean; disabled?: boolean; onPress(): void;
+}) {
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [held, setHeld] = useState(false);
+  const free = () => { clearTimeout(timer.current); setHeld(false); };
+  const press = () => { if (disabled || held) return; setHeld(true); timer.current = setTimeout(() => { setHeld(false); onPress(); }, HOLD); };
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return (
+    <button type="button" className={`keytile ${on ? `is-${tone === 'bad' ? 'bad' : 'active'}` : ''} ${held ? 'is-held' : ''}`} disabled={disabled} aria-pressed={!!on} title={hold ? `Hold for one second: ${label}` : undefined}
+      {...(hold ? {
+        onPointerDown: (e: PointerEvent) => { if (!e.button) press(); }, onPointerUp: free, onPointerLeave: free, onPointerCancel: free, onBlur: free, onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+        onKeyDown: (e: KeyboardEvent) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) { e.preventDefault(); press(); } }, onKeyUp: free,
+      } : { onClick: onPress })}>
+      <Icon name={icon} size={20} />
+      <span className="keytile__name">{label}</span>
+      {note && <small>{note}</small>}
+    </button>
+  );
+}
+/** A small key inside a part of a control desk, as one scene of all scenes. */
+export function SwitchTile({ icon, label, title, on, tone, onPress }: { icon?: string; label: string; title?: string; on: boolean; tone?: 'accent' | 'bad'; onPress(): void }) {
+  return <button type="button" className={`keytile keytile--small ${on ? `is-${tone === 'bad' ? 'bad' : 'active'}` : ''}`} aria-pressed={on} aria-label={title} onClick={onPress}>{icon && <Icon name={icon} size={14} />}<span className="keytile__name">{label}</span></button>;
+}
+
 /** The buttons of a menu that the arrow keys go through. The clear button of a search field is not one of them. */
 const stops = (menu: HTMLElement) => [...menu.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')].filter((b) => !b.closest('.search'));
 

@@ -2,7 +2,7 @@
 import { useEffect, useRef } from 'react';
 import { usePlugins } from '../../editor/usePlugins';
 import { isOnCard, onCard } from '../../engine/fx';
-import { loadPeople } from '../../engine/vision';
+import { camerasUseBest, loadBestPeople, loadPeople } from '../../engine/vision';
 import { plugged } from '../../model/plugins';
 import type { Effect, TrackSource } from '../../model/project';
 import type { cssOf } from '../filters';
@@ -16,7 +16,7 @@ export function EffectsLive({ stream, effects, crop, tone }: { stream?: MediaStr
   const latest = useRef({ effects, crop, tone });
   latest.current = { effects, crop, tone };
   const people = effects.some((e) => !e.off && plugged.effects.get(e.kind)?.people);
-  useEffect(() => { if (people) loadPeople().catch(() => {}); }, [people, version]);
+  useEffect(() => { if (people) (camerasUseBest() ? loadBestPeople() : loadPeople()).catch(() => {}); }, [people, version]);
   useEffect(() => {
     if (!stream) return;
     const video = Object.assign(document.createElement('video'), { muted: true, playsInline: true });

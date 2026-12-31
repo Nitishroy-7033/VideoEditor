@@ -90,13 +90,13 @@ export interface Grab {
 }
 
 /** Null: this screen has to be recorded in the usual way. */
-export async function openGrab(device: string, fps: number, bits: number, short: number, pointer: boolean): Promise<Grab | null> {
+export async function openGrab(device: string, fps: number, bits: number, short: number, pointer: boolean, whole: number, steady: boolean): Promise<Grab | null> {
   const [size, first] = [later<{ width: number; height: number } | null>(), later<boolean>()];
   let give: ((p: Picture) => void) | undefined;
   let over: (() => void) | undefined;
   let done = false;
   let late = 0;
-  const h = await helper({ kind: 'screen', id: device.slice('screen:'.length), fps, bits, short, pointer }, (kind, key, here, data) => {
+  const h = await helper({ kind: 'screen', id: device.slice('screen:'.length), fps, bits, short, pointer, whole, steady }, (kind, key, here, data) => {
     if (kind === PICTURE) { first.resolve(true); give?.({ key, here, data }); }
     else if (kind === FACTS) { const facts = JSON.parse(textOf(data)); if (facts.width) size.resolve(facts); if (facts.late) late = facts.late; }
     else { if (kind === FAILED) console.info('The helper:', textOf(data)); size.resolve(null); first.resolve(false); if (kind === OVER) { done = true; over?.(); } }

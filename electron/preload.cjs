@@ -14,6 +14,12 @@ contextBridge.exposeInMainWorld('desktop', {
   reveal: (id) => ipcRenderer.send('save-reveal', id),
   recentList: () => ipcRenderer.invoke('recent-list'),
   recentShow: (at) => ipcRenderer.send('recent-show', at),
+  asrModelGet: (name) => ipcRenderer.invoke('asr-model-get', name),
+  asrModelPut: (name, bytes) => ipcRenderer.invoke('asr-model-put', name, bytes),
+  aiModelGet: (id, name) => ipcRenderer.invoke('ai-model-get', id, name),
+  aiModelPut: (id, name, bytes) => ipcRenderer.invoke('ai-model-put', id, name, bytes),
+  aiModelSize: (id) => ipcRenderer.invoke('ai-model-size', id),
+  aiModelDelete: (id) => ipcRenderer.invoke('ai-model-delete', id),
   zoom: (factor) => webFrame.setZoomFactor(factor),
   windowDo: (what) => ipcRenderer.send('window-do', what),
   linkOpen: (fresh) => ipcRenderer.invoke('link-open', fresh === true),
@@ -95,6 +101,21 @@ contextBridge.exposeInMainWorld('desktop', {
     ipcRenderer.on('remote', handler);
     return () => ipcRenderer.removeListener('remote', handler);
   },
+  deskState: () => ipcRenderer.invoke('desk-state'),
+  deskSwitch: (on) => ipcRenderer.invoke('desk-switch', on === true),
+  deskCode: () => ipcRenderer.invoke('desk-code'),
+  deskNoCode: () => ipcRenderer.send('desk-no-code'),
+  deskOpen: () => ipcRenderer.invoke('desk-open'),
+  deskAnswer: (n, yes) => ipcRenderer.send('desk-answer', n, yes === true),
+  deskRemove: (id) => ipcRenderer.send('desk-remove', id),
+  deskLayouts: (layouts) => ipcRenderer.send('desk-layouts', layouts),
+  deskPicture: (jpeg) => ipcRenderer.send('desk-picture', jpeg),
+  deskChats: (chats) => ipcRenderer.send('desk-chats', chats),
+  onDesk: (cb) => {
+    const handler = (_e, v) => cb(v);
+    ipcRenderer.on('desk', handler);
+    return () => ipcRenderer.removeListener('desk', handler);
+  },
   liveList: () => ipcRenderer.invoke('live-list'),
   liveSave: (platform) => ipcRenderer.invoke('live-save', platform),
   liveRemove: (id) => ipcRenderer.invoke('live-remove', id),
@@ -111,6 +132,8 @@ contextBridge.exposeInMainWorld('desktop', {
     ipcRenderer.on('live', handler);
     return () => ipcRenderer.removeListener('live', handler);
   },
+  appVersion: () => ipcRenderer.invoke('app-version'),
+  updateCheck: () => ipcRenderer.invoke('update-check'),
   updateDo: (what) => ipcRenderer.send('update-do', what),
   onUpdate: (cb) => {
     const handler = (_e, v) => cb(v);

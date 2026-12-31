@@ -1,5 +1,5 @@
 // The timeline, shared by desktop and phone. Pointer events cover mouse and touch.
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Icon } from '../components/Icon';
 import { PEAKS_PER_SECOND, type Media } from '../model/media';
 import { addTrack, chapterTime, clamp, closeGapAt, closeGaps, copyTrack, endOf, HIGHEST, insertItems, isLocked, removeChapter, updateChapter, isOnly, type Item, itemById, keyTimes, kindFor, lengthOf, LOWEST, moveTrack, onlyTrack, removeTrack, sourceAt, spansOf, totalLength, type Track, type TrackKind, trimLinked, updateTrack, withLinks } from '../model/project';
@@ -541,7 +541,7 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
                 <Clip key={i.id} item={i} at={i.at}
                   zoom={zoom} view={view} moving={going.includes(i.id) || i.id === COMING} height={track.height ?? (settings.rowHeight || 40)} linked={!chosen.has(i.id) && partners.has(i.id)}
                   media={i.media ? files.get(i.media) : undefined} selected={chosen.has(i.id)} alone={ed.selection.length === 1 && chosen.has(i.id)} locked={track.locked} mobile={variant === 'mobile'} sound={ed.view === 'audio' && variant === 'desktop' ? ed : undefined}
-                  acts={acts} />
+                  clock={i.caption ? engine : undefined} acts={acts} />
               ))}
               {running && ed.studio.parts.filter((x) => x.track === track.id).map((x) => <LiveClip key={x.id} part={x} run={running} zoom={zoom} view={view} height={track.height ?? (settings.rowHeight || 40)} />)}
               {ed.voiceLive?.track === track.id && <LiveVoice takes={ed.voiceTakes} zoom={zoom} />}
@@ -729,7 +729,8 @@ function Head({ ed, track, index, variant, onResize, onMenu }: { ed: Editor; tra
         <span className="tl__gain"><Range label={`Layer volume: ${track.name}`} title="Volume of the layer. Double-click for normal" max={2} step={0.01} value={track.volume ?? 1}
           onChange={(volume) => ed.change((p) => updateTrack(p, track.id, { volume }), `${track.id}:volume`)} onReset={() => set({ volume: undefined })} /></span>
       )}
-      {variant === 'desktop' && <span className="tl__name" title={track.name}>{track.name}</span>}
+      {/* A layer that records from a source shows the name of that source, so you see which camera is on which layer. */}
+      {variant === 'desktop' && <span className="tl__name" title={source ? `${source.name} on ${track.name}` : track.name}>{source ? source.name : track.name}</span>}
       <span className="tl__resize" title="Drag to change the height, double-click for the normal height" data-resize={track.name}
         onPointerDown={onResize} onDoubleClick={() => set({ height: undefined })} />
     </div>
@@ -741,9 +742,11 @@ interface ClipActs {
   key(item: Item, at: number): void; edge(e: React.PointerEvent, item: Item, side: 'l' | 'r'): void;
 }
 
-const Clip = memo(function Clip({ item, at, zoom, view, moving, media, selected, alone, locked, mobile, sound, height, linked, acts }: {
-  item: Item; at: number; zoom: number; view: { left: number; width: number }; moving: boolean; media?: Media; selected: boolean; alone: boolean; locked: boolean; mobile: boolean; sound?: Editor; height: number; linked: boolean; acts: ClipActs;
+const Clip = memo(function Clip({ item, at, zoom, view, moving, media, selected, alone, locked, mobile, sound, height, linked, clock, acts }: {
+  item: Item; at: number; zoom: number; view: { left: number; width: number }; moving: boolean; media?: Media; selected: boolean; alone: boolean; locked: boolean; mobile: boolean; sound?: Editor; height: number; linked: boolean;
+  /** Only for subtitles: lights the one under the playhead. */ clock?: Editor['engine']; acts: ClipActs;
 }) {
+  const now = useSyncExternalStore((fn) => (clock ? onTime(clock, fn) : () => {}), () => !!clock && clock.time >= item.at - 1e-3 && clock.time < endOf(item) - 1e-3);
   const left = at * zoom;
   const width = Math.max(4, lengthOf(item) * zoom);
   // The visible part of this clip, in its own pixels.
@@ -753,7 +756,7 @@ const Clip = memo(function Clip({ item, at, zoom, view, moving, media, selected,
   const name = item.text?.content.split('\n')[0] || item.name;
   return (
     <div
-      className={`clip clip--${item.type === 'image' ? 'video' : item.type} ${selected ? 'is-selected' : ''} ${moving ? 'is-moving' : ''} ${linked ? 'is-linked' : ''}`} onContextMenu={(e) => acts.menu(e, item)}
+      className={`clip clip--${item.type === 'image' ? 'video' : item.type} ${selected ? 'is-selected' : ''} ${moving ? 'is-moving' : ''} ${linked ? 'is-linked' : ''} ${now ? 'is-now' : ''}`} onContextMenu={(e) => acts.menu(e, item)}
       style={{ left, width }} data-item={item.id} title={name} onPointerDown={(e) => acts.down(e, item, locked)} onClick={(e) => { e.stopPropagation(); if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') acts.tap(item); }}
     >
       {picture && to > from && <Film item={item} media={media} zoom={zoom} from={from} to={to} height={height} />}

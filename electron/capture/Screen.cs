@@ -45,9 +45,9 @@ unsafe static class Screen
     static bool HasHeader(byte[] b, int n) { for (var i = 0; i + 3 < Math.Min(n, 200); i++) if (b[i] == 0 && b[i + 1] == 0 && b[i + 2] == 1 && (b[i + 3] & 31) == 7) return true; return false; }
 
     /// <summary>Tries how fast the graphics card writes Full HD. Nothing is taken from a screen, and nothing is kept.</summary>
-    public static void Speed() { Record(IntPtr.Zero, 0, 0, 60, 25000000, 0, true, true); }
+    public static void Speed() { Record(IntPtr.Zero, 0, 0, 60, 25000000, 0, true, 2, false, true); }
 
-    public static void Record(IntPtr window, int x, int y, int fps, int bits, int most, bool pointer, bool trial = false)
+    public static void Record(IntPtr window, int x, int y, int fps, int bits, int most, bool pointer, int whole, bool steady, bool trial = false)
     {
         IntPtr device, context; int level;
         Com.Ok(D3D11CreateDevice(IntPtr.Zero, 1, IntPtr.Zero, 0x820, null, 0, 7, &device, &level, &context), "Graphics card");
@@ -100,7 +100,7 @@ unsafe static class Screen
             if (hr >= 0)
             {
                 var o = Com.TryAs(c, "901db4c7-31ce-41a2-85dc-8fa0bf41b8da");
-                if (o != IntPtr.Zero) { Tune(o, "1c0608e9-370c-4710-8a58-cb6181c42423", 2); Tune(o, "f7222374-2144-4815-b550-a37f8e12ee52", (uint)bits); Tune(o, "95f31b26-95a4-41aa-9303-246a7fc6eef1", (uint)fps * 2); Tune(o, "8d390aac-dc5c-4200-b57f-814d04babab2", 0); }
+                if (o != IntPtr.Zero) { Tune(o, "1c0608e9-370c-4710-8a58-cb6181c42423", steady ? 0u : 2u); Tune(o, "f7222374-2144-4815-b550-a37f8e12ee52", (uint)bits); Tune(o, "95f31b26-95a4-41aa-9303-246a7fc6eef1", (uint)(fps * whole)); Tune(o, "8d390aac-dc5c-4200-b57f-814d04babab2", 0); }
                 var to = Type(H264, W, H, fps); Set(to, "20332624-fb0d-4d9e-bd0d-cbf6786c102e", (uint)bits); Set(to, "ad76a80b-2d5c-4e0b-b375-64e520137036", 100);
                 hr = Com.Call(c, 16, Com.N(0), (void*)to, Com.N(0)); if (hr >= 0) hr = Com.Call(c, 15, Com.N(0), (void*)Type(NV12, W, H, fps), Com.N(0));
             }
@@ -150,7 +150,7 @@ unsafe static class Screen
         if (!trial) Program.Say(1, "{\"width\":" + W + ",\"height\":" + H + "}");
 
         /* ---------- One picture after the other ---------- */
-        long last = 0, came = 0, least = 10000000L / fps * 3 / 4; var at = 0; var some = false; int taken = 0, late = 0, skipped = 0;
+        long last = 0, came = 0, period = 10000000L / fps, due = 0; var at = 0; var some = false; int taken = 0, late = 0, skipped = 0;
         var textureId = new Guid(TEXTURE); var inputAbout = stackalloc uint[4] { 0, 1, 0, 0 };
         Action<long> encode = (time) =>
         {
@@ -188,7 +188,7 @@ unsafe static class Screen
                 Thread.Sleep(1); continue;
             }
             long time; Size now; Com.Call(frame, 7, &time); Com.Call(frame, 8, &now);
-            if (some && time - last < least) { skipped++; Close(frame); continue; }
+            if (some && time < due - period / 4) { skipped++; Close(frame); continue; }
             if (Volatile.Read(ref free) <= 0 && !asked.WaitOne(8)) { late++; Close(frame); Program.Say(1, "{\"late\":" + late + "}"); continue; }
             if (Volatile.Read(ref free) <= 0) { late++; Close(frame); Program.Say(1, "{\"late\":" + late + "}"); continue; }
             IntPtr surface, picture, view; Com.Ok(Com.Call(frame, 6, &surface), "Picture"); var access = Com.As(surface, "A9B3D012-3DF2-4EE3-B8D1-8695F457D3C1"); Com.Ok(Com.Call(access, 3, &textureId, &picture), "Picture");
@@ -201,6 +201,7 @@ unsafe static class Screen
             var stream = stackalloc byte[72]; for (var i = 0; i < 72; i++) stream[i] = 0; *(int*)stream = 1; *(IntPtr*)(stream + 32) = view;
             Com.Ok(Com.Call(draw, 53, (void*)turn, (void*)views[at], Com.N(0), Com.N(1), stream), "Colors");
             Com.Free(view); Com.Free(picture); Com.Free(access); Com.Free(surface); Close(frame);
+            due = due + period > time ? due + period : time + period; // on average exactly as many as wished, also when the screen has another speed
             some = true; encode(time);
             if (now.W != size.W || now.H != size.H) { if (now.W > 0 && now.H > 0) { size = now; Com.Call(pool, 6, (void*)direct, Com.N(87), Com.N(3), Com.N(*(long*)&size)); } }
         }

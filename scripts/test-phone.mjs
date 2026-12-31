@@ -89,11 +89,22 @@ try {
     return Promise.all(all.map(async (_, n) => {
       const pc = new RTCPeerConnection();
       window.pcs.push(pc);
-      pc.addTransceiver(mic.getVideoTracks()[0], { direction: 'sendonly' });
+      pc.addTransceiver(mic.getVideoTracks()[0].clone(), { direction: 'sendonly' });
       pc.addTransceiver(out.stream.getAudioTracks()[0], { direction: 'sendonly' });
       const ctl = pc.createDataChannel('ctl');
-      ctl.onopen = () => ctl.send(JSON.stringify({ state: { camera: { facing: 'back' } } }));
-      ctl.onmessage = (e) => window.heard.push([n, JSON.parse(e.data)]);
+      // Phone A is a CreatorCam of today. Phone B is an older one: it does not know a preview, and sends its picture only while it is on air.
+      const video = pc.getSenders()[0].track;
+      video.enabled = false;
+      const tell = (onAir) => ctl.send(JSON.stringify({ state: { camera: { facing: 'back' }, onAir, ...(n === 0 && { held: false }) } }));
+      let [onAir, preview] = [false, false];
+      ctl.onopen = () => tell(false);
+      ctl.onmessage = (e) => {
+        const c = JSON.parse(e.data);
+        window.heard.push([n, c]);
+        if (n === 0 && 'preview' in c) preview = c.preview;
+        if ('onAir' in c) tell(onAir = c.onAir);
+        video.enabled = onAir || preview;
+      };
       await pc.setLocalDescription(await pc.createOffer());
       while (pc.iceGatheringState !== 'complete') await new Promise((r) => setTimeout(r, 50));
       return pc.localDescription.sdp;
@@ -109,9 +120,13 @@ try {
   const record = page.getByRole('button', { name: 'Record 2 cameras' });
   await record.waitFor({ timeout: 15000 });
   await page.waitForFunction(() => [...document.querySelectorAll('.livecam video')].filter((v) => v.videoWidth > 0 && v.currentTime > 0).length === 2, null, { timeout: 15000 });
-  assert.deepEqual(await camera.evaluate(() => window.heard.filter(([, c]) => "onAir" in c).map(([n, c]) => [n, c.onAir]).sort()), [[0, true], [1, true]]);
+  /** The last thing each phone heard about its lock. */
+  const locks = () => camera.evaluate(() => [0, 1].map((n) => window.heard.filter(([m, c]) => m === n && 'onAir' in c).at(-1)?.[1].onAir));
+  assert.deepEqual(await locks(), [undefined, undefined], 'a phone that is only shown is not locked');
+  assert.equal(await camera.evaluate(() => window.heard.filter(([, c]) => c.preview).length), 2, 'both are asked for a preview');
   await record.click();
   await page.waitForTimeout(1000);
+  assert.deepEqual(await locks(), [true, true], 'the recording locks them');
   await page.locator('.livecam').first().scrollIntoViewIfNeeded();
   await shot(page, 'phone-live');
   await page.waitForTimeout(6000);
@@ -119,16 +134,52 @@ try {
   await page.getByText(/^Recorded 2 .*in step/).waitFor({ timeout: 40000 });
   const boxes = await page.locator('.clip', { hasText: /^Phone [AB]/ }).evaluateAll((all) => all.map((c) => { const r = c.getBoundingClientRect(); return [r.left, r.top, r.width]; }));
   assert.equal(boxes.length, 2);
+  assert.deepEqual(await locks(), [false, false], 'after the recording they are free');
   assert.ok(Math.abs(boxes[0][0] - boxes[1][0]) < 60 && boxes[0][1] !== boxes[1][1] && boxes[0][2] > 20, `one over the other: ${JSON.stringify(boxes)}`);
   await shot(page, 'phone-recorded');
-  await page.getByRole('button', { name: 'Disconnect Phone A' }).click();
-  await camera.waitForFunction(() => window.heard.some(([n, c]) => n === 0 && c.bye), null, { timeout: 5000 });
   console.log('ok   two phones are live and recorded in step');
 
-  // In the record view a linked phone needs no code: the window says that it is connected, and shows the code only when asked.
+  // The record view: the phones that are live come in by themselves, and their picture is there before anything starts.
   await page.getByRole('button', { name: 'Home: all projects' }).click();
   await page.getByRole('button', { name: 'Record or go live' }).click();
-  await page.getByRole('region', { name: 'Sources' }).getByRole('button', { name: 'Add a source' }).click();
+  const side = page.getByRole('region', { name: 'Sources' });
+  const props = page.getByRole('region', { name: 'Properties' });
+  const row = (name) => side.locator('.srcrow', { hasText: name });
+  const older = page.getByText('Update CreatorCam on the phone to see it here');
+  for (const name of names) await row(name).waitFor();
+  /** A phone that sends nothing is black here. */
+  const seen = (count) => page.waitForFunction((n) => [...document.querySelectorAll('.recview__frame video')].filter((v) => {
+    if (!v.videoWidth) return false;
+    const c = new OffscreenCanvas(32, 18).getContext('2d');
+    c.drawImage(v, 0, 0, 32, 18);
+    return c.getImageData(0, 0, 32, 18).data.some((x, i) => i % 4 < 3 && x > 60);
+  }).length === n, count);
+  const lockIs = (n, on) => camera.waitForFunction(([m, v]) => window.heard.filter(([k, c]) => k === m && 'onAir' in c).at(-1)?.[1].onAir === v, [n, on], { timeout: 15000 });
+  await seen(1);
+  assert.deepEqual(await locks(), [false, false]);
+  await shot(page, 'phone-preview');
+  console.log('ok   the record view shows a live phone before the start, without a lock');
+
+  // An older CreatorCam cannot send a preview. The picture says so, and the phone can be locked by hand.
+  await props.getByRole('group', { name: 'Settings of Phone B' }).waitFor(); // the last one that came in is chosen
+  await older.waitFor();
+  await row('Phone A').getByRole('switch').click(); // it lies over the other one
+  await props.getByRole('button', { name: 'Lock and show' }).scrollIntoViewIfNeeded();
+  await shot(page, 'phone-older');
+  await row('Phone A').getByRole('switch').click();
+  await props.getByRole('button', { name: 'Lock and show' }).click();
+  await lockIs(1, true);
+  await seen(2);
+  await props.getByRole('button', { name: 'Unlock phone' }).click();
+  await lockIs(1, false);
+  await older.waitFor();
+  console.log('ok   an older phone says that it needs an update');
+
+  // A phone that was removed stays away. The window needs no code for a linked phone, and offers it again.
+  await props.getByRole('button', { name: 'Remove', exact: true }).click();
+  await page.waitForTimeout(500);
+  assert.equal(await row('Phone B').count(), 0, 'a removed phone does not come back by itself');
+  await side.getByRole('button', { name: 'Add a source' }).click();
   await page.getByRole('radio', { name: 'Kind of source: Phone' }).click();
   await page.getByRole('button', { name: 'Connect phone' }).click();
   const box = page.getByRole('dialog', { name: 'Connect phone' });
@@ -141,8 +192,7 @@ try {
   assert.equal(await box.getByRole('img', { name: 'Code for the phone' }).count(), 0);
   assert.equal(await box.getByRole('radiogroup', { name: 'Use the phone for' }).count(), 0, 'the choice is in Properties now');
   // A live phone is added with video and audio. Properties chooses what it is used for.
-  await box.getByRole('button', { name: /^Add Phone/ }).first().click();
-  const props = page.getByRole('region', { name: 'Properties' });
+  await box.getByRole('button', { name: 'Add Phone B' }).click();
   await props.getByRole('radio', { name: 'Use the phone for: Both' }).waitFor();
   await props.getByRole('radio', { name: 'Use the phone for: Audio' }).click();
   await props.getByRole('radio', { name: 'Use the phone for: Audio', checked: true }).waitFor();
@@ -150,6 +200,18 @@ try {
   await props.getByRole('radio', { name: 'Use the phone for: Video' }).click();
   await props.getByRole('radio', { name: 'Use the phone for: Video', checked: true }).waitFor();
   console.log('ok   a linked phone hides the code');
+
+  // The recording locks the phones of its scene, and only these. The end gives them back.
+  await props.getByRole('button', { name: 'Remove', exact: true }).click();
+  const picture = page.getByRole('region', { name: 'Picture' });
+  await picture.getByRole('button', { name: 'Record', exact: true }).click();
+  await lockIs(0, true);
+  await page.waitForTimeout(2000);
+  assert.deepEqual(await locks(), [true, false]);
+  await picture.getByRole('button', { name: /^Stop/ }).click();
+  await lockIs(0, false);
+  assert.equal(await row('Phone B').count(), 0, 'the start does not bring a removed phone back');
+  console.log('ok   a recording locks the phone, and its end gives it back');
 
   const fresh = await page.evaluate(() => window.desktop.linkOpen(true));
   assert.notEqual(fresh.url, url);

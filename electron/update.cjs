@@ -14,7 +14,12 @@ function createUpdates({ updater, tell, busy }) {
   return {
     now: () => now,
     // A look at the releases would put an update that is on its way, or ready, back to its start.
-    async check() { if (now.state !== 'downloading' && now.state !== 'ready') await updater.checkForUpdates().catch(() => {}); }, // no internet: try again later
+    /** What was found: "newer", "newest", "nothing" when there is no release, or "offline". */
+    async check() {
+      if (now.state === 'downloading' || now.state === 'ready') return 'newer';
+      try { await updater.checkForUpdates(); } catch (e) { return /^ERR_(UPDATER_|XML_)/.test(e?.code ?? '') || e?.statusCode === 404 ? 'nothing' : 'offline'; } // an empty list of releases is ERR_XML_MISSED_ELEMENT
+      return now.state === 'none' ? 'newest' : 'newer'; // the event `update-available` came before this
+    },
     async download() {
       if (now.state !== 'available' && now.state !== 'failed') return;
       set({ state: 'downloading', version: now.version, percent: 0 });
@@ -41,6 +46,8 @@ function setUpUpdates({ getWin, busy }) {
       void dialog.showMessageBox(getWin(), { type: 'info', message: 'Something is still running', detail: 'End the live stream, the recording or the export first. The new version is also installed when you close the app.', buttons: ['OK'], noLink: true });
     }
   });
+  ipcMain.handle('app-version', () => app.getVersion());
+  ipcMain.handle('update-check', () => updates?.check() ?? 'development');
   app.whenReady().then(() => {
     if (!app.isPackaged) return; // only the installed app has a version to replace
     updates = createUpdates({ updater: require('electron-updater').autoUpdater, tell, busy });

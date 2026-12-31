@@ -23,6 +23,7 @@
     "test:studio": "npm run build && node scripts/test-studio.mjs",
     "test:record": "npm run build && node scripts/test-record.mjs",
     "test:live": "npm run build && node scripts/test-live.mjs",
+    "test:desk": "npm run build && node scripts/test-desk.mjs",
     "test:formats": "npm run build && node scripts/test-formats.mjs",
     "test:plugins": "npm run build && node scripts/test-plugins.mjs",
     "build:capture": "node scripts/build-capture.mjs",
@@ -34,7 +35,10 @@
     "release:win": "npm run build && npm run build:setup && electron-builder --win --publish always"
   },
   "dependencies": {
-    "electron-updater": "^6.8.11"
+    "@lofcz/deepfilternet-web": "^0.1.0",
+    "@sapphi-red/web-noise-suppressor": "^0.4.2",
+    "electron-updater": "^6.8.11",
+    "kokoro-js": "^1.2.1"
   },
   "devDependencies": {
     "@capacitor/android": "^7.0.0",

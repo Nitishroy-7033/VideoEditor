@@ -406,6 +406,7 @@ export const PRESET_TILES: Record<string, { icon: string; color: string }> = {
   story: { icon: 'image', color: '#8a3ab9' },
   tiktok: { icon: 'music', color: '#25c2c8' },
   youtube4k: { icon: 'play', color: '#a4161a' },
+  text: { icon: 'screen', color: '#2f855a' },
   feed: { icon: 'image', color: '#e1306c' },
   x: { icon: 'x', color: '#3a3d45' },
   facebook: { icon: 'share', color: '#1877f2' },

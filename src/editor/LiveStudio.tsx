@@ -6,9 +6,9 @@ import type { Track } from '../model/project';
 import { filmed } from '../model/speakers';
 import { isPaused, passed, type Clock } from '../features/record';
 import { FLOOR } from './levels';
-import type { LivePhone } from './liveTools';
+import { usePhoneAir, type LivePhone } from './liveTools';
 import { SOURCE_ICON, type Source, type SourceKind } from './sources';
-import { linkedTracks } from './studioTools';
+import { linkedTracks, phonesOn } from './studioTools';
 import { Button, IconButton, LevelMeter, Menu, MenuItem, Pop } from './ui';
 import { tc, type Editor } from './useEditor';
 
@@ -19,6 +19,7 @@ export function LiveStudio({ ed }: { ed: Editor }) {
   const { studio, project } = ed;
   const { running, saving, starting, sources, room } = studio;
   const tracks = linkedTracks(project);
+  usePhoneAir(ed.live, phonesOn(project, sources), !!running || starting);
   const angles = angleTracks(project);
   const pictures = tracks.filter((t) => t.source!.picture);
   const sounds = tracks.filter((t) => !t.source!.picture);

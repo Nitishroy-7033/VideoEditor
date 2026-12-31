@@ -80,9 +80,9 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
-  version: 2, accent: '#E0B65A', tone: 'dark', gap: 8, round: 100, size: 100, motion: true,
+  version: 3, accent: '#E0B65A', tone: 'dark', gap: 8, round: 100, size: 100, motion: true,
   snap: true, snapPixels: 8, edgeSpeed: 1, rowHeight: 0, follow: 'page', wheel: 'scroll', film: true, waves: true, proxies: true, closeGap: false, chapterLane: false, overview: true,
-  volume: 1, loop: false, previewShort: 720, autoQuality: true, frameMeter: false, guides: 'none', previewSnap: true, rulers: false, time: 'frames', frameStep: 1, secondStep: 1, soundMode: 'basic', starSounds: [], lastSounds: [],
+  volume: 1, loop: false, previewShort: 1080, autoQuality: true, frameMeter: false, guides: 'none', previewSnap: true, rulers: false, time: 'frames', frameStep: 1, secondStep: 1, soundMode: 'basic', starSounds: [], lastSounds: [],
   stillLength: 4, textLength: 4, effectLength: 4, transition: 0.6, font: 'Segoe UI', textColor: '#FFFFFF', ratio: '16:9', fitRatio: true, start: 'home',
   exportShort: 1080, exportFps: 30, exportQuality: 'good', exportName: 'project', exportShow: false, chapterFile: true, output: {},
   noteSeconds: 5, keys: {},
@@ -107,9 +107,11 @@ export function cleanSettings(raw: unknown): Settings {
   const out = { ...DEFAULTS, keys: {} } as Record<string, unknown>;
   // Before version 2 every setting was stored, also the ones nobody had touched. The orange of that time was the normal color.
   const wasNormal = from.version === undefined && typeof from.accent === 'string' && from.accent.toUpperCase() === '#FF7A3D';
+  // Before version 3 the preview was 720 by default, which makes small text of a screen soft.
+  const softPreview = !(Number(from.version) >= 3) && from.previewShort === 720;
   for (const [key, normal] of Object.entries(DEFAULTS)) {
     const v = from[key];
-    if (key === 'keys' || key === 'output' || key === 'version' || (key === 'accent' && wasNormal) || typeof v !== typeof normal) continue;
+    if (key === 'keys' || key === 'output' || key === 'version' || (key === 'accent' && wasNormal) || (key === 'previewShort' && softPreview) || typeof v !== typeof normal) continue;
     const range = (RANGES as unknown as Record<string, [number, number]>)[key];
     const choices = (CHOICES as unknown as Record<string, unknown[]>)[key];
     if (Array.isArray(normal)) { if (Array.isArray(v)) out[key] = v.filter((x) => typeof x === 'string' && x.length < 60).slice(0, 200); }

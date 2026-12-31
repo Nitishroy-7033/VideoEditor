@@ -13,6 +13,7 @@ import { saveSound } from './audioTools';
 import { ShapeRow } from './reframe';
 import { shapeOf } from '../model/reframe';
 import { subtitleTracks } from '../model/subtitles';
+import { EFFECTS } from '../features/output';
 import { getPlatform } from '../platform';
 import { PRESET_TILES } from '../data/catalog';
 import { Note, Button, IconButton, NumField, Pop, Row, Section, Segmented, Select, SwitchRow } from './ui';
@@ -130,6 +131,7 @@ export function ExportForm({ ed, onNow }: { ed: Editor; onNow?(ids: string[]): v
       {finest > 0 && <button type="button" className="link" onClick={() => void asTheClips(ed).then((like) => { if (like) { setOwn({ size: false, rate: false }); set({ ...like, bits: 0 }); } })}>Size and frames as the clips</button>}
       {upscaled && <p className="hint" role="note">Your best clip has {finest} lines. A larger video is not sharper, only a larger file.</p>}
       <Row label="Quality"><Segmented label="Quality" options={QUALITIES} value={o.bits ? ('' as 'good') : o.quality} onChange={(quality) => set({ quality, bits: 0 })} render={(v) => QUALITY_NAME[v]} /></Row>
+      <p className="hint">{EFFECTS.quality}</p>
       {canClear(o.kind, o.codec) && (
         <>
           <SwitchRow label="No background" on={o.clear} onChange={(clear) => set({ clear })} />
@@ -263,7 +265,9 @@ function Advanced({ o, set, able, ratio }: { o: Output; set(patch: Partial<Outpu
       <Row label="Bits for the picture">
         <Select label="Bits for the picture" value={o.bits ? 'own' : 'auto'} options={[['auto', `Automatic · ${bitsText(auto)}`], ['own', 'Own number']]} onChange={(v) => set({ bits: v === 'own' ? Math.max(0.1, Math.round(auto / 1e5) / 10) : 0 })} />
         {o.bits > 0 && <NumField label="Own bits for the picture" unit="Mbit/s" min={0.1} max={400} step={0.5} value={o.bits} onChange={(bits) => set({ bits })} />}
+        <p className="hint">{EFFECTS.bits}</p>
         <Segmented label="Bits over time" options={['variable', 'constant'] as const} value={o.constant ? 'constant' : 'variable'} onChange={(v) => set({ constant: v === 'constant' })} render={(v) => (v === 'constant' ? 'Always the same' : 'As needed')} />
+        <p className="hint">{EFFECTS.steady}</p>
       </Row>
       <div className="grid2">
         <Row label="Key frame every"><NumField label="Key frame every" unit="s" min={0.5} max={10} step={0.5} value={o.keySeconds} onChange={(keySeconds) => set({ keySeconds })} /></Row>
@@ -271,6 +275,9 @@ function Advanced({ o, set, able, ratio }: { o: Output; set(patch: Partial<Outpu
         <Row label="Sound"><Select label="Sound codec" value={sounds.includes(o.sound) ? o.sound : sounds[0]} options={sounds.map((s) => [s, SOUND_NAME[s]] as const)} onChange={(v) => set({ sound: v as SoundCodec })} /></Row>
         {o.sound !== 'pcm-s16' && <Row label="Bits for the sound"><Select label="Bits for the sound" value={String(o.soundBits)} options={SOUND_BITS[o.sound].map((b) => [String(b), `${b} kbit/s`] as const)} onChange={(v) => set({ soundBits: Number(v) })} /></Row>}
       </div>
+      <p className="hint">Key frame. {EFFECTS.whole}</p>
+      {encoders.length > 1 && <p className="hint">Made by. {EFFECTS.encoder}</p>}
+      <p className="hint">Bits for the sound. {EFFECTS.sound}</p>
       {o.codec === 'avc' && <Row label="Profile"><Select label="Profile" value={o.profile} options={[['auto', 'Automatic'], ['high', 'High · best picture'], ['main', 'Main · older devices'], ['base', 'Baseline · very old devices']]} onChange={(v) => set({ profile: v as Output['profile'] })} /></Row>}
       <SwitchRow label="Faster, a little less good" on={o.fast} onChange={(fast) => set({ fast })} />
       <p className="hint">Color: Rec. 709, 8 bit, for every screen. HDR is not offered, because the picture is made in 8 bit.</p>

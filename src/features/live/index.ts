@@ -7,4 +7,6 @@ export type { Scene, OverOf } from './scene';
 export { canGoLive, useLive, type Live_ } from './useLive';
 export { canShowPages, pageAddress, PAGE, watchPage } from './webPage';
 export { ChatPanel } from './ChatPanel';
+export { chatsNow, keepChats, onChats, twitchChannel, youtubeId, kickChannel } from './chat';
+export { startLook, type Look } from './look';
 export { COUNTDOWNS, DELAYS, liveLook } from './advice';

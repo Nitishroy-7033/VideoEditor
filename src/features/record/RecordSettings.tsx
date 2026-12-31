@@ -7,8 +7,9 @@ import { Button, Note, NumField, Segmented, Select, Switch } from '../../editor/
 import type { Editor } from '../../editor/useEditor';
 import { PAUSE_KEY, MARK_KEY, NEXT_KEY, RECORD_KEY, SCENE_KEYS } from './keys';
 import { ADVISED, type Advised } from './recommend';
-import { bitsFor, CAMERAS, CODECS, COUNTS, FRAMES, LEAST, MOST, NAMINGS, QUALITIES, sizeFor, SIZES, SOUNDS, type RecordSettings as Settings } from './quality';
+import { bitsFor, CAMERAS, CODECS, COUNTS, FRAMES, LEAST, MOST, NAMINGS, QUALITIES, sizeFor, SIZES, SOUNDS, WHOLES, type RecordSettings as Settings } from './quality';
 import { codecsHere } from './recorder';
+import { EFFECTS, spaceForHour } from '../output';
 import { MoveSettings } from './ScenesPanel';
 import type { Record_ } from './useRecord';
 
@@ -29,6 +30,9 @@ export function RecordSettings({ ed, rec, bundle }: { ed: Editor; rec: Record_; 
   const { settings: s, setSettings: set, facts, look } = rec;
   useEffect(() => { if (!facts) void look(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const desktop = !!window.desktop;
+  // Without a number of one's own: what the quality gives the largest screen.
+  const screen = facts?.screens[0] ?? { width: 1920, height: 1080 };
+  const mbit = Math.round(bitsFor(s, ...sizeFor(screen.width, screen.height, s.size), s.fps) / 1e6);
   const on = (key: { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings], label: string) => <Switch label={label} on={s[key]} onChange={(v) => set({ [key]: v })} />;
   return (
     <>
@@ -39,20 +43,26 @@ export function RecordSettings({ ed, rec, bundle }: { ed: Editor; rec: Record_; 
       <MoveSettings scenes={rec.scenes} />
       <h3><Icon name="screen" size={14} /> Picture</h3>
       <>
-              <Line title="Output resolution" hint="The largest picture that is written. A smaller source keeps its size.">
+              <Line title="Output resolution" hint={`The largest picture that is written. A smaller source keeps its size. ${EFFECTS.size}`}>
                 <Select label="Output resolution" value={String(s.size)} options={SIZES.map((v) => [String(v), sizeName(v)] as const)} onChange={(v) => set({ size: SIZES.find((x) => String(x) === v) })} />
               </Line>
-              <Line title="Frames a second" hint="60 for movement and games, 30 for smaller files. 24 looks like a film, 50 fits TV in Europe and India.">
+              <Line title="Frames a second" hint={`${EFFECTS.fps} 50: for TV in Europe and India.`}>
                 <Segmented label="Frames a second" options={FRAMES.map(String)} value={String(s.fps)} onChange={(v) => set({ fps: FRAMES.find((x) => String(x) === v) })} />
               </Line>
               <Line title="Quality" hint={QUALITIES.find(([id]) => id === s.quality)![2]}>
                 <Segmented label="Quality" options={QUALITIES.map(([id]) => id)} value={s.quality} render={(v) => QUALITIES.find(([id]) => id === v)![1]} onChange={(quality) => set({ quality })} />
               </Line>
-              {s.quality === 'custom' && <Line title="Amount" hint="For each picture. 25 is sharp for Full HD with 60 frames."><NumField label="Megabits a second" unit="Mbit/s" min={LEAST} max={MOST} value={s.mbit} onChange={(mbit) => set({ mbit })} /></Line>}
-              <Line title="Encoder" hint="Automatic uses the graphics card when it can, so your other programs stay fast. Choose the processor only when a recording has faults.">
+              <Line title="Bitrate" hint={`Now about ${spaceForHour(mbit)} for an hour at most, for each picture. ${EFFECTS.bits} A number of your own sets the quality to Custom.`}><NumField label="Megabits a second" unit="Mbit/s" min={LEAST} max={MOST} value={mbit} onChange={(next) => set({ mbit: next, quality: 'custom' })} /></Line>
+              <Line title="Bits over time" hint={EFFECTS.steady}>
+                <Segmented label="Bits over time" options={['variable', 'constant']} value={s.steady ? 'constant' : 'variable'} render={(v) => (v === 'constant' ? 'Always the same' : 'As needed')} onChange={(v) => set({ steady: v === 'constant' })} />
+              </Line>
+              <Line title="Whole picture every" hint={EFFECTS.whole}>
+                <Segmented label="Seconds between whole pictures" options={WHOLES.map(String)} value={String(s.whole)} render={(v) => `${v} s`} onChange={(v) => set({ whole: WHOLES.find((x) => String(x) === v) })} />
+              </Line>
+              <Line title="Encoder" hint={`Automatic uses the graphics card when it can. ${EFFECTS.encoder}`}>
                 <Segmented label="Encoder" options={['auto', 'processor']} value={s.encoder} render={(v) => (v === 'auto' ? 'Automatic' : 'Processor')} onChange={(encoder) => set({ encoder })} />
               </Line>
-              <Line title="Camera resolution" hint="For every camera without a size of its own in the list of sources.">
+              <Line title="Camera resolution" hint={`For every camera without a size of its own. ${EFFECTS.camera}`}>
                 <Segmented label="Camera resolution" options={CAMERAS.map(String)} value={String(s.camera)} render={(v) => sizeName(Number(v))} onChange={(v) => set({ camera: CAMERAS.find((x) => String(x) === v) })} />
               </Line>
               {desktop && <Line title="Mouse pointer" hint="Shows it in recordings of a screen or window.">{on('pointer', 'Mouse pointer')}</Line>}
@@ -61,10 +71,16 @@ export function RecordSettings({ ed, rec, bundle }: { ed: Editor; rec: Record_; 
       <Files rec={rec} />
       <h3><Icon name="sound" size={14} /> Sound</h3>
       <>
-              <Line title="Sound quality" hint="For each sound. All are written with 48 kHz.">
+              <Line title="Sound quality" hint={EFFECTS.sound}>
                 <Select label="Sound quality" value={String(s.sound)} options={SOUNDS.map((v) => [String(v), `${v} kbit/s`] as const)} onChange={(v) => set({ sound: SOUNDS.find((x) => String(x) === v) })} />
               </Line>
               <Line title="Less noise in microphones" hint="Takes out a fan or a hum. Music can suffer.">{on('noise', 'Less noise in microphones')}</Line>
+              {s.noise && <Line title="Way of less noise" hint="The browser: light. AI fast: RNNoise, part of the app. AI best: DeepFilterNet, the cleanest, downloaded once (34 MB). Also for live streams.">
+                <Segmented label="Way of less noise" options={['browser', 'ai', 'best'] as const} value={s.noiseBy} render={(v) => ({ browser: 'Browser', ai: 'AI fast', best: 'AI best' })[v]} onChange={(noiseBy) => set({ noiseBy })} />
+              </Line>}
+              <Line title="Find people with" hint="For effects that need the person, in recordings and live streams. Best has finer edges and is downloaded once (7 MB), but it needs more of the computer.">
+                <Segmented label="Find people with" options={['fast', 'best'] as const} value={s.peopleBy} render={(v) => (v === 'fast' ? 'Fast' : 'Best')} onChange={(peopleBy) => set({ peopleBy })} />
+              </Line>
               <Line title="No echo in microphones" hint="Takes out what your speakers play. Not needed with headphones.">{on('echo', 'No echo in microphones')}</Line>
               <Line title="Even loudness" hint="Makes quiet words louder and loud ones quieter.">{on('level', 'Even loudness')}</Line>
             </>

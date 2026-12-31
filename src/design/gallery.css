@@ -7,3 +7,4 @@
 .gal__colors { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-8); }
 .gal__colors div { display: flex; align-items: center; gap: var(--space-8); font-size: var(--type-small); }
 .gal__colors i { flex-shrink: 0; width: 28px; height: 28px; border-radius: var(--radius); box-shadow: 0 0 0 1px var(--line-strong); }
+.gal__keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); grid-auto-rows: 84px; gap: var(--space-6); }

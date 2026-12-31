@@ -16,6 +16,7 @@ const { setUpChat } = require('./chat.cjs');
 const { setUpStudio } = require('./studio.cjs');
 const { setUpPlugins } = require('./plugins.cjs');
 const { setUpRemote } = require('./remote.cjs');
+const { setUpDesk } = require('./desk.cjs');
 const { setUpUpdates } = require('./update.cjs');
 
 const DIST = path.join(__dirname, '..', 'dist');
@@ -32,12 +33,15 @@ const capture = setUpCapture();
 require('./system.cjs').setUpSystem();
 const { addExport, setUpRecentExports } = require('./recentExports.cjs');
 setUpRecentExports();
+require('./tinyasr.cjs').setUpTinyAsr();
+require('./aimodels.cjs').setUpAiModels();
 const live = setUpLive();
 setUpChat();
 const studio = setUpStudio(() => win);
 const plugins = setUpPlugins({ getWin: () => win, studio, busy: () => live.running() || !!recordings?.running() });
 const pages = setUpPages(plugins.isPage);
 const remote = setUpRemote({ getWin: () => win, studio });
+const desk = setUpDesk({ getWin: () => win, studio, folder: DIST });
 setUpUpdates({ getWin: () => win, busy: () => live.running() || !!recordings?.running() || [...saves.values()].some((s) => s.handle) });
 
 function createWindow() {
@@ -241,6 +245,7 @@ app.on('will-quit', () => {
   pages.close();
   plugins.close();
   remote.close();
+  desk.close();
   for (const { handle, part } of saves.values()) {
     if (!handle) continue;
     try { fs.closeSync(handle.fd); fs.rmSync(part, { force: true }); } catch { /* nothing more to do while closing */ }

@@ -67,3 +67,21 @@ test('a restart waits for a stream, a recording or an export', async () => {
   assert.equal(updates.install(), true);
   assert.equal(did.installs, 1);
 });
+
+test('a look by hand says what it found', async () => {
+  const { updater, updates } = make();
+  assert.equal(await updates.check(), 'newest');
+  const fail = (e: object) => { updater.checkForUpdates = async () => { throw Object.assign(new Error('no'), e); }; };
+  fail({ code: 'ERR_INTERNET_DISCONNECTED' });
+  assert.equal(await updates.check(), 'offline');
+  fail({ code: 'ERR_UPDATER_NO_PUBLISHED_VERSIONS' });
+  assert.equal(await updates.check(), 'nothing');
+  fail({ code: 'ERR_XML_MISSED_ELEMENT' });
+  assert.equal(await updates.check(), 'nothing', 'the list of releases is empty');
+  fail({ statusCode: 404 });
+  assert.equal(await updates.check(), 'nothing');
+  updater.checkForUpdates = async () => { updater.emit('update-available', { version: '2.0.0' }); };
+  assert.equal(await updates.check(), 'newer');
+  await updates.download();
+  assert.equal(await updates.check(), 'newer', 'a download goes on');
+});

@@ -23,9 +23,9 @@ const known = new Map<string, Promise<Way | null>>();
 /** Codec strings that fit every size up to 4K with 60 frames. */
 const FULL = { hevc: 'hvc1.1.6.L153.B0', av1: 'av01.0.13M.08', vp9: 'vp09.00.51.08' } as const;
 /** How this computer can record a picture of this size. The encoder of the graphics card comes first, because it leaves the processor to the other programs. A chosen codec comes before H.264, and H.264 is there when the computer does not have it. */
-export function wayFor(width: number, height: number, fps: number, bits: number, encoder: 'auto' | 'processor' = 'auto', codec: 'auto' | 'hevc' | 'av1' | 'vp9' = 'auto'): Promise<Way | null> {
+export function wayFor(width: number, height: number, fps: number, bits: number, encoder: 'auto' | 'processor' = 'auto', codec: 'auto' | 'hevc' | 'av1' | 'vp9' = 'auto', steady = false): Promise<Way | null> {
   const [w, h] = [width & ~1, height & ~1];
-  const key = `${w} ${h} ${fps} ${bits} ${encoder} ${codec}`;
+  const key = `${w} ${h} ${fps} ${bits} ${encoder} ${codec} ${steady}`;
   let way = known.get(key);
   const hardware = encoder === 'auto' ? 'prefer-hardware' : 'prefer-software';
   if (!way) known.set(key, way = (async () => {
@@ -37,7 +37,7 @@ export function wayFor(width: number, height: number, fps: number, bits: number,
       { codec: 'vp8', full: 'vp8', hardware: 'no-preference' },
     ];
     for (const x of ways) {
-      const { supported } = await VideoEncoder.isConfigSupported({ codec: x.full, width: w, height: h, framerate: fps, bitrate: bits, hardwareAcceleration: x.hardware }).catch(() => ({ supported: false }));
+      const { supported } = await VideoEncoder.isConfigSupported({ codec: x.full, width: w, height: h, framerate: fps, bitrate: bits, bitrateMode: steady ? 'constant' : 'variable', hardwareAcceleration: x.hardware }).catch(() => ({ supported: false }));
       if (supported) return x;
     }
     return null;
@@ -70,10 +70,12 @@ export interface Exact {
   from?: number;
   /** Seconds between two whole pictures. */
   whole?: number;
+  /** The same bits all the time. */
+  steady?: boolean;
 }
 
 /** The same as `startRecording`, with exact times. Its second 0 is `from`, on the clock of the recording. */
-export function startExact(stream: MediaStream, about: Omit<RecordInfo, 'type' | 'sound'>, { clock, way, bits, fps, size, from, whole = 2 }: Exact, ended?: (why?: string) => void): Recording {
+export function startExact(stream: MediaStream, about: Omit<RecordInfo, 'type' | 'sound'>, { clock, way, bits, fps, size, from, whole = 2, steady }: Exact, ended?: (why?: string) => void): Recording {
   const video = way ? stream.getVideoTracks()[0] : undefined;
   const audio = stream.getAudioTracks()[0];
   const mp4 = way?.codec === 'avc' || way?.codec === 'hevc' || way?.codec === 'av1';
@@ -93,7 +95,7 @@ export function startExact(stream: MediaStream, about: Omit<RecordInfo, 'type' |
     format: mp4 ? new Mp4OutputFormat({ fastStart: 'fragmented', minimumFragmentDuration: 1 }) : new WebMOutputFormat({ appendOnly: true }),
     target: new AppendOnlyStreamTarget(new WritableStream({ write: (data) => { file.add(data.slice()); } })),
   });
-  const pictures = video && new VideoSampleSource({ codec: way!.codec, fullCodecString: way!.full, quality: new Quality({ bitrate: bits, bitrateMode: 'variable' }), hardwareAcceleration: way!.hardware, latencyMode: mp4 ? 'quality' : 'realtime', keyFrameInterval: whole, sizeChangeBehavior: 'contain', ...(size && { transform: { width: size[0], height: size[1] } }) });
+  const pictures = video && new VideoSampleSource({ codec: way!.codec, fullCodecString: way!.full, quality: new Quality({ bitrate: bits, bitrateMode: steady ? 'constant' : 'variable' }), hardwareAcceleration: way!.hardware, latencyMode: mp4 ? 'quality' : 'realtime', keyFrameInterval: whole, sizeChangeBehavior: 'contain', ...(size && { transform: { width: size[0], height: size[1] } }) });
   const sounds = audio && new AudioSampleSource({ codec: 'opus', quality: new Quality({ bitrate: readSettings().sound * 1000 }) });
   if (pictures) output.addVideoTrack(pictures, { frameRate: undefined });
   if (sounds) output.addAudioTrack(sounds);

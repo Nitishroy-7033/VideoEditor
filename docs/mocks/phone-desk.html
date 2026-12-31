@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Phone desk mock</title>
+<style>/* Design tokens: the only file with raw colors, font sizes, corners and shadows.
+   Everything else uses var(--name). The meaning of each token is in DESIGN.md. `npm run check:design` guards this. */
+:root {
+  /* ---------- Surfaces, from the back to the front ---------- */
+  --app: #131414;        /* behind the panels */
+  --inset: #1a1b1b;      /* fields, tracks, anything pressed in */
+  --panel: #262727;      /* panels, menus, dialogs */
+  --panel-head: #2c2d2d; /* the head strip of a panel */
+  --raised: #373838;     /* hover, the chosen row or tab */
+  --line: #3a3b3b;       /* borders and dividers */
+  --line-strong: #565757;
+
+  /* ---------- Text ---------- */
+  --text: #f4f4f4;
+  --text-2: #b0b1b1;     /* labels, icons */
+  --text-3: #929393;     /* units, captions, placeholders */
+  --ink: #161616;        /* text on a light or bright color */
+  --ink-light: #ffffff;  /* text on a dark color or on a picture */
+
+  /* ---------- Meaning ---------- */
+  --accent: #e0b65a;     /* gold: playhead, selection, highlights. Set by Settings > Appearance */
+  --on-accent: #161616;
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --primary: #ffffff;    /* the one main button of a view */
+  --primary-hover: #dcdddd;
+  --on-primary: var(--ink); /* text on the main button */
+  --value: #2d9cf0;      /* the filled part of sliders and progress */
+  --ok: #34c759;         /* switched on, saved, ready */
+  --warn: #ffb800;       /* notices that need a look */
+  --bad: #ff6a80;        /* errors and deleting, as text or icon */
+  --bad-fill: #d32f50;   /* errors and deleting, as a surface under light text */
+
+  /* ---------- Clips and layers ---------- */
+  --clip-video: #3d4752;
+  --clip-audio: #247a48;
+  --clip-text: #21689f;
+  --clip-effect: #7a4fae;
+  --kind-video: #8fb4d9;
+  --kind-audio: #5fd18b;
+  --kind-text: #62b4f2;
+  --kind-effect: #bd96ee;
+  --clip-chapter: #285e5c; /* chapters for YouTube: a lane under the layers, not in the video */
+  --kind-chapter: #6fd3cf;
+
+  /* ---------- On top of pictures ---------- */
+  --stage: #0b0c0c;
+  --shade: rgba(0, 0, 0, .45);
+  --shade-strong: rgba(0, 0, 0, .7);
+  --tint-1: rgba(255, 255, 255, .04);
+  --tint-2: rgba(255, 255, 255, .12);
+  --tint-3: rgba(255, 255, 255, .5);
+  --wave: rgba(255, 255, 255, .7);
+  --backdrop: rgba(0, 0, 0, .55);
+
+  /* ---------- Color scales of special sliders, wheels and meters ---------- */
+  --scale-temp: linear-gradient(90deg, #3d8bff, #e8e8e8 50%, #ffb340);
+  --scale-tint: linear-gradient(90deg, #3fdc8f, #e8e8e8 50%, #e64fe0);
+  --scale-hue: linear-gradient(90deg, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);
+  --scale-shade: linear-gradient(0deg, #000000, transparent), linear-gradient(90deg, #ffffff, transparent); /* over the pure color in the color picker */
+  --scale-wheel: conic-gradient(from 90deg, #ff4d4d, #ff4dff, #4d4dff, #4dffff, #4dff4d, #ffff4d, #ff4d4d);
+  --channel-red: #ff5f5f;   /* lines and values that belong to one channel */
+  --channel-green: #4cd47a;
+  --channel-blue: #5b9dff;
+  --scale-level: linear-gradient(to top, #34c759 0 62%, #ffb800 80%, #ff5470 96%);
+
+  /* ---------- Type ---------- */
+  --font: 'Inter Variable', Inter, system-ui, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', Consolas, monospace;
+  --type-caption: 10px;  /* capital captions, clip names, units */
+  --type-small: 11px;    /* hints, values */
+  --type-body: 12px;     /* labels, buttons, menus: the normal size */
+  --type-title: 13px;    /* panel titles */
+  --type-head: 16px;     /* dialog titles */
+  --type-large: 20px;    /* one short message over the whole window */
+  --type-display: clamp(26px, 3.6vw, 44px); /* the headline of one part of the website (site.html), and of the installer (setup.html) */
+  --type-hero: clamp(40px, 7.5vw, 92px);    /* the first headline of the website */
+  --track-caption: .08em;
+
+  /* ---------- Space ---------- */
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-6: 6px;
+  --space-8: 8px;
+  --space-10: 10px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-48: 48px;
+  --space-64: 64px;      /* around a part of the website */
+  --window-gap: 8px;     /* between the panels of a screen. Settings > Appearance changes it */
+
+  /* ---------- Heights of controls ---------- */
+  --control-s: 24px;
+  --control: 28px;
+  --control-l: 32px;
+  --control-xl: 40px;
+  --touch: 44px;
+
+  /* ---------- Corners ---------- */
+  --radius-xs: calc(2px * var(--round, 1));      /* slider thumbs, markers */
+  --radius-s: calc(4px * var(--round, 1));       /* tags, small buttons */
+  --radius: calc(6px * var(--round, 1));         /* controls, rows, clips */
+  --radius-l: calc(10px * var(--round, 1));      /* panels, menus */
+  --radius-xl: calc(14px * var(--round, 1));     /* dialogs, sheets */
+  --radius-pill: 999px;
+
+  /* ---------- Depth ---------- */
+  --shadow-panel: inset 0 1px 0 rgba(255, 255, 255, .04);
+  --shadow-thumb: 0 0 0 1px rgba(0, 0, 0, .55), 0 1px 3px rgba(0, 0, 0, .5);
+  --shadow-pop: inset 0 1px 0 rgba(255, 255, 255, .04), 0 12px 32px rgba(0, 0, 0, .55);
+  --shadow-clip: inset 0 0 0 1px rgba(255, 255, 255, .1);
+
+  /* ---------- Movement ---------- */
+  --fast: .12s;
+  --normal: .2s;
+  --slow: .32s;
+  --ease: cubic-bezier(.3, 0, .2, 1);
+  --ease-pop: cubic-bezier(.3, 1.35, .5, 1);
+
+  color-scheme: dark;
+}
+
+/* The other backgrounds of Settings > Look. Surfaces change, and on grey the texts are lighter so they stay readable. */
+:root[data-tone='black'] { --app: #000000; --inset: #0b0b0b; --panel: #151616; --panel-head: #1b1c1c; --raised: #292a2a; --line: #2b2c2c; --line-strong: #4a4b4b; }
+:root[data-tone='grey'] { --app: #202121; --inset: #262727; --panel: #323333; --panel-head: #383939; --raised: #454646; --line: #484949; --line-strong: #666767; --text-2: #c0c1c1; --text-3: #a9aaaa; --bad: #ff8a9c; }
+:root[data-tone='light'] { color-scheme: light; --app: #dfe1e4; --inset: #eef0f2; --panel: #fbfbfc; --panel-head: #f3f4f6; --raised: #e4e6e9; --line: #d3d6da; --line-strong: #aeb2b8; --text: #17181a; --text-2: #46494e; --text-3: #63676d; --primary: #1d1f22; --primary-hover: #3a3d42; --on-primary: #ffffff; --value: #1677d2; --ok: #1f9d47; --warn: #b07a00; --bad: #c8243f; }
+:root[data-tone='blue'] { --app: #0c1119; --inset: #121924; --panel: #1b2431; --panel-head: #212b39; --raised: #2d394a; --line: #303d4f; --line-strong: #4c5c73; }
+
+/* The phone layout is held closer to a finger than to a mouse: larger text. */
+:root:has(.mb, .home--phone) { --type-caption: 11px; --type-small: 12px; --type-body: 13px; --type-title: 15px; }
+</style>
+<style>
+*{box-sizing:border-box}body{margin:0;background:var(--app);color:var(--text);font:var(--type-title)/1.4 var(--font);min-height:100dvh}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.top{display:flex;gap:var(--space-8);align-items:center;flex-wrap:wrap;padding:var(--space-12);border-bottom:1px solid var(--line)}.top b{margin-right:auto}
+.seg{display:flex;background:var(--inset);border-radius:var(--radius);padding:2px}.seg button{padding:6px 12px;border-radius:var(--radius)}.seg .on{background:var(--raised)}
+.btn{padding:0 14px;min-height:36px;border-radius:var(--radius);background:var(--raised)}.btn.main{background:var(--primary);color:var(--on-primary);font-weight:600}
+main{display:grid;place-items:center;padding:var(--space-24)}
+.phone{border:8px solid var(--inset);outline:1px solid var(--line-strong);border-radius:32px;overflow:hidden;background:var(--app);display:flex;flex-direction:column;position:relative}
+.phone.p{width:376px;height:760px}.phone.l{width:860px;height:404px}
+.bar{display:flex;align-items:center;gap:8px;padding:6px 10px;height:48px;flex:none}.bar span{margin-right:auto;color:var(--text-2);display:flex;gap:8px;align-items:center}.dot{width:8px;height:8px;border-radius:50%;background:var(--ok)}
+.grid{flex:1;display:grid;gap:8px;padding:0 8px 8px;position:relative;touch-action:none;min-height:0}.p .grid{grid-template:repeat(8,minmax(0,1fr))/repeat(4,minmax(0,1fr))}.l .grid{grid-template:repeat(4,minmax(0,1fr))/repeat(8,minmax(0,1fr))}
+.cell{border:1px dashed var(--line);border-radius:var(--radius-l)}
+.t{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius-l);position:relative;overflow:hidden;display:flex;flex-direction:column;min-width:0;min-height:0;user-select:none}
+.t.key{align-items:center;justify-content:center;text-align:center;gap:4px;padding:6px;width:100%;font-weight:500}.t.key small{color:var(--text-2);font-size:11px;font-weight:400}.t.key:active{background:var(--raised)}
+.t.on{border:2px solid var(--accent);background:var(--raised)}.t.muted,.t.air{background:var(--bad-fill);border-color:var(--bad)}.t.muted small,.t.air small{color:var(--ink-light)}
+.hold::after{content:'';position:absolute;inset:auto 0 0 0;height:5px;background:var(--primary);transform:scaleX(0);transform-origin:left}.hold.press::after{transform:none;transition:transform 1s linear}
+.t h4{margin:0;padding:6px 10px;font-size:11px;color:var(--text-2);background:var(--panel-head);font-weight:500}.body{flex:1;overflow:auto;padding:8px 10px;min-height:0}
+.pic{flex:1;background:var(--stage);display:grid;place-items:center;font-size:20px;min-height:0;position:relative}.pic i{position:absolute;right:8px;bottom:8px;width:24%;height:34%;background:var(--clip-video);border-radius:6px;display:grid;place-items:center;font:11px var(--font)}
+.mix{display:grid;grid-template-columns:64px 1fr 44px;align-items:center;gap:8px;margin-bottom:4px}.p .mix{grid-template-columns:1fr 52px}.p .mix input{grid-area:2/1/3/3;min-height:28px}.mix input{width:100%;accent-color:var(--value)}.mix button{min-height:36px;border-radius:var(--radius);background:var(--raised);font-size:11px}.mix .m{background:var(--bad-fill)}
+.all{display:grid;grid-template-columns:repeat(auto-fit,minmax(56px,1fr));gap:6px;height:100%}.all button{background:var(--inset);border:1px solid var(--line);border-radius:var(--radius);min-height:36px}.all .on{border:2px solid var(--accent);background:var(--raised)}
+.time{font:600 20px var(--font-mono)}.msg{margin:0 0 6px}.msg b{color:var(--kind-text)}
+.edit .t{cursor:grab}.edit .t *{pointer-events:none}.edit .t .x,.edit .t .r{pointer-events:auto}
+.x,.r{display:none;position:absolute;z-index:3;width:26px;height:26px;background:var(--shade-strong);color:var(--ink-light);border-radius:0 0 0 10px;place-items:center;font-size:18px}.x{top:0;right:0}.r{bottom:0;right:0;border-radius:10px 0 0 0;cursor:nwse-resize;touch-action:none}.edit .x,.edit .r{display:grid}
+.drag{opacity:.75;z-index:5;box-shadow:var(--shadow-pop)}
+.sheet{position:absolute;inset:auto 0 0 0;background:var(--panel);border-top:1px solid var(--line);border-radius:14px 14px 0 0;padding:12px;z-index:9;max-height:75%;overflow:auto}.sheet div{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:8px;margin-top:8px}.sheet button{min-height:44px;background:var(--raised);border-radius:var(--radius);text-align:left;padding:6px 12px}
+.note{position:absolute;left:50%;transform:translateX(-50%);bottom:16px;background:var(--raised);border:1px solid var(--line-strong);border-radius:var(--radius);padding:8px 14px;z-index:10;white-space:nowrap;font-size:12px}
+.pc{width:min(820px,100%);background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px}.row{display:flex;gap:16px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}.row p{margin:2px 0 0;color:var(--text-2);font-size:12px}.row>div:first-child{flex:1;min-width:220px}.qr{width:120px;height:120px;background:var(--ink-light);border-radius:8px;display:grid;place-items:center;color:var(--ink);font-size:11px;text-align:center}
+.ask{border:1px solid var(--accent);border-radius:10px;padding:16px;margin-top:16px}.ask strong{font:600 26px var(--font-mono);letter-spacing:.15em}[hidden]{display:none!important}
+@media(max-width:700px),(max-height:480px){.top{display:none}main{padding:0;display:block}.phone.p,.phone.l{width:100vw;height:100dvh;border:0;outline:0;border-radius:0}}
+</style></head><body>
+<header class="top"><b>Phone desk · mock</b><div class="seg" id="views"><button data-v="phone" class="on">On the phone</button><button data-v="pc">On the computer</button></div><div class="seg" id="turn"><button data-o="p" class="on">Upright</button><button data-o="l">On its side</button></div></header>
+<main><section id="phone" class="phone p"><div class="bar"><span><i class="dot"></i>Connected</span><button class="btn" id="add" hidden>Add</button><button class="btn" id="reset" hidden>Start layout</button><button class="btn" id="mode">Edit</button></div><div class="grid" id="grid"></div><div class="sheet" id="sheet" hidden></div><div class="note" id="note" role="status" hidden></div></section>
+<section id="pc" class="pc" hidden><h2 style="margin:0;font-size:16px">Settings · Phone desk</h2>
+<div class="row"><div><b>Phone desk</b><p>Control scenes, sound and the stream from a phone in your network. Off until you switch it on.</p></div><button class="btn main">On</button></div>
+<div class="row"><div><b>Connect a phone</b><p>Put the phone in the same Wi-Fi and scan the code. It works once, for 2 minutes.</p><p style="font-family:var(--font-mono)">http://192.168.1.20:4466</p></div><div class="qr">QR code<br>(example)</div></div>
+<div class="row"><div><b>Pixel 8</b><p>Allowed on 31 December. Connected now.</p></div><button class="btn" onclick="this.closest('.row').remove()">Remove</button></div>
+<div class="row"><div><b>Layout</b><p>Changes show on the phone at once.</p></div><button class="btn" id="pcedit">Edit the layout</button></div>
+<div class="ask" id="ask"><b>Allow this phone?</b><p>"iPhone" in your network wants to control OneClick. Check that the phone shows the same number.</p><strong>4827</strong><p><button class="btn" onclick="ask.hidden=true">Refuse</button> <button class="btn main" onclick="ask.hidden=true">Allow</button></p></div></section></main>
+<script>
+const $=i=>document.getElementById(i),START={p:[['picture',0,0,4,2],['status',0,2,4,1],['scenes',0,3,4,1],['mic',0,4,1,1],['cam',1,4,1,1],['pause',2,4,1,1],['mark',3,4,1,1],['mixer',0,5,2,2],['chat',2,5,2,2],['live',0,7,2,1],['rec',2,7,2,1]],l:[['picture',0,0,3,2],['status',0,2,3,1],['live',0,3,2,1],['rec',2,3,1,1],['scenes',3,0,3,1],['mic',3,1,1,1],['cam',4,1,1,1],['mark',5,1,1,1],['mixer',3,2,3,2],['chat',6,0,2,4]]};
+const NAMES={scenes:'All scenes',scene:'One scene',mic:'Mute microphone',cam:'Hide camera',live:'Go live',rec:'Record',pause:'Pause',mark:'Mark a moment',mixer:'Sound mixer',status:'Status and time',picture:'Live picture',chat:'Live chat'};
+const SIZE={picture:[2,2],mixer:[2,2],chat:[2,2],status:[2,1],scenes:[2,1]};
+const fresh=o=>START[o].map(([kind,x,y,w,h],i)=>({id:o+i,kind,x,y,w,h}));let lay={p:fresh('p'),l:fresh('l')},o='p',edit=false,n=99;
+const S={scene:'Screen',mic:false,cam:true,live:0,rec:0,pause:false,vol:{Mic:70,Computer:45},off:{}};const SC=['Screen','Camera','Break','Code'];
+const clock=t=>t?new Date(Date.now()-t).toISOString().slice(11,19):'00:00:00',say=t=>{$('note').textContent=t;$('note').hidden=false;clearTimeout(say.t);say.t=setTimeout(()=>$('note').hidden=true,1800)};
+const key=(c,a,b,hold)=>`<button class="t key ${c} ${hold?'hold':''}"><span>${a}</span>${b?`<small>${b}</small>`:''}`;
+const DRAW={scenes:()=>`<div class="t"><h4>Scenes</h4><div class="body"><div class="all">${SC.map(s=>`<button data-s="${s}" class="${s===S.scene?'on':''}">${s}</button>`).join('')}</div></div>`,scene:()=>key(S.scene==='Break'?'on':'','Break',S.scene==='Break'?'On air':'Scene'),mic:()=>key(S.mic?'muted':'','Mic',S.mic?'Muted':'On'),cam:()=>key(S.cam?'':'muted','Camera',S.cam?'Shown':'Hidden'),pause:()=>key(S.pause?'on':'','Pause',S.pause?'Paused':'Off'),mark:()=>key('','Mark',''),live:()=>key(S.live?'air':'',S.live?'End stream':'Go live','Hold 1 second',1),rec:()=>key(S.rec?'air':'',S.rec?'Stop':'Record','Hold 1 second',1),
+mixer:()=>`<div class="t"><h4>Sound</h4><div class="body">${Object.keys(S.vol).map(k=>`<div class="mix"><span>${k}</span><input type="range" aria-label="${k}" data-r="${k}" value="${S.vol[k]}"><button data-m="${k}" class="${S.off[k]?'m':''}">${S.off[k]?'Muted':'On'}</button></div>`).join('')}</div>`,
+status:()=>`<div class="t"><h4>${S.live?'Live':S.rec?'Recording':'Ready'}</h4><div class="body" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><span class="time">${clock(S.live||S.rec)}</span><small>${S.live?'60 frames · 0 lost':'Not live'}</small></div>`,
+picture:()=>`<div class="t"><div class="pic">${S.scene}${S.cam&&S.scene!=='Break'?'<i>Camera</i>':''}</div>`,chat:()=>`<div class="t"><h4>Chat</h4><div class="body"><p class="msg"><b>Asha</b> Hello from Pune</p><p class="msg"><b>Leo</b> The text is very sharp today</p><p class="msg"><b>Mina</b> Which editor is this?</p></div>`};
+function draw(){const g=$('grid'),[C,R]=o==='p'?[4,8]:[8,4];$('phone').className=`phone ${o} ${edit?'edit':''}`;$('add').hidden=$('reset').hidden=!edit;$('mode').textContent=edit?'Done':'Edit';g.innerHTML='';
+if(edit)for(let y=0;y<R;y++)for(let x=0;x<C;x++){const c=document.createElement('i');c.className='cell';c.style.gridArea=`${y+1}/${x+1}`;g.append(c)}
+for(const t of lay[o]){const b=document.createElement('template'),raw=DRAW[t.kind]();b.innerHTML=raw+(edit?`<span class="x" role="button" aria-label="Remove">×</span><span class="r">⤡</span>`:'')+(raw.startsWith('<button')?'</button>':'</div>');const e=b.content.firstElementChild;e.dataset.id=t.id;e.style.gridArea=`${t.y+1}/${t.x+1}/span ${t.h}/span ${t.w}`;g.append(e)}}
+const hits=(a,skip)=>lay[o].filter(b=>b!==skip&&a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h);
+$('grid').addEventListener('pointerdown',e=>{const el=e.target.closest('.t');if(!el)return;const t=lay[o].find(x=>x.id===el.dataset.id);
+if(!edit){if(['live','rec'].includes(t.kind)){el.classList.add('press');const k=setTimeout(()=>{S[t.kind]=S[t.kind]?0:Date.now();draw();say(t.kind==='live'?(S.live?'You are live':'The stream ended'):(S.rec?'Recording':'Recording saved'))},1000);const up=()=>{clearTimeout(k);el.classList.remove('press');removeEventListener('pointerup',up);removeEventListener('pointercancel',up)};addEventListener('pointerup',up);addEventListener('pointercancel',up)}return}
+if(e.target.closest('.x')){lay[o]=lay[o].filter(x=>x!==t);return draw()}
+e.preventDefault();const size=!!e.target.closest('.r'),[C,R]=o==='p'?[4,8]:[8,4],r=$('grid').getBoundingClientRect(),cw=r.width/C,ch=r.height/R,sx=e.clientX,sy=e.clientY,was={...t};el.classList.add('drag');let to={...t};
+const move=v=>{const dx=Math.round((v.clientX-sx)/cw),dy=Math.round((v.clientY-sy)/ch);if(size){to={...was,w:Math.max(1,Math.min(C-was.x,was.w+dx)),h:Math.max(1,Math.min(R-was.y,was.h+dy))};el.style.gridArea=`${to.y+1}/${to.x+1}/span ${to.h}/span ${to.w}`}else{to={...was,x:Math.max(0,Math.min(C-was.w,was.x+dx)),y:Math.max(0,Math.min(R-was.h,was.y+dy))};el.style.transform=`translate(${v.clientX-sx}px,${v.clientY-sy}px)`}};
+const up=()=>{removeEventListener('pointermove',move);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);const h=hits(to,t);if(!h.length)Object.assign(t,to);else if(!size&&h.length===1&&h[0].w===t.w&&h[0].h===t.h){Object.assign(h[0],{x:was.x,y:was.y});Object.assign(t,{x:to.x,y:to.y,...(h[0].x===to.x&&h[0].y===to.y?{}:{})});if(hits(t,t).length||hits(h[0],h[0]).length){say('No room here')}}else say('No room here');draw()};addEventListener('pointermove',move);addEventListener('pointerup',up);addEventListener('pointercancel',up)});
+$('grid').addEventListener('click',e=>{if(edit)return;const s=e.target.closest('[data-s]'),m=e.target.closest('[data-m]'),el=e.target.closest('.t');if(s)S.scene=s.dataset.s;else if(m)S.off[m.dataset.m]=!S.off[m.dataset.m];else if(el){const k=lay[o].find(x=>x.id===el.dataset.id).kind;if(k==='mic')S.mic=!S.mic;else if(k==='cam')S.cam=!S.cam;else if(k==='pause')S.pause=!S.pause;else if(k==='scene')S.scene='Break';else if(k==='mark')say('Marked');else return}else return;draw()});
+$('grid').addEventListener('input',e=>{if(e.target.dataset.r)S.vol[e.target.dataset.r]=+e.target.value});
+$('mode').onclick=()=>{edit=!edit;$('sheet').hidden=true;draw()};$('reset').onclick=()=>{lay[o]=fresh(o);draw()};
+$('add').onclick=()=>{const s=$('sheet');s.hidden=!s.hidden;s.innerHTML='<b>Add a part</b><div>'+Object.entries(NAMES).map(([k,v])=>`<button data-k="${k}">${v}</button>`).join('')+'</div>'};
+$('sheet').onclick=e=>{const k=e.target.dataset.k;if(!k)return;const [C,R]=o==='p'?[4,8]:[8,4];for(const [w,h] of [SIZE[k]??[1,1],[1,1]])for(let y=0;y<=R-h;y++)for(let x=0;x<=C-w;x++){const t={id:'n'+n++,kind:k,x,y,w,h};if(!hits(t).length){lay[o].push(t);$('sheet').hidden=true;return draw()}}say('No room. Remove a part or make one smaller')};
+const turn=v=>{o=v;for(const b of $('turn').children)b.classList.toggle('on',b.dataset.o===v);draw()},view=v=>{for(const b of $('views').children)b.classList.toggle('on',b.dataset.v===v);$('phone').hidden=v!=='phone';$('pc').hidden=v!=='pc';$('turn').hidden=v!=='phone'};
+$('turn').onclick=e=>e.target.dataset.o&&turn(e.target.dataset.o);$('views').onclick=e=>e.target.dataset.v&&view(e.target.dataset.v);$('pcedit').onclick=()=>{view('phone');edit=true;draw()};
+const small=matchMedia('(max-width:700px),(max-height:480px)'),fit=()=>{if(small.matches)turn(innerWidth>innerHeight?'l':'p')};addEventListener('resize',fit);turn('p');fit();setInterval(()=>{if(S.live||S.rec)for(const e of document.querySelectorAll('.time'))e.textContent=clock(S.live||S.rec)},500);
+</script></body></html>

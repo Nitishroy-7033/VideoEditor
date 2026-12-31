@@ -48,7 +48,7 @@ The clip comes in the same package, with `creatorcam.json` as `{ format: 1, app:
 
 ## Live cameras
 
-WebRTC, `src/editor/liveTools.ts` here and `StreamOut.kt` on the phone. The phone sends its offer as `live:{"id","name","offer"}`, the answer comes back in the same reply. So no website and no internet is needed. Over the data channel OneClick sends `onAir`, `facing` and `bye`.
+WebRTC, `src/editor/liveTools.ts` here and `StreamOut.kt` on the phone. The phone sends its offer as `live:{"id","name","offer"}`, the answer comes back in the same reply. So no website and no internet is needed. Over the data channel OneClick sends `preview` at once, `onAir` while it records or streams, `facing` and `bye`.
 Each phone is recorded with `MediaRecorder` as VP9. H.264 was tried: the encoder of the computer sometimes gives a file without a picture. The recording has the quality of the live picture, not that of a clip recorded on the phone.
 Up to 6 phones. The clips start by the clock of the computer, then `matchClips` puts them exactly in step.
 
@@ -72,7 +72,9 @@ The data channel of a live camera carries JSON.
 
 | Way | Message | Meaning |
 |---|---|---|
-| To the phone | `{onAir}`, `{facing}`, `{bye}` | Somebody looks, turn the camera, the connection ends |
+| To the phone | `{preview}` | OneClick shows the picture. It goes out, and the phone stays free. Sent with every new connection |
+| To the phone | `{onAir}` | A recording or a stream runs (true) or ended (false). The phone is locked on its live screen meanwhile. A CreatorCam before 1.1.6 does not know `preview` and sends its picture only while this is true. It is known by a state without `held` |
+| To the phone | `{facing}`, `{bye}` | Turn the camera, the connection ends |
 | To the phone | `{clock: n}` | Answered at once with `{clock: n, at}`, the clock of the phone in milliseconds |
 | To the phone | `{record: {on, take, project}}` | Start or stop the recording on the phone |
 | From the phone | `{recording: {take, on, at, lost}}` | `at` is the first picture by the clock of the phone, `lost` means there is no own recording |

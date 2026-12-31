@@ -1,5 +1,6 @@
 // Everything a layer can be recorded from, in one list: phones, cameras, capture cards, microphones, screens and the sound of the computer.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { cleanStream } from '../features/aimodels';
 import { findPrograms, isProgram, onSettings, openProgram, readSettings } from '../features/record';
 import type { LivePhone } from './liveTools';
 
@@ -16,9 +17,11 @@ interface Device { id: string; name: string; kind: Exclude<SourceKind, 'phone'>;
 
 export const SOURCE_ICON: Record<SourceKind, string> = { phone: 'phone', camera: 'webcam', mic: 'mic', screen: 'screen', sound: 'volume' };
 // The recording is for a podcast: the browser must not change the sound as for a phone call, unless it is wished in the settings.
-const careOf = () => { const { echo, noise, level } = readSettings(); return { echoCancellation: echo, noiseSuppression: noise, autoGainControl: level }; };
+const careOf = () => { const { echo, noise, noiseBy, level } = readSettings(); return { echoCancellation: echo, noiseSuppression: noise && noiseBy === 'browser', autoGainControl: level }; };
+/** With an AI model chosen, the sound of a microphone goes through it. */
+const cleaned = async (stream: MediaStream) => { const { noise, noiseBy } = readSettings(); return noise && noiseBy !== 'browser' ? cleanStream(stream, noiseBy).catch(() => stream) : stream; };
 /** The settings that a source is opened with. When they change it is opened again. */
-const settingsOf = (id: string) => { const s = readSettings(); return id.startsWith('screen:') ? [s.fps, s.pointer] : id.startsWith('camera:') ? [s.camera, careOf()] : id.startsWith('mic:') ? careOf() : undefined; };
+const settingsOf = (id: string) => { const s = readSettings(); return id.startsWith('screen:') ? [s.fps, s.pointer] : id.startsWith('camera:') ? [s.camera, careOf(), s.noise && s.noiseBy] : id.startsWith('mic:') ? [careOf(), s.noise && s.noiseBy] : undefined; };
 const COMPUTER = 'sound:computer';
 
 /** Cameras and microphones. The first question after the start of the app can take a few seconds. */
@@ -59,9 +62,9 @@ function openScreen(id: string, sound: boolean, fps = 30): Promise<MediaStream> 
 async function openDevice(d: Device, want: Want = {}): Promise<MediaStream> {
   if (isProgram(d.id)) return openProgram(d.id);
   const own = d.id.slice(d.id.indexOf(':') + 1);
-  if (d.kind === 'mic') return navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: own }, ...careOf() } });
+  if (d.kind === 'mic') return cleaned(await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: own }, ...careOf() } }));
   const height = want.height ?? readSettings().camera;
-  if (d.kind === 'camera') return navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: own }, width: { ideal: Math.round((height * 16) / 9) }, height: { ideal: height }, frameRate: { ideal: want.fps ?? 30 } }, audio: d.mic ? { deviceId: { exact: d.mic }, ...careOf() } : false });
+  if (d.kind === 'camera') return cleaned(await navigator.mediaDevices.getUserMedia({ video: { deviceId: { exact: own }, width: { ideal: Math.round((height * 16) / 9) }, height: { ideal: height }, frameRate: { ideal: want.fps ?? 30 } }, audio: d.mic ? { deviceId: { exact: d.mic }, ...careOf() } : false }));
   if (d.kind === 'screen') {
     const stream = await openScreen(own, false, readSettings().fps);
     for (const t of stream.getVideoTracks()) t.contentHint = 'detail'; // sharp text rather than smooth movement

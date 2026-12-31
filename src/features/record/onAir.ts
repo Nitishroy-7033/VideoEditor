@@ -133,7 +133,7 @@ export function useOnAir(ed: Editor, rec: Record_) {
     if (countdown) { after.current = known(countTo); setCountEnd(Date.now() + countdown * 1000); }
     if (!keep) return;
     ed.engine.seek(totalLength(ed.now())); // after what is there already, as the copy of the stream
-    await studio.start(true);
+    await studio.start();
   };
   const end = async () => {
     setCountEnd(null);
@@ -142,6 +142,8 @@ export function useOnAir(ed: Editor, rec: Record_) {
   };
   const onAir = phase !== 'off';
   return {
+    /** What viewers see and hear. */
+    scene,
     format, showFormat: setShownFormat,
     mode, setMode: (side: Side) => { setMode(side); keepSide(side); }, live, start, end, onAir, pause, camera,
     /** Seconds left of "Starting soon", 0 when there is none. */
@@ -149,7 +151,7 @@ export function useOnAir(ed: Editor, rec: Record_) {
     /** Ends the countdown at once. */
     startNow: () => setCountEnd((t) => (t === null ? t : Date.now())),
     /** Begins to record the sources too, while it is live. */
-    async recordToo() { setHolding(true); ed.engine.seek(totalLength(ed.now())); await studio.start(true); },
+    async recordToo() { setHolding(true); ed.engine.seek(totalLength(ed.now())); await studio.start(); },
     ready: scene.pictures.some((p) => p.seen) || scene.overs.some((o) => o.seen) || Object.values(scene.views ?? {}).some((v) => Object.values(v).some((x) => x.seen)) || scene.sounds.some((s) => s.on),
     copy() {
       const { quality, lowered } = fromRecording(rec.settings, live.checked, live.chosen.map((p) => p.kind));

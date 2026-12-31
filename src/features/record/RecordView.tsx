@@ -10,15 +10,20 @@ import { Timeline } from '../../editor/Timeline';
 import { Button, IconButton, Segmented } from '../../editor/ui';
 import type { Editor } from '../../editor/useEditor';
 import { usePlugins } from '../../editor/usePlugins';
+import { usePhoneAir } from '../../editor/liveTools';
+import { phonesOn } from '../../editor/studioTools';
 import { offered } from '../../model/plugins';
+import { ratioValue } from '../../model/project';
 import { canGoLive, ChatPanel, LiveBar, LivePanel, LiveSettings, StreamPanel } from '../live';
 import { MARK_KEY, NEXT_KEY, PAUSE_KEY, RECORD_KEY, SCENE_KEYS, type RecordKey } from './keys';
+import { useDeskFeed } from '../desk';
 import { copyLayout, FormatTabs, viewIn } from '../formats';
 import { BundlePicker } from '../output';
 import { PluginPanel, PluginsButton } from '../plugins';
 import { MiniControls } from './MiniControls';
 import { useOnAir } from './onAir';
 import { useOutside } from './outside';
+import { usePhonesIn } from './PhoneSource';
 import { RecordBar } from './RecordBar';
 import { RecordSettings } from './RecordSettings';
 import { SceneButtons, ScenesPanel } from './ScenesPanel';
@@ -65,6 +70,12 @@ function viewOf(ed: Editor, air: ReturnType<typeof useOnAir>, id?: string) {
   const format = list?.find((f) => f.id === id) ?? air.format;
   if (!list || !air.format || !format) return { ed, rec: air.shown };
   return viewIn(ed, air.shown, format, format.id === list[0].id ? null : format.id, list.slice(1).map((f) => f.id));
+}
+
+/** Width by height of the picture that viewers get, or that a recording has. */
+function shapeOf(ed: Editor, air: ReturnType<typeof useOnAir>) {
+  if (air.mode !== 'live') return ratioValue(ed.project.ratio);
+  return air.format ? air.format.width / air.format.height : air.live.settings.shape === 'tall' ? 9 / 16 : 16 / 9;
 }
 
 function SourcesPart() {
@@ -124,10 +135,13 @@ export default function RecordView({ ed }: { ed: Editor }) {
   const rec = useRecord(ed);
   const air = useOnAir(ed, rec);
   useOutside(ed, rec, air);
+  useDeskFeed(air.scene, shapeOf(ed, air));
   usePlugins();
   const { live, shown } = air;
   const isLive = air.mode === 'live';
   const busy = rec.busy || air.onAir;
+  usePhonesIn(ed, rec, busy);
+  usePhoneAir(ed.live, phonesOn(ed.project, ed.studio.sources), busy);
   // The keys that work in every program: marks and scenes always, and record and pause mean the stream while that is what is open.
   const endAsked = useRef(0);
   rec.keys.current = (what: RecordKey) => {

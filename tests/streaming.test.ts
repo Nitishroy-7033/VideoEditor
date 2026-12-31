@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cleanLive, LIVE_NORMAL } from '../src/features/live/advice.ts';
-import { chatAddress, twitchChannel, youtubeId } from '../src/features/live/chat.ts';
+import { chatAddress, kickChannel, twitchChannel, youtubeId } from '../src/features/live/chat.ts';
 import { pageAddress } from '../src/features/live/webPage.ts';
 import { cleanCare, syncRecorded, type SoundCare } from '../src/features/record/soundCare.ts';
 import type { Project } from '../src/model/project.ts';
@@ -26,6 +26,10 @@ test('a sound that waits in the stream also waits in the recording, but only sou
 test('the chat of a platform is found from what people paste', () => {
   assert.equal(twitchChannel('https://www.twitch.tv/Some_Name'), 'some_name');
   assert.equal(twitchChannel('@some_name'), 'some_name');
+  assert.equal(kickChannel('https://kick.com/XQC'), 'xqc');
+  assert.equal(kickChannel('https://kick.com/popout/my-room/chat'), 'my-room');
+  assert.equal(kickChannel('not a name!'), null);
+  assert.equal(chatAddress('kick', 'xqc', true, 'localhost'), 'https://kick.com/popout/xqc/chat');
   assert.equal(twitchChannel('no spaces allowed'), null);
   for (const link of ['https://www.youtube.com/watch?v=abcdefghijk&t=3', 'https://youtu.be/abcdefghijk', 'https://www.youtube.com/live/abcdefghijk?si=x', 'abcdefghijk']) assert.equal(youtubeId(link), 'abcdefghijk');
   assert.equal(youtubeId('https://www.youtube.com/@channel'), null);

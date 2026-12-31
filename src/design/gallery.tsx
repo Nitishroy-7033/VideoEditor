@@ -4,7 +4,7 @@ import { AppLogo, Icon } from '../components/Icon';
 import { FONTS, NEW_COLORS } from '../data/catalog';
 import {
   Note, PinGroup,
-  Button, ColorChoices, ColorField, CurveBox, GradientField, IconButton, IconRow, KeyGraph, LevelMeter, MenuItem, NumField, PairRow, PickRow, PointCurve, Pop, Range, Row, Search, Section, Segmented, Select, ShareBar, SliderRow, Divider, SortList, SpanRow, SwitchRow, Tabs, TimeField, ToolRail,
+  Button, ColorChoices, ColorField, CurveBox, GradientField, KeyTile, SwitchTile, IconButton, IconRow, KeyGraph, LevelMeter, MenuItem, NumField, PairRow, PickRow, PointCurve, Pop, Range, Row, Search, Section, Segmented, Select, ShareBar, SliderRow, Divider, SortList, SpanRow, SwitchRow, Tabs, TimeField, ToolRail,
 } from '../editor/ui';
 import { handlesOf } from '../model/keys';
 import { CURVE, newItem, valueAt, type Stop } from '../model/project';
@@ -73,6 +73,16 @@ export function DesignParts({ accent }: { accent: string }) {
       <Card title="Row of icons"><IconRow label="Place"><IconButton icon="placeLeft" label="Left" variant="soft" size={16} /><IconButton icon="placeCenter" label="Center" variant="soft" size={16} /><IconButton icon="placeRight" label="Right" variant="soft" size={16} /></IconRow></Card>
       <Card title="Gradient"><GradientField label="Gradient" value={gradient} onChange={setGradient} /></Card>
       <Card title="Shares of a whole"><ShareBar label="Space" parts={[{ name: 'Videos', value: 70, text: '700 MB', tone: 'video' }, { name: 'Sounds', value: 20, text: '200 MB', tone: 'audio' }, { name: 'Pictures', value: 10, text: '100 MB', tone: 'image' }]} /></Card>
+      <Card title="Keys of a control desk">
+        <div className="gal__keys">
+          <KeyTile icon="layout" label="Break" note="Scene" onPress={() => {}} />
+          <KeyTile icon="layout" label="Screen" note="Shown now" on onPress={() => {}} />
+          <KeyTile icon="mute" label="Mic" note="Muted" on tone="bad" onPress={() => {}} />
+          <KeyTile icon="live" label="Go live" note="Hold" hold onPress={() => {}} />
+          <KeyTile icon="pause" label="Pause" note="No recording" disabled onPress={() => {}} />
+        </div>
+        <SwitchTile label="Screen" on onPress={() => {}} />
+      </Card>
       <Card title="Line between panels"><div className="gal__divider"><Divider label="Width of the left panel" axis="x" value={split} min={40} max={200} at={`${split}px`} onChange={setSplit} /><span className="hint">{split} px</span></div></Card>
       <Card title="Curve of a movement"><CurveBox label="Speed" value={curve} onChange={setCurve} /></Card>
       <Card title="Fields">

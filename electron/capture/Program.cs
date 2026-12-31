@@ -52,8 +52,8 @@ static class Program
                 Thread.Sleep(5000); Environment.Exit(3);
             }) { IsBackground = true }.Start();
             if (a.Length == 2 && a[0] == "sound") Sound.Record(a[1]);
-            else if (a.Length == 7 && a[0] == "screen") Screen.Record(IntPtr.Zero, int.Parse(a[1]), int.Parse(a[2]), int.Parse(a[3]), int.Parse(a[4]), int.Parse(a[5]), a[6] != "0");
-            else if (a.Length == 6 && a[0] == "window") Screen.Record(new IntPtr(long.Parse(a[1])), 0, 0, int.Parse(a[2]), int.Parse(a[3]), int.Parse(a[4]), a[5] != "0");
+            else if (a.Length == 9 && a[0] == "screen") Screen.Record(IntPtr.Zero, int.Parse(a[1]), int.Parse(a[2]), int.Parse(a[3]), int.Parse(a[4]), int.Parse(a[5]), a[6] != "0", int.Parse(a[7]), a[8] != "0");
+            else if (a.Length == 8 && a[0] == "window") Screen.Record(new IntPtr(long.Parse(a[1])), 0, 0, int.Parse(a[2]), int.Parse(a[3]), int.Parse(a[4]), a[5] != "0", int.Parse(a[6]), a[7] != "0");
             else { Say(4, "Unknown task"); return 2; }
             return 0;
         }

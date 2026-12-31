@@ -1,10 +1,10 @@
 // Gives the sources of the page to the worker that draws them, and mixes their sound.
 import { TEXT } from '../../data/catalog';
-import { loadPeople, personMask } from '../../engine/vision';
+import { camerasUseBest, loadBestPeople, loadPeople, personMask } from '../../engine/vision';
 import { plugged, trouble, type Things } from '../../model/plugins';
 import { newVoice, type Voice } from '../filters';
 import type { FromMixer, How, ToMixer } from './mixer.worker';
-import type { Layer, OutputOf, OverOf, Scene, ViewOf } from './scene';
+import { layersFrom, type Layer, type OutputOf, type OverOf, type Scene, type ViewOf } from './scene';
 import type { TextStyle } from '../../model/project';
 import { watchPage } from './webPage';
 
@@ -44,7 +44,7 @@ export function measureSpeed(effects?: Layer['effects']): Promise<number | null>
   }).finally(() => worker.terminate());
 }
 
-async function stillOf(url: string): Promise<ImageBitmap> {
+export async function stillOf(url: string): Promise<ImageBitmap> {
   const img = new Image();
   img.src = url;
   await img.decode();
@@ -54,7 +54,7 @@ async function stillOf(url: string): Promise<ImageBitmap> {
   return c.transferToImageBitmap();
 }
 /** The text as large as it is seen, because a picture of it that is made larger is not sharp. */
-function wordsOf(text: string, px: number, look: Partial<TextStyle> = {}): ImageBitmap {
+export function wordsOf(text: string, px: number, look: Partial<TextStyle> = {}): ImageBitmap {
   const st = { ...TEXT, ...look };
   const lines = text.split('\n');
   const c = new OffscreenCanvas(1, 1);
@@ -171,10 +171,7 @@ export function startMix({ outputs, fps, how, scene: first, muted, quietMics, he
   const seenAny = (x: ViewOf & { id: string }) => outputs.some((o) => inside(x, o).seen);
   /** Each output has its own picture of a text, because a text is drawn as large as it is seen. */
   const wordsId = (id: string, out: OutputOf) => (out === outputs[0] ? id : `${id}@${out.id}`);
-  const layersOf = (out: OutputOf): Layer[] => [
-    ...scene.pictures.map((p) => inside(p, out)).filter((p) => p.seen).map((p): Layer => ({ from: p.id, place: p.place, crop: p.crop, fit: 'fill', ...(p.tone && { tone: p.tone }), ...(p.effects && { effects: p.effects }) })),
-    ...scene.overs.map((o) => inside(o, out)).filter((o) => o.seen && o.kind !== 'sound').map((o): Layer => (o.kind === 'text' ? { from: wordsId(o.id, out), place: o.place, fit: 'own' } : { from: o.kind === 'slides' ? `${o.id}/${slide(o)}` : o.id, place: o.place, fit: 'whole', shape: o.shape })),
-  ];
+  const layersOf = (out: OutputOf) => layersFrom(scene.pictures.map((p) => inside(p, out)), scene.overs.map((o) => inside(o, out)), (id) => wordsId(id, out), slide);
   const lay = () => {
     const layers = Object.fromEntries(outputs.map((o) => [o.id, layersOf(o)]));
     const next = JSON.stringify([scene.color, layers]);
@@ -196,11 +193,11 @@ export function startMix({ outputs, fps, how, scene: first, muted, quietMics, he
       watched.set(p.id, el);
       void el.play().catch(() => {});
     }
-    if (wanted.length) loadPeople().catch(() => {});
+    if (wanted.length) (camerasUseBest() ? loadBestPeople() : loadPeople()).catch(() => {});
   };
   const looking = setInterval(() => {
     for (const [id, el] of watched) {
-      const found = el.videoWidth ? personMask(el, 0.2) : null;
+      const found = el.videoWidth ? personMask(el, 0.2, camerasUseBest()) : null;
       // It lies the other way around on the graphics card, and a bitmap cannot be turned there.
       if (found) void createImageBitmap(found, { imageOrientation: 'flipY' }).then((mask) => { if (over) mask.close(); else tell({ do: 'people', id, mask }, [mask]); }, () => {});
     }

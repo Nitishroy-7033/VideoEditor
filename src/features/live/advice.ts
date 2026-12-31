@@ -5,11 +5,12 @@ export const LIVE_QUALITIES = [
   ['easy', 'Easy', 'For slow internet. 720p'],
   ['good', 'Good', 'Sharp, for nearly everything. 1080p'],
   ['smooth', 'Smooth', 'For games and fast movement. 1080p with 60 frames'],
+  ['sharp', 'Sharp', 'For small text on a screen. 1080p with twice the megabits, needs fast internet'],
 ] as const;
 export type LiveQuality = (typeof LIVE_QUALITIES)[number][0];
 /** The shorter side, the frames a second, and megabits a second for each platform. */
 export const LOOKS: Record<LiveQuality, { size: 720 | 1080; fps: 30 | 60; mbit: number }> = {
-  easy: { size: 720, fps: 30, mbit: 3 }, good: { size: 1080, fps: 30, mbit: 5 }, smooth: { size: 1080, fps: 60, mbit: 6 },
+  easy: { size: 720, fps: 30, mbit: 3 }, good: { size: 1080, fps: 30, mbit: 5 }, smooth: { size: 1080, fps: 60, mbit: 6 }, sharp: { size: 1080, fps: 30, mbit: 10 },
 };
 /** Shorter sides that a stream can have. Larger than 1080 only where the platform takes it. */
 export const LIVE_SIZES = [720, 1080, 1440, 2160] as const;
@@ -17,7 +18,9 @@ export type LiveSize = (typeof LIVE_SIZES)[number];
 /** Megabits a second that a picture of this size needs, with 30 and with 60 frames. As the platforms advise it. */
 const MBIT_OF: Record<LiveSize, [number, number]> = { 720: [3, 4.5], 1080: [5, 6], 1440: [10, 14], 2160: [20, 30] };
 /** The same for a picture of any size: as the smallest of those sizes that is not smaller. */
-export const mbitOf = (width: number, height: number, fps: 30 | 60) => MBIT_OF[LIVE_SIZES.find((s) => s * s * 16 / 9 >= width * height * 0.99) ?? 2160][fps === 60 ? 1 : 0];
+export const mbitOf = (width: number, height: number, fps: 30 | 60, quality?: LiveQuality) => needFor(LIVE_SIZES.find((s) => s * s * 16 / 9 >= width * height * 0.99) ?? 2160, fps, quality);
+/** Small text on a screen stays clear only with about twice as much. */
+const needFor = (size: LiveSize, fps: 30 | 60, quality?: LiveQuality) => Math.min(MOST_MBIT, MBIT_OF[size][fps === 60 ? 1 : 0] * (quality === 'sharp' ? 2 : 1));
 export const SOUND_MBIT = 0.16;
 /** The internet is never quite even, so there has to be more than is sent. */
 const ROOM = 1.5;
@@ -97,14 +100,14 @@ export function liveLook(s: Pick<LiveSettings, 'quality' | 'size' | 'fps'>, kind
 /** What is sent to each platform, after the limit of the strictest one. Without a number of its own: what the size and frames need. */
 export function mbitFor(s: Pick<LiveSettings, 'quality' | 'mbit' | 'size' | 'fps'>, kinds: readonly Takes[]): number {
   const look = liveLook(s, kinds);
-  return Math.min(s.mbit ?? MBIT_OF[look.size][look.fps === 60 ? 1 : 0], ...kinds.map((k) => limitOf(k)));
+  return Math.min(s.mbit ?? needFor(look.size, look.fps, s.quality), ...kinds.map((k) => limitOf(k)));
 }
 /** The upload that is needed, with some room. */
 export const uploadFor = (mbit: number, count: number) => (mbit + SOUND_MBIT) * Math.max(1, count) * ROOM;
 
-const EASIER: Record<LiveQuality, LiveQuality> = { smooth: 'good', good: 'easy', easy: 'easy' };
+const EASIER: Record<LiveQuality, LiveQuality> = { sharp: 'good', smooth: 'good', good: 'easy', easy: 'easy' };
 /** Pictures a second that the computer has to manage at 1080p, with some room for the rest of its work. */
-const SPEED: Record<LiveQuality, number> = { easy: 0, good: 36, smooth: 80 };
+const SPEED: Record<LiveQuality, number> = { easy: 0, good: 36, smooth: 80, sharp: 36 };
 const canDo = (q: LiveQuality, c: Checked | null) => c?.speed == null || c.speed >= SPEED[q];
 const canSend = (q: LiveQuality, c: Checked | null, kinds: readonly Takes[]) => c?.upload == null || c.upload >= uploadFor(mbitFor({ quality: q }, kinds), kinds.length);
 const round = (n: number) => (n < 10 ? Math.round(n * 10) / 10 : Math.round(n));
@@ -131,11 +134,11 @@ export function advise(c: Checked | null, kinds: readonly Takes[]): { quality: L
 /** The part of the recording settings that live can use, and back. */
 export interface RecordLike { quality: 'standard' | 'high' | 'best' | 'custom'; fps: 24 | 30 | 50 | 60 }
 export function fromRecording(r: RecordLike, c: Checked | null, kinds: readonly Takes[]): { quality: LiveQuality; lowered: boolean } {
-  const wish: LiveQuality = r.fps >= 50 ? 'smooth' : r.quality === 'standard' ? 'easy' : 'good';
+  const wish: LiveQuality = r.fps >= 50 ? 'smooth' : r.quality === 'standard' ? 'easy' : r.quality === 'best' ? 'sharp' : 'good';
   const quality = fitting(wish, c, kinds);
   return { quality, lowered: quality !== wish };
 }
-export const toRecording = (q: LiveQuality): RecordLike => ({ quality: q === 'easy' ? 'standard' : 'high', fps: LOOKS[q].fps });
+export const toRecording = (q: LiveQuality): RecordLike => ({ quality: q === 'easy' ? 'standard' : q === 'sharp' ? 'best' : 'high', fps: LOOKS[q].fps });
 
 /* ---------- While it is live ---------- */
 

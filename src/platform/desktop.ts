@@ -4,6 +4,8 @@ import type { PlatformAdapter, SaveFile } from './types';
 /** A newer version on GitHub, and how far it is. */
 export type FolderKind = 'recordings' | 'exports';
 
+/** What a look for a newer version found. `development`: the app is not installed, so nothing can be replaced. */
+export type UpdateCheck = 'newer' | 'newest' | 'nothing' | 'offline' | 'development';
 export interface UpdateState { state: 'none' | 'available' | 'downloading' | 'ready' | 'failed'; version?: string; percent?: number }
 
 /** What happens on the way from the phone. `done` and `total` are bytes. */
@@ -13,7 +15,7 @@ export type LinkEvent =
   | { kind: 'ready' | 'cut'; id: string; title: string };
 
 /** A place that a live stream is sent to. Its key stays in the main process. */
-export interface LivePlatform { id: string; kind: 'youtube' | 'instagram' | 'facebook' | 'twitch' | 'other'; name: string; server: string; on: boolean; /** It has a key. */ ready: boolean; /** The key is there again after the app was closed. */ kept: boolean }
+export interface LivePlatform { id: string; kind: 'youtube' | 'instagram' | 'facebook' | 'twitch' | 'kick' | 'other'; name: string; server: string; on: boolean; /** It has a key. */ ready: boolean; /** The key is there again after the app was closed. */ kept: boolean }
 export type LiveState = 'connecting' | 'live' | 'again' | 'failed';
 export interface LiveLook { id: string; state: LiveState; /** Bytes that wait. */ waiting: number; /** Bytes sent in the last second. */ out: number; dropped: number }
 
@@ -49,6 +51,40 @@ export type PluginNews = { is: 'list' } | { is: 'say'; text: string } | { is: 't
 /** The remote control in the language of obs-websocket. `hosts`: the addresses of this computer that tools can use. */
 export interface RemoteState { on: boolean; port: number; password: string; network: boolean; running: boolean; count: number; why: string; hosts: string[] }
 
+/** One part on the grid of the phone desk. `of`: the name of its scene, sound or source. The kinds are in src/features/desk/grid.ts. */
+export interface DeskTile { id: string; kind: string; x: number; y: number; w: number; h: number; of?: string; set?: DeskSet }
+/** The properties of one part. Each kind uses only some of them; src/features/desk/grid.ts says which. */
+export interface DeskSet {
+  /** Its own name instead of the one OneClick gives. */ name?: string;
+  /** One of TONES in grid.ts. */ tone?: string;
+  /** One of the icons in grid.ts, for the buttons. */ icon?: string;
+  /** Live and Record: false lets a tap start it, without holding. */ hold?: boolean;
+  /** Chat: the size of the letters. */ text?: 'small' | 'normal' | 'large';
+  /** Chat: show who wrote a line. */ names?: boolean;
+  /** Chat: the Twitch channel and the id of the YouTube live video. They win over the ones of the Chat panel. */ twitch?: string; youtube?: string; kick?: string;
+  /** Status: `run` the time since the start, `day` the time of day, `none` no clock. */ clock?: 'run' | 'day' | 'none';
+  /** Status: the line under the clock. */ details?: boolean;
+  /** Mixer: the names of the sounds to show. Empty or missing: all of them. Scenes: the same for scenes. */ only?: string[];
+  /** Mixer: the mute buttons next to the sliders. */ mutes?: boolean;
+  /** Picture: `fit` shows all of it, `fill` fills the part. */ fit?: 'fit' | 'fill';
+}
+/** `p`: the phone stands upright. `l`: it lies on its side. */
+export interface DeskLayouts { p: DeskTile[]; l: DeskTile[] }
+/** The studio as a phone sees it (electron/desk.cjs). Every `since` is a moment of the clock of the computer, or 0. */
+export interface DeskView {
+  scenes: { id: string; name: string; items: { id: string; name: string; kind: string; on: boolean }[] }[];
+  scene: string;
+  sounds: { id: string; name: string; kind: string; muted: boolean; volume: number }[];
+  live: { phase: 'off' | 'starting' | 'live' | 'ending'; since: number; fps: number; left: number };
+  record: { on: boolean; paused: boolean; since: number };
+}
+export interface DeskLine { id: string; from: 'twitch' | 'youtube' | 'kick'; name: string; text: string }
+/** `question`: a new phone waits for a yes. `wants`: what the phones show now, as the picture. */
+export interface DeskState {
+  on: boolean; running: boolean; why: string; port: number; hosts: string[]; layouts: DeskLayouts | null; question: { n: number; name: string; number: string } | null; wants: string[];
+  phones: { id: string; name: string; made: number; here: boolean }[]; view: DeskView | null;
+}
+
 interface DesktopBridge {
   saveOpen(name: string): Promise<number | null>;
   saveFolder(names: string[]): Promise<number[] | null>;
@@ -64,10 +100,20 @@ interface DesktopBridge {
   saveFree(id: number): Promise<number>;
   reveal(id: number): void;
   recentList(): Promise<{ name: string; at: number }[]>;
+  /** A TinyASR speech model in the app data folder, or null. */
+  asrModelGet?(name: string): Promise<Uint8Array | null>;
+  asrModelPut?(name: string, bytes: Uint8Array): Promise<boolean>;
+  /** The AI models downloaded once, in the app data folder. See electron/aimodels.cjs. */
+  aiModelGet?(id: string, name: string): Promise<Uint8Array | null>;
+  aiModelPut?(id: string, name: string, bytes: Uint8Array): Promise<boolean>;
+  aiModelSize?(id: string): Promise<number>;
+  aiModelDelete?(id: string): Promise<boolean>;
   recentShow(at: number): void;
   zoom(factor: number): void;
   windowDo(what: 'minimize' | 'large' | 'close'): void;
   onLarge(cb: (large: boolean) => void): () => void;
+  appVersion(): Promise<string>;
+  updateCheck(): Promise<UpdateCheck>;
   updateDo(what: 'download' | 'install'): void;
   /** Lets the phone connect. `url` goes into the QR code. `waiting`: transfers that were not opened yet. */
   linkOpen(fresh: boolean): Promise<{ url: string; name: string; waiting: { id: string; title: string }[] }>;
@@ -117,7 +163,7 @@ interface DesktopBridge {
   systemFacts?(): Promise<{ card: number | null; processor: string; cores: number; memory: number; busy: number; battery: boolean; screens: { width: number; height: number }[] }>;
   capturePrograms(): Promise<{ exe: string; name: string }[]>;
   /** Starts the helper: the sound of one program, or a screen as H.264. Null: not on this computer. */
-  captureStart(what: { kind: 'program'; exe: string } | { kind: 'screen'; id: string; fps: number; bits: number; short: number; pointer: boolean }): Promise<number | null>;
+  captureStart(what: { kind: 'program'; exe: string } | { kind: 'screen'; id: string; fps: number; bits: number; short: number; pointer: boolean; whole: number; steady: boolean }): Promise<number | null>;
   /** `key`: the next picture is a whole one. */
   captureDo(id: number, what: 'key' | 'stop'): void;
   /** The clock of the helper, in milliseconds. */
@@ -162,6 +208,20 @@ interface DesktopBridge {
   /** `password: true` makes a new one. */
   remoteSet?(next: Partial<Pick<RemoteState, 'on' | 'port' | 'network'>> & { password?: true }): Promise<RemoteState>;
   onRemote?(cb: (state: RemoteState) => void): () => void;
+  deskState?(): Promise<DeskState>;
+  deskSwitch?(on: boolean): Promise<DeskState>;
+  /** A link that works once and for two minutes. Null: the desk does not run. */
+  deskCode?(): Promise<{ url: string; until: number } | null>;
+  deskNoCode?(): void;
+  /** Opens the desk in the browser of this computer. False: the desk does not run. */
+  deskOpen?(): Promise<boolean>;
+  deskAnswer?(n: number, yes: boolean): void;
+  deskRemove?(id: string): void;
+  deskLayouts?(layouts: DeskLayouts): void;
+  deskPicture?(jpeg: Uint8Array): void;
+  /** Which chats the phones can show. */
+  deskChats?(chats: { twitch?: string; youtube?: string }): void;
+  onDesk?(cb: (state: DeskState) => void): () => void;
   /** Only from the sites of the online search. */
   soundGet(url: string): Promise<{ type: string; data: Uint8Array<ArrayBuffer> }>;
 }
