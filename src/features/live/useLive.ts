@@ -43,7 +43,10 @@ export function useLive(ed: Editor, scene: Scene, beside: () => Promise<unknown>
   const [since, setSince] = useState(0);
   const [lines, setLines] = useState<Record<string, Line>>({});
   const [health, setHealth] = useState<Health>('good');
+  /** Viewers hear nothing at all. */
   const [muted, setMuted] = useState(false);
+  /** Only the microphones are silent: a pause does this. */
+  const [quietMics, setQuietMics] = useState(false);
   /** Once a second while it is live: frames that went out in the last second, frames sent and left out since the start, and megabits a second now and wanted. */
   const [stats, setStats] = useState<{ fps: number; want: number; sent: number; left: number; mbit: number; target: number } | null>(null);
   const run = useRef<Run | null>(null);
@@ -105,10 +108,10 @@ export function useLive(ed: Editor, scene: Scene, beside: () => Promise<unknown>
   /* ---------- While it is live ---------- */
 
   useEffect(() => { run.current?.mix.update(scene); });
-  useEffect(() => { run.current?.mix.mute(muted); }, [muted]);
+  useEffect(() => { run.current?.mix.mute(muted, quietMics); }, [muted, quietMics]);
 
-  const latest = useRef({ scene, muted, beside });
-  latest.current = { scene, muted, beside };
+  const latest = useRef({ scene, muted, quietMics, beside });
+  latest.current = { scene, muted, quietMics, beside };
   const endNow = useRef<() => Promise<void>>(async () => {});
 
   useEffect(() => bridge?.onLive?.((what) => {
@@ -161,7 +164,7 @@ export function useLive(ed: Editor, scene: Scene, beside: () => Promise<unknown>
     // The layer comes first, so the copy finds its place also after a crash.
     if (copy) ed.change((p) => ({ ...p, tracks: [...p.tracks.filter((t) => t.kind === 'video'), layer, ...p.tracks.filter((t) => t.kind !== 'video')] }));
     const mix = startMix({
-      outputs: parts.map(({ id, width, height, bits }) => ({ id, width, height, bits })), fps, how: { whole: settings.whole, encoder: settings.encoder, speed: settings.speed }, scene: latest.current.scene, muted: latest.current.muted,
+      outputs: parts.map(({ id, width, height, bits }) => ({ id, width, height, bits })), fps, how: { whole: settings.whole, encoder: settings.encoder, speed: settings.speed }, scene: latest.current.scene, muted: latest.current.muted, quietMics: latest.current.quietMics,
       hear(m) {
         const r = run.current;
         if (m.is === 'head') { bridge!.liveHead(m.of, m.config.description, m.out); if (m.of === 'audio' || m.out === main) copy?.head(m.of, m.config); }
@@ -225,7 +228,7 @@ export function useLive(ed: Editor, scene: Scene, beside: () => Promise<unknown>
 
   return {
     settings, setSettings, platforms, chosen, savePlatform, removePlatform, checked, checking, check, auto, tip, wish, mbit,
-    formats, takers, goes, takerOf, fps, heavy, phase, since, lines, health, stats, muted, setMuted, start, end, again: (id: string) => bridge?.liveAgain(id),
+    formats, takers, goes, takerOf, fps, heavy, phase, since, lines, health, stats, muted, setMuted, quietMics, setQuietMics, start, end, again: (id: string) => bridge?.liveAgain(id),
     /** Wide and tall platforms are chosen together. */
     mixed: new Set(kinds.filter((k) => k !== 'other').map((k) => KINDS[k].shape)).size > 1,
   };

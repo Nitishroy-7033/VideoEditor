@@ -14,7 +14,7 @@ export interface Crop { l: number; t: number; r: number; b: number }
 /** The colors of a picture: a CSS filter, and a color it is multiplied with for warmth, 0 to 255. */
 export interface Tone { css: string; tint?: [number, number, number] }
 export interface PictureOf { id: string; stream: MediaStream; place: Place; crop?: Crop; seen: boolean; tone?: Tone; effects?: Effect[] }
-export interface SoundOf { id: string; stream: MediaStream; on: boolean; /** The Mute button counts for it. */ mic: boolean; voice?: VoiceFilter; /** Sound effects of plugins. */ plugs?: Effect[]; /** From the sound mixer, 0 to 2. Without it: 1. */ volume?: number; /** Seconds that the sound waits, so it is in line with the picture. */ delay?: number }
+export interface SoundOf { id: string; stream: MediaStream; on: boolean; /** A pause can make it silent, and other sound gets quieter while it is heard. */ mic: boolean; voice?: VoiceFilter; /** Sound effects of plugins. */ plugs?: Effect[]; /** From the sound mixer, 0 to 2. Without it: 1. */ volume?: number; /** Seconds that the sound waits, so it is in line with the picture. */ delay?: number }
 /** Something over the picture: text, files with their addresses, or a page of the web with a clear background. */
 export interface OverOf { id: string; kind: 'text' | 'image' | 'slides' | 'media' | 'sound' | 'web'; place: Place; seen: boolean; text?: string; urls?: string[]; /** Width by height. */ shape?: number; seconds?: number; /** Of a text. */ style?: Partial<TextStyle>; /** Of a video or sound file. */ loop?: boolean; volume?: number }
 /** How one scene changes into the next. `ms`: how long it takes. Kinds with a slash come from plugins. */

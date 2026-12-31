@@ -59,7 +59,7 @@ export function DesignParts({ accent }: { accent: string }) {
       </Card>
       <Card title="Buttons">
         <Button variant="primary" icon="export">One main button</Button>
-        <div className="grid2"><Button icon="plus">Soft</Button><Button className="is-on">Chosen</Button><Button variant="danger" icon="trash">Delete</Button><Button disabled>Disabled</Button></div>
+        <div className="grid2"><Button icon="plus">Soft</Button><Button active>Chosen</Button><Button variant="danger" icon="trash">Delete</Button><Button disabled>Disabled</Button></div>
         <div className="keybar">
           <IconButton icon="undo" label="Undo" /><IconButton icon="split" label="Split" variant="soft" /><IconButton icon="magnet" label="Snapping" active /><IconButton icon="trash" label="Delete" disabled /><IconButton icon="play" label="Play" variant="round" />
           <Pop label="Menu" button="Menu"><MenuItem icon="copy" onClick={() => {}}>Duplicate</MenuItem><MenuItem icon="eye" active onClick={() => {}}>Chosen</MenuItem><hr /><MenuItem icon="trash" onClick={() => {}}>Delete</MenuItem></Pop>

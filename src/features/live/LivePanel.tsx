@@ -126,10 +126,10 @@ export function LiveSettings({ live, onCopy, onGive, bundle, scenes = [], keys }
         )}
         <p className="hint">The stream begins at once with "Starting in" and the time, so viewers can come in. Start now in the bar ends it earlier.</p>
       </Section>
-      <Section title="Break">
-        <Row label="Scene"><Select label="Scene for the break" value={scenes.some((x) => x.id === settings.breakScene) ? settings.breakScene! : ''} options={[['', 'Ask the first time'], ...scenes.map((x) => [x.id, x.name] as const)]} onChange={(v) => setSettings({ breakScene: v || undefined })} /></Row>
-        <SwitchRow label="Mute the microphone in a break" on={settings.breakMute} onChange={(breakMute) => setSettings({ breakMute })} />
-        <p className="hint">The Break button is in the bar while you are live. It shows this scene, and the next click goes back to the scene from before.</p>
+      <Section title="Pause">
+        <Row label="Scene"><Select label="Scene for the pause" value={scenes.some((x) => x.id === settings.breakScene) ? settings.breakScene! : ''} options={[['', 'Ask the first time'], ...scenes.map((x) => [x.id, x.name] as const)]} onChange={(v) => setSettings({ breakScene: v || undefined })} /></Row>
+        <SwitchRow label="Mute the microphone in a pause" on={settings.breakMute} onChange={(breakMute) => setSettings({ breakMute })} />
+        <p className="hint">The Pause button is in the bar under the picture. While you are live it shows this scene, and Resume goes back to the scene from before. The stream itself goes on.</p>
       </Section>
       <Section title="Delay">
         <Row label="Viewers see it">

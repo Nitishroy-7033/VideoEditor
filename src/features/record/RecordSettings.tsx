@@ -75,7 +75,7 @@ export function RecordSettings({ ed, rec, bundle }: { ed: Editor; rec: Record_; 
               <Line title="Count down" hint="Seconds before a recording begins.">
                 <Segmented label="Count down" options={COUNTS.map(String)} value={String(s.countdown)} render={(v) => (v === '0' ? 'Off' : `${v} s`)} onChange={(v) => set({ countdown: COUNTS.find((x) => String(x) === v) })} />
               </Line>
-              {desktop && <Line title="Show OneClick in recordings and screenshots" hint="Off: its windows are not seen in a recording of the screen. On: for a demo of the app.">
+              {window.desktop?.canHide && <Line title="Show OneClick in recordings and screenshots" hint="Off: its windows are not seen in a recording of the screen. On: for a demo of the app.">
                 <Switch label="Show OneClick in recordings and screenshots" on={!s.hideApp} onChange={(v) => set({ hideApp: !v })} />
               </Line>}
               <Line title="Stick to edges" hint="When you move a source in the picture.">{on('snap', 'Stick to edges')}</Line>

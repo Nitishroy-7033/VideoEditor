@@ -2,7 +2,7 @@
 // Run: npm run test:live. It needs ffmpeg. The camera and the microphone are the test devices of Chromium.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +24,10 @@ const logs = servers.map((p) => { const l = []; p.stderr.on('data', (d) => l.pus
 // A film to be sent as a source. It is blue for a moment every 2 seconds, and has a high tone at the same time.
 const film = join(own, 'film.mp4');
 assert.equal(run('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=red:s=640x360:r=30:d=40', '-f', 'lavfi', '-i', 'sine=frequency=9000:duration=40:sample_rate=48000', '-vf', "drawbox=color=blue:t=fill:enable='lt(mod(t,2),0.3)'", '-af', "volume='if(lt(mod(t,2),0.3),4,0)':eval=frame", '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', film]).status, 0);
+
+// Here a stream has one shape for all platforms. The output formats have a test of their own.
+mkdirSync(join(own, 'data'));
+writeFileSync(join(own, 'data', 'plugins.json'), JSON.stringify({ on: { 'oneclick.output-formats': false } }));
 
 const errors = [];
 const app = await _electron.launch({
@@ -102,13 +106,15 @@ try {
   await bar.getByRole('status').waitFor();
   await panel.getByText('Gone').waitFor();
   assert.match(await bar.getByRole('status').getAttribute('title'), /goes up again/);
-  // Changes while it is live: the camera goes, the microphone is muted, the film stays.
-  await side.getByRole('switch', { name: /^Show fake_device/ }).first().click();
+  // Changes while it is live: the camera goes and comes back, everything is muted while the film plays on, then the film goes.
+  await bar.getByRole('button', { name: 'Hide camera' }).click();
   const off = Date.now();
   await page.waitForTimeout(3000);
   const middle = (off + Date.now()) / 2; // the camera is away at this moment
-  await side.getByRole('switch', { name: /^Show fake_device/ }).first().click();
+  await bar.getByRole('button', { name: 'Show camera' }).click();
   await bar.getByRole('button', { name: 'Mute' }).click();
+  const mutedAt = Date.now();
+  await page.waitForTimeout(4000); // the film is still seen, but not heard
   await side.getByRole('switch', { name: 'Show film.mp4' }).click();
   await page.waitForTimeout(4000); // nothing to hear now
   await shot('muted');
@@ -117,6 +123,7 @@ try {
   await page.getByRole('menuitem', { name: 'End it now' }).click();
   const long = (Date.now() - begun) / 1000;
   const since = (Date.now() - middle) / 1000;
+  const silent = (Date.now() - mutedAt) / 1000;
   await bar.getByRole('button', { name: 'Go live' }).waitFor({ timeout: 40000 });
   await Promise.all(servers.map(over));
   await shot('ended');
@@ -155,9 +162,10 @@ try {
   console.log({ blue, tone, apart: apart.map((x) => +x.toFixed(3)) });
   assert.ok(apart.length >= 2 && apart.every((x) => Math.abs(x) < 0.12), 'picture and sound are in step');
   const loud = (from, seconds) => Number(/max_volume: (-?[\d.]+|-inf)/.exec(run('ffmpeg', ['-hide_banner', '-ss', String(from), '-t', String(seconds), '-i', one, '-vn', '-af', 'volumedetect', '-f', 'null', '-']).stderr)?.[1] ?? -99);
-  const heard = { first: loud(1, 3), muted: loud(last - 2, 1.5) };
+  const heard = { first: loud(1, 3), muted: loud(last - 2, 1.5), film: loud(last - silent + 1, 2.5) };
   console.log(heard);
   assert.ok(heard.first > -35, 'the film and the microphone are heard');
+  assert.ok(heard.film < -60, 'Mute silences the film too, not only the microphone');
   assert.ok(heard.muted < -60, 'nothing is heard while it is muted');
 
   // Nothing was kept, so the timeline is still empty.
@@ -222,7 +230,7 @@ try {
   assert.equal(parts.filter((i) => i.track === 'Audio 1').length, 1, 'the sound of both scenes is one clip');
   assert.equal(parts.filter((i) => i.track === 'Text').length, 2, 'each scene laid its own text for its part');
   assert.equal(parts.length, 3, 'nothing else: the camera was not on at the start');
-  // A break: the first click asks for its scene and links it, the end goes back. The scene of the break has no camera.
+  // A pause: the first click asks for its scene and links it, the end goes back. The scene of the pause has no camera.
   const four = join(own, 'four.mkv');
   servers.push(serve(PORT, four));
   await page.waitForTimeout(500);
@@ -233,24 +241,25 @@ try {
   await bar.locator('.recbar__time').waitFor();
   const began = Date.now();
   await page.waitForTimeout(3000);
-  await bar.getByRole('button', { name: 'Break', exact: true }).click();
+  await bar.getByRole('button', { name: 'Pause', exact: true }).click();
   await shot('break-ask');
   await page.getByRole('menu').getByRole('menuitem').first().click();
-  await bar.getByRole('button', { name: 'End break' }).waitFor();
-  await bar.getByRole('button', { name: 'Unmute' }).waitFor(); // the break muted it
-  assert.notEqual(await shownNow(), usual, 'the scene of the break is shown');
+  await bar.getByRole('button', { name: 'Resume' }).waitFor();
+  await bar.getByText('Paused', { exact: true }).waitFor();
+  assert.notEqual(await shownNow(), usual, 'the scene of the pause is shown');
   await page.waitForTimeout(3500);
   const paused = (Date.now() - began) / 1000 - 1;
   await shot('break');
-  await bar.getByRole('button', { name: 'End break' }).click();
+  await bar.getByRole('button', { name: 'Resume' }).click();
   await bar.getByRole('button', { name: 'Mute', exact: true }).waitFor();
   assert.equal(await shownNow(), usual, 'back to the scene from before');
   await shot('break-linked');
-  // Linked now: one click is enough. A scene chosen by hand ends the break too.
-  await bar.getByRole('button', { name: 'Break', exact: true }).click();
-  await bar.getByRole('button', { name: 'End break' }).waitFor();
-  await scenes.getByRole('option', { name: /copy/ }).click();
-  await bar.getByRole('button', { name: 'Break', exact: true }).waitFor();
+  // Linked now: one click is enough. A scene chosen by hand ends the pause too.
+  await bar.getByRole('button', { name: 'Pause', exact: true }).click();
+  await bar.getByRole('button', { name: 'Resume' }).waitFor();
+  await scenes.getByRole('option', { name: /copy/ }).waitFor();
+  await bar.getByRole('group', { name: 'Change the scene' }).getByRole('button', { name: /copy/ }).click();
+  await bar.getByRole('button', { name: 'Pause', exact: true }).waitFor();
   await bar.getByRole('button', { name: 'Mute', exact: true }).waitFor();
   await page.waitForTimeout(3000);
   await bar.getByRole('button', { name: 'End the stream' }).click();
@@ -259,7 +268,7 @@ try {
   await over(servers[3]);
   const rest = { usual: pixel(1, 540, 850, four), paused: pixel(paused, 540, 850, four) };
   console.log(rest);
-  assert.ok(rest.usual[1] > 100 && Math.max(...rest.paused) < 40, 'viewers see the scene of the break');
+  assert.ok(rest.usual[1] > 100 && Math.max(...rest.paused) < 40, 'viewers see the scene of the pause');
   // The key is nowhere in plain text.
   const kept = join(own, 'data', 'live-platforms.json');
   assert.ok(existsSync(kept) && !readFileSync(kept, 'utf8').includes(KEY));

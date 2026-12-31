@@ -1,10 +1,10 @@
 // Live streaming in the record view: makes the scene from its sources, and runs the recording beside the stream when that is wanted.
 import { useEffect, useRef, useState } from 'react';
 import type { Editor } from '../../editor/useEditor';
-import { totalLength } from '../../model/project';
+import { totalLength, type TrackSource } from '../../model/project';
 import { cssOf } from '../filters';
-import { grouped, largest, offEverywhere, ownLayouts, projectIn, recordedIn, seenIn, seenSomewhere, setStreaming } from '../formats';
-import { fromRecording, PAGE, toRecording, useLive, type Break, type OverOf, type Scene } from '../live';
+import { grouped, largest, offEverywhere, ownLayouts, projectIn, recordedIn, seenIn, seenSomewhere, setStreaming, shownAgain } from '../formats';
+import { fromRecording, PAGE, toRecording, useLive, type Break, type CameraOf, type OverOf, type Scene } from '../live';
 import { applyBundle, BUNDLES, type BundleId } from '../output';
 import type { Extra } from './extras';
 import type { SoundCare } from './soundCare';
@@ -74,13 +74,13 @@ export function useOnAir(ed: Editor, rec: Record_) {
     const timer = setInterval(() => { if (Date.now() < countEnd) return tick((n) => n + 1); setCountEnd(null); if (after.current) choose.current(after.current); }, 250);
     return () => clearInterval(timer);
   }, [countEnd]);
-  // A break: `scene` is shown now, `back` was shown before. `muted`: the break muted the microphones, so its end lets them be heard again.
-  const [brk, setBrk] = useState<{ scene: string; back: string; muted: boolean } | null>(null);
-  const { setMuted } = live;
+  // A pause: `scene` is shown now, `back` was shown before.
+  const [brk, setBrk] = useState<{ scene: string; back: string } | null>(null);
+  const { setQuietMics } = live;
   const { on } = rec.scenes;
   const known = (id?: string) => (id && rec.scenes.list.some((x) => x.id === id) ? id : undefined);
-  const breakOver = () => { if (brk?.muted) setMuted(false); setBrk(null); };
-  // Another scene chosen by hand, or the end of the stream, ends the break too. Nobody stays muted without knowing it.
+  const breakOver = () => { setQuietMics(false); setBrk(null); };
+  // Another scene chosen by hand, or the end of the stream, ends the pause too. Nobody stays muted without knowing it.
   useEffect(() => { if (brk && (phase === 'off' || on !== brk.scene)) breakOver(); }, [phase, on, brk]);
   const pause: Break = {
     on: !!brk, scene: known(live.settings.breakScene), scenes: rec.scenes.list.map(({ id, name }) => ({ id, name })),
@@ -89,15 +89,29 @@ export function useOnAir(ed: Editor, rec: Record_) {
       const scene = known(id ?? live.settings.breakScene);
       if (!scene || brk) return;
       if (id) live.setSettings({ breakScene: id });
-      const mute = live.settings.breakMute && !live.muted;
-      if (mute) setMuted(true);
-      setBrk({ scene, back: on, muted: mute });
+      if (live.settings.breakMute) setQuietMics(true);
+      setBrk({ scene, back: on });
       rec.scenes.choose(scene);
     },
     end() {
       if (!brk) return;
       breakOver();
       if (known(brk.back)) rec.scenes.choose(brk.back);
+    },
+  };
+  // The cameras of the scene that is shown, a phone too. They are hidden and shown in all formats together.
+  const cameras = rec.tracks.filter((t) => t.source!.picture && ['camera', 'phone'].includes(studio.sources.find((s) => s.id === t.source!.device)?.kind ?? ''));
+  const hidden = useRef(new Map<string, TrackSource>());
+  const camera: CameraOf = {
+    there: cameras.length > 0, on: cameras.some((t) => seenSomewhere(t.source!, ownLayouts())),
+    set(show) {
+      // Only those that the button hid come back. When it hid none, all of them do.
+      const mine = cameras.filter((t) => hidden.current.has(`${on}:${t.id}`));
+      for (const t of show && mine.length ? mine : cameras) {
+        const key = `${on}:${t.id}`;
+        if (show) { rec.editSource(t.id, shownAgain(t.source!, hidden.current.get(key))); hidden.current.delete(key); }
+        else if (seenSomewhere(t.source!, ownLayouts())) { hidden.current.set(key, t.source!); rec.editSource(t.id, offEverywhere(t.source!)); }
+      }
     },
   };
   /** `keep`: every source is recorded on its own layer as in a recording, and the stream too. */
@@ -129,7 +143,7 @@ export function useOnAir(ed: Editor, rec: Record_) {
   const onAir = phase !== 'off';
   return {
     format, showFormat: setShownFormat,
-    mode, setMode: (side: Side) => { setMode(side); keepSide(side); }, live, start, end, onAir, pause,
+    mode, setMode: (side: Side) => { setMode(side); keepSide(side); }, live, start, end, onAir, pause, camera,
     /** Seconds left of "Starting soon", 0 when there is none. */
     left: countEnd === null ? 0 : left,
     /** Ends the countdown at once. */

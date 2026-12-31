@@ -51,9 +51,9 @@ export interface LiveSettings {
   /** The scene shown during the countdown, and the one after it. Without them the scene that is shown stays. */
   countFrom?: string;
   countTo?: string;
-  /** The scene that the Break button shows. */
+  /** The scene that the Pause button shows. */
   breakScene?: string;
-  /** The microphones are muted during a break. */
+  /** The microphones are muted during a pause. */
   breakMute: boolean;
 }
 export const DELAYS = [0, 5, 10, 20, 30, 60] as const;

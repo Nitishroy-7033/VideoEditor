@@ -95,6 +95,8 @@ interface DesktopBridge {
   /** Free bytes on the disk. */
   recFree(): Promise<number>;
   screenList(): Promise<{ id: string; name: string }[]>;
+  /** Can the windows of the app be left out of a recording of the screen? */
+  canHide: boolean;
   /** The next `getDisplayMedia` gives this screen or window. `sound`: with the sound of the computer. */
   screenPick(id: string, sound: boolean): Promise<void>;
   /** Small pictures of the screens and windows, as addresses of data. */

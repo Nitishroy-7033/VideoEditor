@@ -924,6 +924,12 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .home--phone .ptile__foot { padding: var(--space-8) var(--space-4) var(--space-8) var(--space-10); }
 .home--phone .ptile__more { width: var(--touch); height: var(--touch); }
 
+/* ---------- Update: the card that asks (features/update) ---------- */
+.updcard { position: fixed; z-index: 44; right: var(--space-16); bottom: calc(var(--space-16) + env(safe-area-inset-bottom)); display: grid; gap: var(--space-12); width: min(320px, calc(100vw - 32px)); padding: var(--space-16); border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--panel); box-shadow: var(--shadow-pop); }
+.updcard h2 { margin: 0 0 var(--space-4); font-size: var(--type-title); font-weight: 600; }
+.updcard .hint { margin: 0; }
+.updcard__end { display: flex; justify-content: flex-end; gap: var(--space-8); }
+
 /* ---------- Settings page ---------- */
 .setpage { width: min(920px, calc(100vw - 32px)); height: min(660px, calc(100dvh - 96px)); max-width: none; max-height: none; overflow: hidden; -webkit-app-region: no-drag; }
 .setpage:focus { outline: none; }
@@ -1196,7 +1202,7 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .recview__say { position: absolute; bottom: var(--space-12); display: flex; align-items: center; gap: var(--space-12); padding: var(--space-8) var(--space-12); border: 1px solid var(--line); border-radius: var(--radius-l); background: var(--panel); }
 .recview__start { display: flex; flex-direction: column; gap: var(--space-16); width: min(440px, 100%); text-align: center; }
 .recview__start .card-btn { min-height: 88px; }
-.recbar { flex-shrink: 0; display: flex; align-items: center; gap: var(--space-8); min-height: 48px; padding: var(--space-8) var(--space-12); border-top: 1px solid var(--line); }
+.recbar { flex-shrink: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); min-height: 48px; padding: var(--space-8) var(--space-12); border-top: 1px solid var(--line); }
 .recbar__time { display: inline-flex; align-items: center; gap: var(--space-8); font: 500 var(--type-title) var(--font-mono); }
 .recbar__time i { width: 10px; height: 10px; border-radius: 50%; background: var(--bad); }
 .recbar__time.is-paused i { background: var(--warn); }
@@ -1223,6 +1229,10 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .studio__none { max-width: 28ch; text-align: center; }
 .srcrow.is-next { box-shadow: inset 2px 0 0 var(--ok); }
 .scenes__next { color: var(--ok); }
+/* Live: a button for each scene in the bar */
+.scenebar { flex: 1 1 160px; min-width: 0; display: flex; gap: var(--space-4); padding-left: var(--space-8); border-left: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.scenebar > .btn { flex-shrink: 0; }
+.scenebar > .btn.is-next { box-shadow: inset 0 -2px 0 var(--ok); }
 /* Record: scenes */
 .scenes__name { flex: 1; margin: 0 var(--space-4); }
 .scenes__key { margin-left: auto; color: var(--text-3); font: var(--type-caption) var(--font-mono); }

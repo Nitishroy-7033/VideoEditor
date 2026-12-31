@@ -8,3 +8,6 @@ android/local.properties
 release/
 dist-site/
 dist-setup/
+release-next/
+# The clips of the website are part of it
+!website/public/clips/*.mp4

@@ -1,7 +1,6 @@
 // Desktop layout: a top bar above a work area of panels. See Dock.tsx for moving the panels.
 import { createContext, Fragment, useContext, useEffect, useRef, useState } from 'react';
 import { AppLogo, Icon } from '../components/Icon';
-import type { UpdateState } from '../platform/desktop';
 import { noEffects } from '../model/effects';
 import { clipBeside, endOf, isVisual, totalLength, type ItemType } from '../model/project';
 import { keyOf, type Settings } from '../model/settings';
@@ -15,6 +14,7 @@ import { Inspector, tabsFor } from './panels';
 import { Preview, QualityMenu, ZoomMenu } from './Preview';
 import { SettingsPage, settingsPageNext } from './SettingsPage';
 import { PluginsButton } from '../features/plugins';
+import { UpdateButton } from '../features/update';
 import { MAX_ZOOM, MIN_ZOOM, Timeline } from './Timeline';
 import { COLOR_TOOLS, ColorBar, ColorTool, ColorWheels, CurvesPanel, MatchMenu, type AdjustTool } from './colorPanels';
 import { ExportChip, ExportPanel, QueuePanel } from './exportPanels';
@@ -370,24 +370,6 @@ function TopBar({ ed, dock, onOpen, go }: { ed: Editor; dock: Dock; onOpen(): vo
       <WindowButtons />
       </div>
     </header>
-  );
-}
-
-/** A newer version on GitHub: download it, then restart into it. Only in the installed app. */
-function UpdateButton() {
-  const [up, setUp] = useState<UpdateState>({ state: 'none' });
-  useEffect(() => window.desktop?.onUpdate?.(setUp), []);
-  const bridge = window.desktop;
-  if (!bridge || up.state === 'none') return null;
-  const [text, title, act] =
-    up.state === 'available' ? [`Update to ${up.version}`, 'A new version is ready to download', () => bridge.updateDo('download')]
-    : up.state === 'downloading' ? [`Downloading ${up.percent ?? 0}%`, 'The app keeps working while it downloads', undefined]
-    : up.state === 'ready' ? ['Restart to update', `Version ${up.version} is downloaded. The app closes and opens again`, () => bridge.updateDo('install')]
-    : ['Update failed. Try again', 'Check the internet connection', () => bridge.updateDo('download')];
-  return (
-    <button type="button" className={`topbar__btn ${up.state === 'ready' ? 'topbar__btn--main' : 'topbar__btn--line'}`} title={title} disabled={!act} onClick={act}>
-      <Icon name="update" size={14} /> <span>{text}</span>
-    </button>
   );
 }
 

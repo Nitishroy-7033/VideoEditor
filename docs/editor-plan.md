@@ -73,6 +73,7 @@ Different: the camera studio joins its main clips without gaps. Here all layers 
 | `src/features/plugins/`, `src/model/plugins.ts`, `src/engine/plugged.ts`, `electron/plugins.cjs` and the other `electron/plugin-*.cjs` | Plugins: checks, the plugin manager with a switch for each one, the lists they add to, their program in a process of its own, their pages. `electron/plugins/` has all plugins; nothing is installed from outside. How to add one: `docs/plugins/`. Test: `npm run test:plugins` |
 | `store-server/` | Not in use: the plugin store that the app had for a short time. It is not in the installer |
 | `src/features/remote/`, `electron/remote.cjs` | Remote control for tools that speak obs-websocket 5 |
+| `src/features/update/`, `electron/update.cjs`, `.github/workflows/` | A new version: the card that asks, the download, and how versions get to GitHub. How it works: `docs/installer.md` |
 | `src/features/setup/`, `build/setup/`, `build/installer.nsh` | The window that installs, updates and removes the app. How it works: `docs/installer.md` |
 | `src/editor/LiveStudio.tsx`, `studioTools.ts`, `sources.ts`, `src/engine/recorder.ts` | Live studio: phones, cameras, microphones and screens recorded onto their layers. How it works: `docs/live-studio-plan.md` |
 | `src/model/angles.ts`, `takes.ts` | The camera cut, and where the original of a phone lies |

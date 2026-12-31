@@ -52,14 +52,14 @@ test('every plugin of the app is there, and people switch each one on and off', 
   await app.page.getByRole('button', { name: 'Plugins', exact: true }).click();
   await card(app, 'Look pack').waitFor();
   assert.deepEqual(await names(app), ['Background blur', 'Clock', 'Countdown', 'Green screen', 'Look pack', 'Moving text', 'Output formats', 'Own server', 'Scene deck']);
-  await manager(app).getByText('5 of 9 are on').waitFor();
+  await manager(app).getByText('6 of 9 are on').waitFor();
   await app.shot('plugins-manager');
 
   // One that begins switched off is switched on, and its two places come with it.
   assert.equal(await main(app, 'Green screen').isChecked(), false);
   assert.equal(await card(app, 'Green screen').getByRole('switch').count(), 1);
   await main(app, 'Green screen').click();
-  await manager(app).getByText('6 of 9 are on').waitFor();
+  await manager(app).getByText('7 of 9 are on').waitFor();
   const record = card(app, 'Green screen').getByRole('switch', { name: 'Use in recording: Green screen' });
   const edit = card(app, 'Green screen').getByRole('switch', { name: 'Use in video editing: Green screen' });
   assert.deepEqual([await record.isChecked(), await edit.isChecked()], [true, true]);
@@ -67,12 +67,12 @@ test('every plugin of the app is there, and people switch each one on and off', 
   await app.page.waitForFunction(() => window.fake.have.find((p) => p.id === 'oneclick.green-screen').places.join() === 'edit');
   // Without a place it is off.
   await edit.click();
-  await manager(app).getByText('5 of 9 are on').waitFor();
+  await manager(app).getByText('6 of 9 are on').waitFor();
   assert.equal(await main(app, 'Green screen').isChecked(), false);
 
   // One that was always on can be switched off too.
   await main(app, 'Clock').click();
-  await manager(app).getByText('4 of 9 are on').waitFor();
+  await manager(app).getByText('5 of 9 are on').waitFor();
   assert.deepEqual(await app.page.evaluate(() => window.fake.asked), [['switch', 'oneclick.green-screen', true], ['places', 'oneclick.green-screen', ['edit']], ['places', 'oneclick.green-screen', []], ['switch', 'oneclick.clock', false]]);
   // Nothing can be installed or removed.
   assert.equal(await manager(app).getByRole('button', { name: /install|remove|update|folder|file/i }).count(), 0);

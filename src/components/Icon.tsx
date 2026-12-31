@@ -4,7 +4,7 @@ import type { CSSProperties } from 'react';
 import { LOGO } from '../data/catalog';
 import {
   AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical,
-  ArrowDownLeft, ArrowDownRight, ArrowRightFromLine, ArrowRightToLine, ArrowUpLeft, ArrowUpRight, AudioLines, Blend, Bookmark, Camera, Captions, Check, ChevronDown, CircleArrowDown, ChevronLeft, ChevronsLeft, ChevronUp, CircleQuestionMark, Clapperboard, Cloud, Contrast, Copy, Crop,
+  ArrowDownLeft, ArrowDownRight, ArrowRightFromLine, ArrowRightToLine, ArrowUpLeft, ArrowUpRight, AudioLines, Blend, Bookmark, Camera, CameraOff, Captions, Check, ChevronDown, CircleArrowDown, ChevronLeft, ChevronsLeft, ChevronUp, CircleQuestionMark, Clapperboard, Cloud, Contrast, Copy, Crop,
   Diamond, Ellipsis, Flag, ExternalLink, Eye, EyeOff, Film, FlipHorizontal2, FlipVertical2, FolderOpen, Funnel, Gauge, House, Image, Keyboard, LayoutDashboard,
   Group, GripVertical, LayoutTemplate, Link2, Link2Off, Lock, LockOpen, Magnet, Maximize2, Mic, Minimize2, Minus, MousePointer2, MoveHorizontal, Music, Palette, PanelBottom, PanelRight,
   Languages, Pause, Pencil, PenTool, PictureInPicture2, Pin, Pipette, Play, Plus, RectangleHorizontal, Redo2, Replace, Rewind, RotateCw, RotateCcw, Scissors, ScrollText, Search, Settings, Shapes, Share2, SkipBack,
@@ -24,7 +24,7 @@ const ICONS: Record<string, LucideIcon> = {
   dropper: Pipette, rotate: RotateCw, reset: RotateCcw, speed: Gauge, captions: Captions, fade: Blend, adjust: Contrast, wheels: Palette, chevronsLeft: ChevronsLeft,
   ratio: RectangleHorizontal, stop: Square, square: Square, restore: Copy, copy: Copy, scissors: Scissors, magnet: Magnet, detach: FileMusic, flipX: FlipHorizontal2,
   flipY: FlipVertical2, dock: PanelBottom, float: PictureInPicture2, popout: ExternalLink, keyboard: Keyboard, layout: LayoutDashboard, shapes: Shapes, key: Diamond,
-  grip: GripVertical, freeze: Snowflake, reverse: Rewind, replace: Replace, camera: Camera, mask: SquareDashed, more: Ellipsis, link: Link2, unlink: Link2Off, height: UnfoldVertical,
+  grip: GripVertical, freeze: Snowflake, reverse: Rewind, replace: Replace, camera: Camera, cameraOff: CameraOff, mask: SquareDashed, more: Ellipsis, link: Link2, unlink: Link2Off, height: UnfoldVertical,
   fitWidth: MoveHorizontal, pen: PenTool, face: ScanFace, target: Target, person: UserRound, play: Play, pause: Pause, rangeIn: ArrowRightFromLine, rangeOut: ArrowRightToLine, log: ScrollText,
   cornerTL: ArrowUpLeft, cornerTR: ArrowUpRight, cornerBL: ArrowDownLeft, cornerBR: ArrowDownRight, merge: Group, unmerge: Ungroup,
   placeLeft: AlignStartVertical, placeCenter: AlignCenterVertical, placeRight: AlignEndVertical, placeTop: AlignStartHorizontal, placeMiddle: AlignCenterHorizontal, placeBottom: AlignEndHorizontal,

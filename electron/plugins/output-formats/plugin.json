@@ -5,6 +5,5 @@
   "api": 1,
   "by": "OneClick",
   "about": "Streams horizontal and vertical at the same time. Each platform gets its own size and its own layout.",
-  "off": true,
   "parts": [{ "id": "formats", "name": "Output formats" }]
 }

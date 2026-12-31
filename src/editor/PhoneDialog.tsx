@@ -82,7 +82,7 @@ export function PhoneDialog({ ed, onClose, onOff, steps = SEND, children }: {
             <progress className="dialog__bar" value={incoming.opening ? undefined : incoming.done} max={incoming.total || 1} aria-label="Progress" />
           </div>
         ) : phone && <Note role="status">Connected with {phone}</Note>}
-        {!get && <p className="hint">If Windows asks, allow OneClick in private networks. Everything goes straight from the phone to this computer.</p>}
+        {!get && <p className="hint">If the computer asks, allow OneClick in private networks. Everything goes straight from the phone to this computer.</p>}
         <footer className="dialog__foot">
           {get ? (
             <>

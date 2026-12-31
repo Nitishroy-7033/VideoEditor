@@ -21,7 +21,7 @@ import { useOnAir } from './onAir';
 import { useOutside } from './outside';
 import { RecordBar } from './RecordBar';
 import { RecordSettings } from './RecordSettings';
-import { ScenesPanel } from './ScenesPanel';
+import { SceneButtons, ScenesPanel } from './ScenesPanel';
 import { SourceSettings, SourcesPanel } from './SourcesPanel';
 import { SoundMixerPanel } from './SoundMixerPanel';
 import { NextStage, Stage } from './Stage';
@@ -89,7 +89,7 @@ function PicturePart() {
       {format && live.formats && <FormatTabs formats={live.formats} takers={live.takers} value={format} onChange={air.showFormat} onCopy={(from) => copyLayout(viewOf(ed, air, from.id), view)} />}
       <div className={`recview__stage ${studio ? 'studio' : ''}`}>{studio && <NextStage ed={view.ed} rec={view.rec} scene={view.rec.scenes.next} ratio={ratio} onSwitch={rec.scenes.switchNow} />}{rec.playing && rec.has && !isLive ? <Preview ed={ed} onOpen={nothing} onEditText={nothing} /> : studio ? <div className="studio__side"><span className="caption studio__live">Live</span>{stage}</div> : stage}</div>
       {isLive ? <LiveBar live={live} ready={air.ready} mic={!!micTrack} meter={mic?.stream && <Level stream={mic.stream} />} onStatus={() => show('platforms')} onStart={(keep) => void air.start(keep)} onEnd={() => void air.end()}
-        onMark={rec.mark} markKey={MARK_KEY} left={air.left} onStartNow={air.startNow} onCheck={() => void live.check()} pause={air.pause} /> : <RecordBar ed={ed} rec={rec} />}
+        onMark={rec.mark} markKey={MARK_KEY} left={air.left} onStartNow={air.startNow} onCheck={() => void live.check()} pause={air.pause} camera={air.camera} scenes={<SceneButtons scenes={rec.scenes} busy={rec.counting > 0 || ed.studio.saving} />} /> : <RecordBar ed={ed} rec={rec} />}
     </section>
   );
 }

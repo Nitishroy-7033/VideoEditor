@@ -9,12 +9,14 @@ const { createRecordings } = require('./recordings.cjs');
 const { createFolders, keepIn } = require('./folders.cjs');
 const { setUpRecord, controlsWindow } = require('./record.cjs');
 const { setUpCapture } = require('./capture.cjs');
+const { ANY, ASKS, pickOnLinux } = require('./linux.cjs');
 const { setUpLive } = require('./live.cjs');
 const { setUpPages } = require('./pages.cjs');
 const { setUpChat } = require('./chat.cjs');
 const { setUpStudio } = require('./studio.cjs');
 const { setUpPlugins } = require('./plugins.cjs');
 const { setUpRemote } = require('./remote.cjs');
+const { setUpUpdates } = require('./update.cjs');
 
 const DIST = path.join(__dirname, '..', 'dist');
 
@@ -36,6 +38,7 @@ const studio = setUpStudio(() => win);
 const plugins = setUpPlugins({ getWin: () => win, studio, busy: () => live.running() || !!recordings?.running() });
 const pages = setUpPages(plugins.isPage);
 const remote = setUpRemote({ getWin: () => win, studio });
+setUpUpdates({ getWin: () => win, busy: () => live.running() || !!recordings?.running() || [...saves.values()].some((s) => s.handle) });
 
 function createWindow() {
   win = new BrowserWindow({
@@ -269,13 +272,15 @@ ipcMain.handle('rec-free', () => recs().free());
 
 // The screen as a source. The page chooses from this list, and only that choice is given to it.
 let picked = null;
-ipcMain.handle('screen-list', async () => (await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } })).map(({ id, name }) => ({ id, name })));
+const lookForScreens = () => desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } });
+ipcMain.handle('screen-list', async () => (ASKS ? [ANY, ...record.pages()] : (await lookForScreens()).map(({ id, name }) => ({ id, name }))));
 ipcMain.handle('screen-pick', (_e, id, sound) => { picked = { id, sound: sound === true }; });
 function allowScreens() {
-  session.defaultSession.setDisplayMediaRequestHandler(async (_request, answer) => {
+  session.defaultSession.setDisplayMediaRequestHandler(async (request, answer) => {
     const want = picked;
     picked = null;
-    const found = want && (await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } }).catch(() => [])).find((s) => s.id === want.id);
+    const look = () => lookForScreens().catch(() => []);
+    const found = (await pickOnLinux(want, request.frame, record.pageOf, look)) ?? (want && !ASKS && (await look()).find((s) => s.id === want.id));
     if (!found) return answer(null);
     answer({ video: found, ...(want.sound && { audio: 'loopback' }) });
   });
@@ -327,30 +332,6 @@ app.on('second-instance', () => {
   if (!win || win.isDestroyed()) return;
   if (win.isMinimized()) win.restore();
   win.focus();
-});
-
-// Updates come from the releases of the GitHub project. Only the installed app looks for them.
-let updater = null;
-let updateState = { state: 'none' };
-const sendUpdate = (state) => { updateState = state; if (win && !win.isDestroyed()) win.webContents.send('update', state); };
-function startUpdates() {
-  if (!app.isPackaged) return;
-  updater = require('electron-updater').autoUpdater;
-  updater.autoDownload = false; // the user decides when
-  updater.autoInstallOnAppQuit = true;
-  updater.on('update-available', (info) => sendUpdate({ state: 'available', version: info.version }));
-  updater.on('download-progress', (p) => sendUpdate({ state: 'downloading', version: updateState.version, percent: Math.floor(p.percent) }));
-  updater.on('update-downloaded', (info) => sendUpdate({ state: 'ready', version: info.version }));
-  updater.on('error', () => { if (updateState.state === 'downloading') sendUpdate({ state: 'failed', version: updateState.version }); });
-  const check = () => updater.checkForUpdates().catch(() => {}); // no internet: try again later
-  check();
-  setInterval(check, 4 * 60 * 60 * 1000);
-}
-ipcMain.on('update-do', (_e, what) => {
-  if (what === 'tell') sendUpdate(updateState);
-  else if (!updater) return;
-  else if (what === 'download') { sendUpdate({ state: 'downloading', version: updateState.version, percent: 0 }); updater.downloadUpdate().catch(() => {}); }
-  else if (what === 'install') updater.quitAndInstall();
 });
 
 app.whenReady().then(() => {

@@ -35,7 +35,7 @@ export function MiniControls({ ed, rec, air }: { ed: Editor; rec: Record_; air: 
       <div className="recmini">
         <span className="recbar__time"><i /><LiveTime since={live.since} /><span className="caption">Live</span></span>
         <span className="grow" />
-        <IconButton icon={live.muted ? 'mute' : 'mic'} label={live.muted ? 'Unmute' : 'Mute'} variant="soft" size={14} onClick={() => live.setMuted(!live.muted)} />
+        <IconButton icon={live.muted ? 'mute' : 'volume'} label={live.muted ? 'Unmute' : 'Mute'} variant="soft" size={14} onClick={() => live.setMuted(!live.muted)} />
         <IconButton icon="stop" label="End the stream" variant="soft" size={14} onClick={() => void air.end()} />
       </div>, page.document.body);
   }

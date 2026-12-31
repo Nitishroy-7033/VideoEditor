@@ -80,10 +80,10 @@ function wordsOf(text: string, px: number, look: Partial<TextStyle> = {}): Image
   return c.transferToImageBitmap();
 }
 
-export interface Mix { update(scene: Scene): void; mute(on: boolean): void; bits(bits: number, out: string): void; stop(): Promise<void> }
+export interface Mix { update(scene: Scene): void; /** `all`: nothing is heard. `mics`: only the microphones are silent, as in a pause. */ mute(all: boolean, mics: boolean): void; bits(bits: number, out: string): void; stop(): Promise<void> }
 
 /** `outputs`: the pictures that are made. Each one has its own size, layout and megabits. */
-export function startMix({ outputs, fps, how, scene: first, muted, hear }: { outputs: OutputOf[]; fps: number; how?: How; scene: Scene; muted: boolean; hear(m: FromMixer): void }): Mix {
+export function startMix({ outputs, fps, how, scene: first, muted, quietMics, hear }: { outputs: OutputOf[]; fps: number; how?: How; scene: Scene; /** Nothing is heard. */ muted: boolean; /** The microphones are silent. */ quietMics: boolean; hear(m: FromMixer): void }): Mix {
   const worker = open();
   const tell = (m: ToMixer, move: unknown[] = []) => worker.postMessage(m, move as Transferable[]);
   const ears = new AudioContext({ sampleRate: RATE, latencyHint: 'interactive' });
@@ -92,7 +92,9 @@ export function startMix({ outputs, fps, how, scene: first, muted, hear }: { out
   const guard = new DynamicsCompressorNode(ears, { threshold: -3, knee: 0, ratio: 20, attack: 0.002, release: 0.1 });
   const trim = new GainNode(ears, { gain: 0.82 }); // takes back what the guard makes louder by itself
   const all = ears.createMediaStreamDestination();
-  guard.connect(trim).connect(all);
+  // The last step, so Mute counts for every sound: microphones, the computer, films and music.
+  const door = new GainNode(ears, { gain: muted ? 0 : 1 });
+  guard.connect(trim).connect(door).connect(all);
   // Everything that is not a microphone goes through here, to get quieter while someone talks.
   const others = new GainNode(ears);
   others.connect(guard);
@@ -104,7 +106,7 @@ export function startMix({ outputs, fps, how, scene: first, muted, hear }: { out
   quiet.start();
 
   let scene = first;
-  let mute = muted;
+  let micsOff = quietMics;
   let over = false;
   let stopped!: () => void;
   const ended = new Promise<void>((done) => { stopped = done; });
@@ -228,7 +230,7 @@ export function startMix({ outputs, fps, how, scene: first, muted, hear }: { out
       own?.voice.set(s.voice, s.plugs);
       if (own && Math.abs(own.late.delayTime.value - (s.delay ?? 0)) > 0.001) own.late.delayTime.value = Math.min(LONGEST_SYNC, Math.max(0, s.delay ?? 0));
       // A very short fade, because a hard cut makes a click.
-      own?.gain.gain.setTargetAtTime(s.on && !(s.mic && mute) ? (s.volume ?? 1) : 0, ears.currentTime, 0.01);
+      own?.gain.gain.setTargetAtTime(s.on && !(s.mic && micsOff) ? (s.volume ?? 1) : 0, ears.currentTime, 0.01);
     }
     for (const [id, s] of sounds) if (!scene.sounds.some((x) => x.id === id)) { s.node.disconnect(); s.late.disconnect(); s.voice.close(); s.gain.disconnect(); sounds.delete(id); }
     for (const o of scene.overs) {
@@ -282,7 +284,7 @@ export function startMix({ outputs, fps, how, scene: first, muted, hear }: { out
   let ending: Promise<void> | undefined;
   return {
     update,
-    mute(on) { mute = on; update(scene); },
+    mute(silent, mics) { micsOff = mics; door.gain.setTargetAtTime(silent ? 0 : 1, ears.currentTime, 0.01); update(scene); },
     bits(b, out) { tell({ do: 'bits', bits: b, out }); },
     stop: () => (ending ??= (async () => {
       tell({ do: 'stop' });

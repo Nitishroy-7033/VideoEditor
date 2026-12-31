@@ -3,6 +3,7 @@ import { onPlugins, plug, troublesOf, type Things } from '../../model/plugins.ts
 import { canvasPainter } from './canvas';
 import { onCardPainter } from './paint';
 import type { Layer, OutputOf, Painter, Pictures, SceneMove, SceneNow } from './scene';
+import { soundLine } from './sound';
 
 declare const self: { postMessage(message: unknown, move?: Transferable[]): void; onmessage: ((e: MessageEvent<ToMixer>) => void) | null };
 
@@ -24,9 +25,9 @@ export type ToMixer =
   /** `effects`: as many effects as this on the largest layer. */
   | { do: 'probe'; effects?: Layer['effects'] };
 export type FromMixer =
-  /** `out`: the output that a picture is of. The sound is the same for all. */
   /** Nothing is read from this stream any more, so its track can stop. */
   | { is: 'free'; turn: number }
+  /** `out`: the output that a picture is of. The sound is the same for all. */
   | { is: 'head'; of: 'video' | 'audio'; out?: string; config: { codec: string; description: Uint8Array; codedWidth?: number; codedHeight?: number; sampleRate?: number; numberOfChannels?: number } }
   | { is: 'piece'; of: 'video' | 'audio'; out?: string; whole: boolean; /** Seconds. */ time: number; long: number; data: Uint8Array }
   | { is: 'speed'; fps: number; left: number }
@@ -132,15 +133,11 @@ async function start({ outputs, fps, sound, soundBits, how = NORMAL_HOW }: Extra
     line.view.painter = painterFor(o.width, o.height, pictures);
     return line;
   });
-  const audio = new AudioEncoder({
-    output: (chunk, meta) => {
-      const d = meta?.decoderConfig;
-      if (d?.description) send({ is: 'head', of: 'audio', config: { codec: d.codec, sampleRate: d.sampleRate, numberOfChannels: d.numberOfChannels, description: bytes(d.description) } });
-      piece('audio', chunk);
-    },
-    error: () => fail('This computer cannot encode the sound'),
-  });
-  audio.configure({ codec: 'mp4a.40.2', sampleRate: RATE, numberOfChannels: 2, bitrate: soundBits });
+  const audio = await soundLine(soundBits, (chunk, meta) => {
+    const d = meta?.decoderConfig;
+    if (d?.description) send({ is: 'head', of: 'audio', config: { codec: d.codec, sampleRate: d.sampleRate, numberOfChannels: d.numberOfChannels, description: bytes(d.description) } });
+    piece('audio', chunk);
+  }, () => fail('This computer cannot encode the sound'));
 
   const zero = performance.now();
   const second = () => (performance.now() - zero) / 1000;
@@ -217,7 +214,7 @@ async function start({ outputs, fps, sound, soundBits, how = NORMAL_HOW }: Extra
       void ears.cancel().catch(() => {});
       await Promise.race([Promise.allSettled([...lines.map((l) => l.video.flush()), audio.flush()]), new Promise((done) => setTimeout(done, 3000))]);
       for (const l of lines) if (l.video.state !== 'closed') l.video.close();
-      if (audio.state !== 'closed') audio.close();
+      audio.close();
     },
   };
 }

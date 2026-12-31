@@ -22,14 +22,14 @@ export function IconButton({ icon, label, onClick, active, disabled, size = 18, 
   );
 }
 
-export function Button({ children, icon, variant = 'soft', onClick, disabled, title, className = '', drag }: {
-  children: ReactNode; icon?: string; variant?: 'soft' | 'primary' | 'danger';
+export function Button({ children, icon, variant = 'soft', active, onClick, disabled, title, className = '', drag }: {
+  children: ReactNode; icon?: string; variant?: 'soft' | 'primary' | 'danger'; /** It is the chosen one, or it is switched on. */ active?: boolean;
   onClick?: () => void; disabled?: boolean; title?: string; className?: string;
   /** Makes the button something that can be dragged, for example to the timeline. */
   drag?: { draggable: boolean; onDragStart(e: React.DragEvent): void; onDragEnd(): void };
 }) {
   return (
-    <button type="button" className={`btn btn--${variant} ${className}`} onClick={onClick} disabled={disabled} title={title} {...drag}>
+    <button type="button" className={`btn btn--${variant} ${active ? 'is-on' : ''} ${className}`} aria-pressed={active} onClick={onClick} disabled={disabled} title={title} {...drag}>
       {icon && <Icon name={icon} size={16} />}
       {children}
     </button>

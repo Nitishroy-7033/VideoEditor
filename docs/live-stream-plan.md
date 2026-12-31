@@ -90,7 +90,7 @@ A recording that was cut off by a crash stays on the disk, and comes back on the
 
 The settings have a page Recording and a page Live when the record workspace is open. The old recording dialog is gone; its button opens the settings on Recording. The panel Where to has only the platforms, and Add opens a window that asks for everything a platform needs. The panel Stream settings has the quality and the shape, and "More live settings".
 
-The Break button is in the bar while it is live. The first click asks for the scene of the break and links it. A break shows that scene and mutes the microphones in the stream (Settings > Live > Break). End break, or another scene chosen by hand, ends it and lets the microphones be heard again, unless they were muted before. The recording of each source keeps its sound during a break.
+The bar has a button for each scene, Mute, Hide camera and Pause. Mute silences everything for the viewers: microphones, the computer, films and music. Before the stream, Pause only links a scene. While it is live, a click shows that scene and mutes the microphones (Settings > Live > Pause). Without a linked scene the first click asks for it. Resume, or another scene chosen by hand, ends the pause and lets the microphones be heard again. Hide camera hides the cameras of the shown scene in all formats. The recording of each source keeps its sound.
 
 Settings > Storage has two folders, chosen once (desktop only):
 

@@ -33,6 +33,24 @@ So electron-builder still does the installing. Updates in the app, `latest.yml` 
 
 An update that is installed when the app is closed has no window, as before.
 
+## Updates in the app
+
+`electron/update.cjs` looks at the releases of `Nitishroy-7033/VideoEditor` when the app starts, and again every 4 hours. `src/features/update/` shows it.
+
+1. A newer version is there: a card asks, on every screen except the record view. Later closes it until the next start. The button in the bar of the editor stays.
+2. Update downloads it in the background. Only the parts that changed are loaded, when the app was installed with an update before.
+3. When the app closes, the new version is installed without a window. The next start opens it. "Restart now" does it at once, but not while a stream, a recording or an export runs.
+
+Only the installed app does this, not `npm run desktop`.
+
+## Publish a new version
+
+1. Set the version: `npm version 1.1.0 --no-git-tag-version`. Set it in `website/src/data/content.ts` too. Commit and push to `main`.
+2. Push a tag with the same number: `git tag v1.1.0`, then `git push origin v1.1.0`.
+3. `.github/workflows/release.yml` tests, builds and publishes it. `OneClick-Setup.exe` in the release is the same installer under a name that never changes, for the link of the website.
+
+`.github/workflows/website.yml` puts `website/` on GitHub Pages with every push to `main` that changes it.
+
 ## Rules
 
 - The app always gets a folder of its own. Removing it deletes that folder, so it is never one with other files in it.
@@ -42,6 +60,7 @@ An update that is installed when the app is closed has no window, as before.
 
 ## Try and test
 
+- An update in the real app: `npm run test:update -- old.exe new.exe`. It installs the old one into a test folder, serves the new one from this computer, clicks Update, closes the app and starts it again. A newer one to try with: `npx electron-builder --win --publish never -c.extraMetadata.version=1.0.1 -c.directories.output=release-next`. It does not start when OneClick is installed on this computer.
 - The page in a browser: `npm run dev`, then `/setup.html`. Add `?mode=update&running=1`, `?mode=remove`, `?fail=1`, `?full=1` or `?seconds=60`.
 - Pictures of every state: `node scripts/look-setup.mjs`.
 - The finished file: `npm run dist:win`, then `npm run test:setup`. It installs the app into a test folder and removes it. It does not start when OneClick is installed on this computer. With a second file it also tests an update: `npm run test:setup -- old.exe new.exe`.

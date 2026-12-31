@@ -1,7 +1,7 @@
 // The list of scenes, as in streaming programs: one click shows another scene, with the movement chosen below.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
-import { IconButton, Menu, MenuItem, NumField, Row, Select } from '../../editor/ui';
+import { Button, IconButton, Menu, MenuItem, NumField, Row, Select } from '../../editor/ui';
 import { LONGEST_MOVE, MOVES, type MoveKind } from './scenes';
 import { usePlugins } from '../../editor/usePlugins';
 import { isPlugged, missingName, offered, plugged } from '../../model/plugins';
@@ -60,6 +60,19 @@ export function ScenesPanel({ scenes, busy, live }: { scenes: ScenesOf; live?: b
         </Menu>
       )}
     </section>
+  );
+}
+
+/** A button for each scene in the bar under the picture. In studio mode it gets the scene ready, as in the list. */
+export function SceneButtons({ scenes, busy }: { scenes: ScenesOf; busy?: boolean }) {
+  const { list, on, next } = scenes;
+  const box = useRef<HTMLDivElement>(null);
+  // With many scenes the row scrolls, and the one that is shown stays in sight.
+  useEffect(() => { box.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [on]);
+  return (
+    <div ref={box} className="scenebar" role="group" aria-label="Change the scene">
+      {list.map((s, n) => <Button key={s.id} active={s.id === on} disabled={busy} className={s.id === next?.id ? 'is-next' : ''} title={`Shows ${s.name}${n < 9 ? `. Press ${n + 1}` : ''}`} onClick={() => scenes.pick(s.id)}>{s.name}</Button>)}
+    </div>
   );
 }
 

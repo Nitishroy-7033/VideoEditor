@@ -7,6 +7,7 @@ import { fft, fineMatch, roughMatch } from '../model/match';
 import type { Media } from '../model/media';
 import { totalLength, type Item, type Project } from '../model/project';
 import type { SaveFile } from '../platform';
+import { readyAac } from './aac';
 import { channelsOf, Mixer, PIECE, RATE } from './exporter';
 import { openInput, openSound, type SoundReader } from './files';
 
@@ -250,8 +251,8 @@ const KINDS: Record<SoundKind, { codec: AudioCodec; format(): OutputFormat; type
 };
 export const typeOf = (kind: SoundKind) => KINDS[kind].type;
 
-/** The browser itself writes AAC on some devices only. MP3 comes with the app, WAV always works. */
-export const canWriteM4a = () => canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: RATE, bitrate: KINDS.m4a.bits!.good });
+/** WAV always works. The encoders of the others come with the app, for devices that have none. */
+export const canWriteM4a = async () => { await readyAac(); return canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: RATE, bitrate: KINDS.m4a.bits!.good }); };
 
 /** Writes the sound of a project as a file. `tail`: with the echo that is heard after its end. False when it has no sound, then nothing is written. */
 export async function writeSound(p: Project, media: Media[], kind: SoundKind, quality: SoundQuality, file: SaveFile, onProgress: Told, tail = false, { rate, mono: one }: SoundShape = { rate: RATE, mono: false }): Promise<boolean> {
@@ -261,6 +262,7 @@ export async function writeSound(p: Project, media: Media[], kind: SoundKind, qu
   const mixer = new Mixer(p, mediaIn(media), end);
   try {
     if (!(await mixer.open())) return false;
+    if (kind === 'm4a') await readyAac();
     if (kind === 'mp3' && !(await canEncodeAudio('mp3'))) (await import('@mediabunny/mp3-encoder')).registerMp3Encoder();
     if (kind === 'flac' && !(await canEncodeAudio('flac'))) (await import('@mediabunny/flac-encoder')).registerFlacEncoder();
     const output = new Output({ format: format(), target: new StreamTarget(new WritableStream({ write: ({ data, position }) => file.write(data, position) }), { chunked: true }) });

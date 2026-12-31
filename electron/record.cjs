@@ -1,5 +1,6 @@
 // What the record view needs from the computer: pictures of the screens to choose from, keys that work in every program, and the small window with the controls.
 const { BrowserWindow, desktopCapturer, globalShortcut, ipcMain } = require('electron');
+const { ASKS } = require('./linux.cjs');
 
 const KEYS = {
   record: 'CommandOrControl+Shift+F9', pause: 'CommandOrControl+Shift+F10', mark: 'CommandOrControl+Shift+F8', next: 'CommandOrControl+Shift+F7',
@@ -19,25 +20,27 @@ function setUpRecord(window) {
   let hidden = true; // left out of recordings and screenshots, until the person shows it in the settings
   let small = null;
   const free = () => { for (const key of Object.values(KEYS)) globalShortcut.unregister(key); };
-  ipcMain.handle('screen-pictures', async () => (await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 256, height: 144 } }))
+  ipcMain.handle('screen-pictures', async () => (ASKS ? [] : await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 256, height: 144 } }))
     .filter((s) => !s.thumbnail.isEmpty()).map(({ id, thumbnail }) => ({ id, picture: `data:image/jpeg;base64,${thumbnail.toJPEG(70).toString('base64')}` })));
   // A page of the web in a window of its own, which is then recorded like any other. It gets nothing from the app: no bridge, no permissions, nothing stored.
-  const pages = new Set();
+  const pages = new Map();
+  let lastPage = 0;
   ipcMain.handle('record-web', async (_e, address) => {
     let url;
     try { url = new URL(/^[a-z]+:\/\//i.test(address) ? address : `https://${address}`); } catch { return null; }
     if (!['http:', 'https:'].includes(url.protocol)) return null;
     const page = new BrowserWindow({ width: 1280, height: 720, useContentSize: true, autoHideMenuBar: true, title: url.hostname, webPreferences: { partition: 'record-web', sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
-    pages.add(page);
-    page.on('closed', () => pages.delete(page));
+    const id = ASKS ? `window:page${++lastPage}` : page.getMediaSourceId(); // where the computer asks itself, a window has no id that can be recorded
+    pages.set(id, page);
+    page.on('closed', () => pages.delete(id));
     page.webContents.session.setPermissionRequestHandler((_w, _p, answer) => answer(false));
     page.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     page.webContents.on('will-navigate', (e, to) => { if (!/^https?:/i.test(to)) e.preventDefault(); });
     try { await page.loadURL(url.href); } catch { page.destroy(); return null; }
     window()?.focus(); // the page stays open behind the app
-    return { id: page.getMediaSourceId(), name: page.getTitle() || url.hostname };
+    return { id, name: page.getTitle() || url.hostname };
   });
-  const closePages = () => { for (const page of pages) page.destroy(); };
+  const closePages = () => { for (const page of [...pages.values()]) page.destroy(); };
   ipcMain.on('record-view', (_e, state) => {
     const win = window();
     if (!win || win.isDestroyed()) return;
@@ -51,6 +54,9 @@ function setUpRecord(window) {
     if (open) for (const [what, key] of Object.entries(KEYS)) globalShortcut.register(key, () => { if (!win.isDestroyed()) win.webContents.send('record-key', what); });
   });
   return {
+    pages: () => [...pages].map(([id, page]) => ({ id, name: page.getTitle() })),
+    /** What is drawn in the window of a web page, to record it without asking for a screen. */
+    pageOf: (id) => pages.get(id)?.webContents.mainFrame ?? null,
     /** Shows the small window only while another program is in front. */
     watch(win) {
       const { screen } = require('electron');

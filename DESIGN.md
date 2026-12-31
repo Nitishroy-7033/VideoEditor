@@ -86,7 +86,7 @@ The phone layout and the home page on a phone make the small sizes larger by the
 
 | Need | Use |
 |---|---|
-| Button with words | `<Button>`: `soft`, `primary` (one for each view), `danger` |
+| Button with words | `<Button>`: `soft`, `primary` (one for each view), `danger`. `active` for one that is chosen or switched on |
 | Button with an icon | `<IconButton icon label>`. The label is required: it is the tooltip and what a screen reader says |
 | On or off | `<Switch>`, with its label `<SwitchRow>` |
 | One of 2 to 4 | `<Segmented>`. 5 only with one short word each, as the kinds of sources |

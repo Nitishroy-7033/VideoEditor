@@ -194,7 +194,7 @@ Nine plugins are a part of the app. They live in `electron/plugins/`. People can
 | Green screen | off | The app has "Chroma key" already |
 | Scene deck | off | It has a program that runs beside the app |
 | Own server | off | Only for people with a server |
-| Output formats | off | Each format is one more picture to encode, so only for people who need it |
+| Output formats | on | Every platform shows the choice of its size. Two formats are only encoded when platforms use both |
 
 A plugin begins switched off with `"off": true` in its `plugin.json`. A safe start loads no plugin.
 

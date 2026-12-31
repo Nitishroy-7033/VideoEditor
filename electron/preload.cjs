@@ -44,6 +44,7 @@ contextBridge.exposeInMainWorld('desktop', {
   recFree: () => ipcRenderer.invoke('rec-free'),
   soundGet: (url) => ipcRenderer.invoke('sound-get', url),
   screenList: () => ipcRenderer.invoke('screen-list'),
+  canHide: process.platform !== 'linux', // Linux has no way to leave a window out of a recording
   screenPick: (id, sound) => ipcRenderer.invoke('screen-pick', id, sound === true),
   screenPictures: () => ipcRenderer.invoke('screen-pictures'),
   recordWeb: (address) => ipcRenderer.invoke('record-web', String(address)),

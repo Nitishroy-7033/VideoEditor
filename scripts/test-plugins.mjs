@@ -68,9 +68,9 @@ try {
   const keptFile = () => { try { return JSON.parse(readFileSync(join(own, 'data/plugins.json'), 'utf8')); } catch { return {}; } };
   const until = async (test, what) => { for (let i = 0; i < 100; i++) { if (await test()) return; await page.waitForTimeout(100); } assert.fail(what); };
   await openManager();
-  // The first start: most are on, and four begin switched off.
+  // The first start: most are on, and three begin switched off.
   for (const { name, off } of builtIn) assert.equal(await onSwitch(name).isChecked(), !off, `${name} begins ${off ? 'off' : 'on'}`);
-  assert.equal(builtIn.filter((p) => p.off).length, 4);
+  assert.equal(builtIn.filter((p) => p.off).length, 3);
   assert.equal((await state()).find(([id]) => id === 'oneclick.scene-deck')[2], 'off', 'the program of a plugin that is off does not run');
   await shot('manager');
   // One with mistakes says so, and has no switch.
@@ -84,7 +84,7 @@ try {
   await until(async () => (await state()).filter(([, , program]) => program === 'on').length === 2, 'the two programs run');
   console.table(await state());
   assert.ok((await state()).every((p) => p[0] === 'wrong' || (p[1] && !p[3])), 'all of them are on, without errors');
-  assert.deepEqual(keptFile().on, { 'oneclick.green-screen': true, 'oneclick.output-formats': true, 'oneclick.own-server': true, 'oneclick.scene-deck': true });
+  assert.deepEqual(keptFile().on, { 'oneclick.green-screen': true, 'oneclick.own-server': true, 'oneclick.scene-deck': true });
   // One for recording only has no switch for video editing.
   await card('Scene deck').getByText('Works in recording', { exact: true }).waitFor();
   assert.equal(await card('Scene deck').getByRole('switch').count(), 1);

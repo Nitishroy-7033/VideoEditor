@@ -9,6 +9,7 @@ import { avcCode, bitsText, CODEC_NAME, fitted, KINDS, SOUND_NAME, soundBits, vi
 import { isReframed, shapeOf } from '../model/reframe';
 import { endOf, hasColors, lengthOf, noAuto, sceneSize, sourceAt, totalLength, trackLevel, type Item, type Project } from '../model/project';
 import type { SaveFile } from '../platform';
+import { readyAac } from './aac';
 import { canColor, isGraded } from './chroma';
 import { itemsAt, type Source } from './draw';
 import { findLooks, painter } from './reframe';
@@ -55,6 +56,7 @@ export async function whatWorks(ratio: string, o: Output): Promise<Able> {
   const [width, height] = sceneSize(ratio, o.short);
   const can = (codec: Codec, encoder: Encoder) => canEncodeVideo(codec, { width, height, frameRate: o.fps, quality: new Quality({ bitrate: videoBits(ratio, { ...o, codec }) }), hardwareAcceleration: HARDWARE[encoder] });
   const those = async <T,>(list: readonly T[], ok: (x: T) => Promise<boolean>) => { const found = await Promise.all(list.map(ok)); return list.filter((_, i) => found[i]); };
+  await readyAac();
   const [codecs, sounds, encoders] = await Promise.all([
     those(['avc', 'hevc', 'vp9', 'av1'] as const, (c) => can(c, 'auto')),
     // MP3 has an encoder of its own, that is loaded when it is needed.
@@ -140,6 +142,7 @@ export async function exportVideo(part: Part, media: Media[], wish: Output, file
     let level: Limiter | null = null;
     let before = 0; // of the progress
     if (!o.silent && (await mixer.open())) {
+      await readyAac();
       if (o.sound === 'mp3' && !(await canEncodeAudio('mp3'))) (await import('@mediabunny/mp3-encoder')).registerMp3Encoder();
       const channels = o.mono ? 1 : 2;
       let own: SoundCodec | null = null;

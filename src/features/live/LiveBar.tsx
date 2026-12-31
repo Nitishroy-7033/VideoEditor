@@ -18,30 +18,43 @@ export function LiveTime({ since }: { since: number }) {
   return <>{clockOf(Math.max(0, (performance.now() - since) / 1000)).replace(/[.,]\d+$/, '')}</>;
 }
 
-/** The break of a stream: one scene is linked with the button, and the next click goes back to the scene before. */
+/** The pause of a stream: one scene is linked with the button, and the next click goes back to the scene before. */
 export interface Break {
   on: boolean; /** The linked scene. */ scene?: string; scenes: { id: string; name: string }[];
   link(id: string): void; start(id?: string): void; end(): void;
 }
 
-function BreakButton({ pause, disabled }: { pause: Break; disabled: boolean }) {
-  if (pause.on) return <Button variant="primary" icon="play" disabled={disabled} title="Shows the scene from before the break again" onClick={pause.end}>End break</Button>;
+/** The camera of the scene that is shown. */
+export interface CameraOf { there: boolean; on: boolean; set(on: boolean): void }
+
+/** `ahead`: not live yet, so a scene can only be linked. */
+function PauseButton({ pause, disabled, ahead }: { pause: Break; disabled?: boolean; ahead?: boolean }) {
+  if (pause.on) return <Button variant="primary" icon="play" disabled={disabled} title="Shows the scene from before the pause again" onClick={pause.end}>Resume</Button>;
   const linked = pause.scenes.find((s) => s.id === pause.scene);
-  if (disabled) return <Button icon="pause" disabled>Break</Button>;
+  if (disabled) return <Button icon="pause" disabled>Pause</Button>;
+  if (ahead) {
+    return (
+      <Pop label="Scene for the pause" className="btn btn--soft" button={<><Icon name="pause" size={16} />Pause</>}>
+        <span className="pop__title">Which scene does Pause show?</span>
+        {pause.scenes.map((s) => <MenuItem key={s.id} icon="layout" active={s.id === linked?.id} onClick={() => pause.link(s.id)}>{s.name}</MenuItem>)}
+        <p className="hint livebar__ask">Pause works while you are live. It shows this scene, and Resume goes back.</p>
+      </Pop>
+    );
+  }
   if (!linked) {
     return (
-      <Pop label="Break" className="btn btn--soft" button={<><Icon name="pause" size={16} />Break</>}>
-        <span className="pop__title">Which scene is the break?</span>
+      <Pop label="Pause" className="btn btn--soft" button={<><Icon name="pause" size={16} />Pause</>}>
+        <span className="pop__title">Which scene does Pause show?</span>
         {pause.scenes.map((s) => <MenuItem key={s.id} icon="layout" onClick={() => pause.start(s.id)}>{s.name}</MenuItem>)}
-        <p className="hint livebar__ask">The break begins at once, and the button keeps this scene.{pause.scenes.length < 2 && ' To show something else in a break, add a scene in Scenes first.'}</p>
+        <p className="hint livebar__ask">The pause begins at once, and the button keeps this scene.{pause.scenes.length < 2 && ' To show something else in a pause, add a scene in Scenes first.'}</p>
       </Pop>
     );
   }
   return (
     <span className="livebar__break">
-      <Button icon="pause" title={`Shows the scene ${linked.name} until you end the break`} onClick={() => pause.start()}>Break</Button>
-      <Pop label="Scene for the break" button={<span className="livebar__scene">{linked.name}</span>}>
-        <span className="pop__title">Scene for the break</span>
+      <Button icon="pause" title={`Shows the scene ${linked.name} until you click Resume`} onClick={() => pause.start()}>Pause</Button>
+      <Pop label="Scene for the pause" button={<span className="livebar__scene">{linked.name}</span>}>
+        <span className="pop__title">Scene for the pause</span>
         {pause.scenes.map((s) => <MenuItem key={s.id} icon="layout" active={s.id === linked.id} onClick={() => pause.link(s.id)}>{s.name}</MenuItem>)}
       </Pop>
     </span>
@@ -55,7 +68,7 @@ export function liveChecks(live: Live_, ready: boolean, mic: boolean): { ok: boo
   const { chosen, tip, muted, checked } = live;
   return [
     { ok: ready, text: ready ? 'Something is shown' : 'Nothing is shown yet: add your screen or a camera' },
-    { ok: mic && !muted, text: !mic ? 'No microphone is added' : muted ? 'The microphone is muted' : 'The microphone is on' },
+    { ok: mic && !muted, text: muted ? 'All sound is muted' : !mic ? 'No microphone is added' : 'The microphone is on' },
     { ok: chosen.length > 0 && chosen.every((p) => p.ready), text: !chosen.length ? 'No platform is chosen' : chosen.every((p) => p.ready) ? `Stream keys for ${chosen.length} platform${chosen.length > 1 ? 's' : ''}` : 'A stream key is missing' },
     { ok: !!checked && tip.enough, text: !checked ? 'The internet is not checked yet' : tip.enough ? 'The internet is fast enough' : 'Your internet may be too slow' },
   ];
@@ -63,24 +76,26 @@ export function liveChecks(live: Live_, ready: boolean, mic: boolean): { ok: boo
 
 /** `ready`: there is something to show or to hear. */
 /** `onStart(keep)`: with a recording of the stream, or only the stream. */
-export function LiveBar({ live, ready, mic = true, onStart, onEnd, meter, onStatus, onMark, markKey, left = 0, onStartNow, onCheck, pause }: {
+export function LiveBar({ live, ready, mic = true, onStart, onEnd, meter, onStatus, onMark, markKey, left = 0, onStartNow, onCheck, pause, camera, scenes }: {
   live: Live_; ready: boolean; /** A microphone is in the scene. */ mic?: boolean; onStart(keep: boolean): void; onEnd(): void; /** How loud the microphone is, beside Mute. */ meter?: ReactNode; /** Opens the list of platforms. */ onStatus?(): void;
-  /** A marker at this moment, for the editor. */ onMark?(): void; markKey?: string; /** Seconds of "Starting soon" that are left. */ left?: number; onStartNow?(): void; /** Checks the internet again. */ onCheck?(): void; pause?: Break;
+  /** A marker at this moment, for the editor. */ onMark?(): void; markKey?: string; /** Seconds of "Starting soon" that are left. */ left?: number; onStartNow?(): void; /** Checks the internet again. */ onCheck?(): void; pause?: Break; camera?: CameraOf; /** A button for each scene. */ scenes?: ReactNode;
 }) {
   const { phase, chosen, tip, muted, lines } = live;
+  const sound = <><Button icon={muted ? 'mute' : 'volume'} active={muted} title={muted ? 'Viewers hear nothing now. Click to let them hear everything again' : 'Mutes everything for the viewers: the microphone, the sound of the computer, films and music'} onClick={() => live.setMuted(!muted)}>{muted ? 'Unmute' : 'Mute'}</Button>{!muted && !live.quietMics && meter}</>;
+  const cam = camera && <Button icon={camera.on ? 'camera' : 'cameraOff'} active={camera.there && !camera.on} disabled={!camera.there} title={!camera.there ? 'This scene has no camera' : camera.on ? 'Hides the camera in this scene' : 'Shows the camera in this scene again'} onClick={() => camera.set(!camera.on)}>{camera.there && !camera.on ? 'Show camera' : 'Hide camera'}</Button>;
   if (phase === 'live' || phase === 'ending') {
     const on = Object.values(lines).filter((l) => l.state === 'live').length;
     const [text, more] = HEALTH[live.health];
     return (
       <div className="recbar" role="group" aria-label="Live stream">
-        <span className="recbar__time"><i />{phase === 'live' && <LiveTime since={live.since} />}<span className="caption">{pause?.on ? 'Break' : 'Live'}</span></span>
-        <Button icon={muted ? 'mute' : 'mic'} onClick={() => live.setMuted(!muted)}>{muted ? 'Unmute' : 'Mute'}</Button>{!muted && meter}
-        {pause && <BreakButton pause={pause} disabled={phase !== 'live' || left > 0} />}
+        <span className="recbar__time"><i />{phase === 'live' && <LiveTime since={live.since} />}<span className="caption">{pause?.on ? 'Paused' : 'Live'}</span></span>
+        {sound}{cam}
+        {pause && <PauseButton pause={pause} disabled={phase !== 'live' || left > 0} />}
         {onMark && phase === 'live' && <IconButton icon="bookmark" label={markKey ? `Mark this moment for the editor (${markKey})` : 'Mark this moment for the editor'} onClick={onMark} />}
         {left > 0 && <><span className="studio__fact livebar__count" role="timer">Starting in {countText(left)}</span><Button onClick={onStartNow}>Start now</Button></>}
         {phase === 'ending' ? <Button variant="danger" disabled>Ending…</Button>
           : <Pop label="End the stream" className="btn btn--danger" arrow={false} button="End stream"><span className="pop__title">It ends for everybody</span><MenuItem icon="stop" onClick={onEnd}>End it now</MenuItem></Pop>}
-        <span className="grow" />
+        {scenes ?? <span className="grow" />}
         {phase === 'live' && live.settings.delay > 0 && <span className="caption" title="The delay is in the settings, under Live">Viewers see it {live.settings.delay} s later</span>}
         {phase === 'live' && <button type="button" className={`link ${live.health === 'good' && on === Object.keys(lines).length ? 'studio__fact' : 'studio__warn'}`} role="status" title={`${more} Click to see each platform.`} onClick={onStatus}>{on < Object.keys(lines).length ? `Live on ${on} of ${Object.keys(lines).length}` : text}</button>}
       </div>
@@ -98,8 +113,9 @@ export function LiveBar({ live, ready, mic = true, onStart, onEnd, meter, onStat
           <hr />
           <p className="hint livebar__ask">Yes records every source on its own layer, to edit later. It is more work for the computer.</p>
         </Pop>}
-      <Button icon={muted ? 'mute' : 'mic'} onClick={() => live.setMuted(!muted)}>{muted ? 'Unmute' : 'Mute'}</Button>{!muted && meter}
-      <span className="grow" />
+      {sound}{cam}
+      {pause && <PauseButton pause={pause} disabled={phase === 'starting'} ahead />}
+      {scenes ?? <span className="grow" />}
       <CheckList checks={liveChecks(live, ready, mic)} checking={live.checking} onCheck={onCheck} />
       <span className={missing || !tip.enough ? 'studio__warn' : 'studio__fact'}>{missing || (tip.enough ? `Ready for ${chosen.length} platform${chosen.length > 1 ? 's' : ''}` : 'Your internet may be too slow')}</span>
     </div>

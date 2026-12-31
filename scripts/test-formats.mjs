@@ -64,13 +64,8 @@ try {
   await page.locator('.recbox video').first().waitFor();
 
   /* ---------- The plugin, the formats and the platforms ---------- */
-  assert.equal(await page.getByRole('radio', { name: /^Format: / }).count(), 0, 'without the plugin all is as before');
-  await page.getByRole('button', { name: 'Plugins', exact: true }).click();
+  // The plugin is on from the start, so the formats are there at once.
   const manager = page.getByRole('dialog', { name: 'Plugins', exact: true });
-  await manager.getByRole('article', { name: 'Output formats', exact: true }).getByRole('switch').click();
-  await page.waitForFunction(() => window.desktop.pluginsList().then((l) => l.plugins.find((p) => p.id === 'oneclick.output-formats').on));
-  await shot('plugin');
-  await manager.getByRole('button', { name: 'Close', exact: true }).click();
   const tab = (name) => page.getByRole('radio', { name: `Format: ${name}` });
   await tab('Vertical').waitFor();
 

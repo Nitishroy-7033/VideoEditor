@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cleanFormats, firstFormats, formatOf, grouped, largest, tooLarge, workOf } from '../src/features/formats/formats.ts';
-import { offEverywhere, onlyHere, putIn, recordedIn, seenIn, seenSomewhere } from '../src/features/formats/spots.ts';
+import { offEverywhere, onlyHere, putIn, recordedIn, seenIn, seenSomewhere, shownAgain } from '../src/features/formats/spots.ts';
 
 const you = { id: 'y', name: 'YouTube', shape: 'wide' as const, tallest: 2160 };
 const insta = { id: 'i', name: 'Instagram', shape: 'tall' as const, tallest: 1080 };
@@ -64,4 +64,15 @@ test('formats: hidden here and seen there', () => {
   assert.equal(recordedIn({ ...cam, sound: false }, null, ['v']).off, true);
   // Sound is the same in every format.
   assert.deepEqual(putIn({ picture: false }, 'v', { off: true }), { off: true });
+});
+
+test('formats: a camera that was hidden everywhere comes back only where it was seen', () => {
+  const cam = { off: true, spots: { v: { off: false, place: place(0.2) }, s: { off: true } } };
+  const hidden = { ...cam, ...offEverywhere(cam) };
+  assert.equal(seenSomewhere(hidden, ['v', 's']), false);
+  const back = { ...hidden, ...shownAgain(hidden, cam) };
+  assert.deepEqual(['v', 's', null].map((f) => !seenIn(back, f).off), [true, false, false]);
+  assert.deepEqual(seenIn(back, 'v').place, place(0.2), 'its place stays');
+  const all = { ...cam, ...shownAgain(cam) };
+  assert.deepEqual(['v', 's', null].map((f) => !seenIn(all, f).off), [true, true, true], 'without a memory every format shows it');
 });

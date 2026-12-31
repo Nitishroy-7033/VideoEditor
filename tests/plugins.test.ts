@@ -47,7 +47,7 @@ test('every mistake is told, and then there is no plugin', () => {
   assert.equal(checkPlugin(null, () => true).plugin, null);
 });
 
-test('the plugins of the app follow the rules, and four of them begin switched off', () => {
+test('the plugins of the app follow the rules, and three of them begin switched off', () => {
   const home = new URL('../electron/plugins/', import.meta.url);
   const all = readdirSync(home).map((name) => {
     const { plugin, errors } = checkPlugin(JSON.parse(readFileSync(new URL(`${name}/plugin.json`, home), 'utf8')), (f: string) => existsSync(new URL(`${name}/${f}`, home)));
@@ -56,8 +56,8 @@ test('the plugins of the app follow the rules, and four of them begin switched o
   });
   const ids = (off: boolean) => all.filter((p) => p.off === off).map((p) => p.id).sort();
   // The button "Blur background" of a camera needs the blur, so it is on.
-  assert.deepEqual(ids(false), ['oneclick.background-blur', 'oneclick.clock', 'oneclick.countdown', 'oneclick.look-pack', 'oneclick.moving-text']);
-  assert.deepEqual(ids(true), ['oneclick.green-screen', 'oneclick.output-formats', 'oneclick.own-server', 'oneclick.scene-deck']);
+  assert.deepEqual(ids(false), ['oneclick.background-blur', 'oneclick.clock', 'oneclick.countdown', 'oneclick.look-pack', 'oneclick.moving-text', 'oneclick.output-formats']);
+  assert.deepEqual(ids(true), ['oneclick.green-screen', 'oneclick.own-server', 'oneclick.scene-deck']);
   assert.equal(new Set(all.map((p) => p.id)).size, all.length);
 });
 

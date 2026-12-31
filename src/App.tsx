@@ -14,6 +14,7 @@ import { ColorChoices } from './editor/ui';
 import { onEachWindow } from './editor/windows';
 import { PluginManager, usePluginStart } from './features/plugins';
 import { RecordView } from './features/record';
+import { UpdateCard } from './features/update';
 import { setPlace } from './model/plugins';
 import { colorsOf } from './model/project';
 import { actionFor, comboOf } from './model/settings';
@@ -122,6 +123,7 @@ export default function App() {
       {ed.finding && <Finder ed={ed} />}
       <PluginManager ed={ed} />
       {ed.working && <div className="worknote" role="status"><span>{ed.working.text}</span><progress value={ed.working.done} max={1} />{ed.working.stop && <button type="button" className="link" onClick={ed.working.stop}>Stop</button>}</div>}
+      {!starting && !ed.recordView && <UpdateCard />}
       {ed.toast && !ed.adjusting && (
         <div className={`toast ${ed.toast.ok ? 'toast--ok' : 'toast--err'}`} role="status">
           <span>{ed.toast.text}</span>

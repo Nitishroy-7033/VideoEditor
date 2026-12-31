@@ -12,7 +12,7 @@ The mock uses the real controls: `npm run dev`, then `http://localhost:5173/docs
 | Layout | It can be changed for each format |
 | Resolution | A list of usual sizes, and an own width and height |
 | Recording | One size only: the largest of all formats that are sent |
-| Plugin | "Output formats", switched on or off in Plugins |
+| Plugin | "Output formats", switched on or off in Plugins. It is on from the start since 2026-12-31 |
 
 ## How it works
 
@@ -21,7 +21,7 @@ The mock uses the real controls: `npm run dev`, then `http://localhost:5173/docs
 - Platforms with the same format share one picture. It is drawn and encoded once.
 - Two platforms can have the same size and another layout: add a second format with that size.
 - The preview has a tab for each format. A source that is moved, sized or hidden there changes only in that format, in that scene.
-- Sound, scenes, filters, the Break button and Mute are the same in all formats.
+- Sound, scenes, filters, the Pause button and Mute are the same in all formats.
 - A new format begins with the layout of the first one. "Copy layout from" takes the layout of another one later.
 - Two formats can be equally large, as 1920 × 1080 and 1080 × 1920. Then the recording takes the one that is higher in the list.
 - While live, layouts can be changed. Formats, sizes and platforms cannot.

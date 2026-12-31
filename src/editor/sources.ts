@@ -45,10 +45,12 @@ const computer = (): Device[] => (window.desktop?.screenList ? [{ id: COMPUTER, 
 
 // The choice of the screen and the question for it belong together, so only one at a time.
 let screens: Promise<unknown> = Promise.resolve();
+/** The sound of the computer as it is. What is made for voices would make it mono, and on Linux it turns the sound down until nothing is heard. */
+const UNTOUCHED = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 2 } satisfies MediaTrackConstraints;
 function openScreen(id: string, sound: boolean, fps = 30): Promise<MediaStream> {
   const next = screens.catch(() => {}).then(async () => {
     if (id) await window.desktop?.screenPick(id, sound);
-    return navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: fps }, ...(!readSettings().pointer && { cursor: 'never' }) } as MediaTrackConstraints, audio: sound });
+    return navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: fps }, ...(!readSettings().pointer && { cursor: 'never' }) } as MediaTrackConstraints, audio: sound && UNTOUCHED });
   });
   screens = next;
   return next;

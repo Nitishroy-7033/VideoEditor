@@ -42,6 +42,13 @@ export function onlyHere<T extends Thing>(x: T, formats: readonly string[], next
 /** The change that hides it in every format. */
 export const offEverywhere = (x?: Thing): { off: true; spots?: Record<string, Spot> } => ({ off: true, ...(x?.spots && { spots: Object.fromEntries(Object.entries(x.spots).map(([id, { off: _, ...s }]) => [id, s])) }) });
 
+/** The change that shows it again. `before`: how it was when it was hidden, so a format that did not show it still does not. Without it, every format shows it. */
+export function shownAgain(x: Thing, before?: Thing): { off?: boolean; spots?: Record<string, Spot> } {
+  const ids = new Set([...Object.keys(x.spots ?? {}), ...Object.keys(before?.spots ?? {})]);
+  const spots = Object.fromEntries([...ids].map((id) => { const { off: _, ...s } = x.spots?.[id] ?? {}; const off = before?.spots?.[id]?.off; return [id, off === undefined ? s : { ...s, off }]; }));
+  return { off: before?.off || undefined, ...(ids.size && { spots }) };
+}
+
 /** Is it seen in at least one of these formats? `formats` are those beside the first one. */
 export const seenSomewhere = (x: Thing, formats: readonly string[]) => !x.kept && (!x.off || formats.some((f) => x.spots?.[f]?.off === false));
 
