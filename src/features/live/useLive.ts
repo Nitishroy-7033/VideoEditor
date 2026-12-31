@@ -67,7 +67,7 @@ export function useLive(ed: Editor, scene: Scene, beside: () => Promise<unknown>
   /** The pictures that these platforms are sent: one for each format, or one for all without formats. */
   const partsFor = (list: LivePlatform[]): (OutputOf & { ids: string[] })[] => {
     if (formats) return grouped(formats, list.map((p) => ({ ...takerOf(p), limit: limitOf(takesOf(p)) }))).map(({ format: { id, width, height }, takers }) =>
-      ({ id, width, height, ids: takers.map((t) => t.id), bits: Math.round(Math.min(settings.mbit ?? mbitOf(width, height, fps), ...takers.map((t) => t.limit)) * 1e6) }));
+      ({ id, width, height, ids: takers.map((t) => t.id), bits: Math.round(Math.min(settings.mbit ?? mbitOf(width, height, fps, settings.quality), ...takers.map((t) => t.limit)) * 1e6) }));
     const { size } = liveLook(settings, list.map(takesOf));
     const long = Math.round((size * 16) / 9 / 2) * 2;
     const [width, height] = settings.shape === 'tall' ? [size, long] : [long, size];

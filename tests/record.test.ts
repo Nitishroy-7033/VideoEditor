@@ -75,6 +75,13 @@ test('more sources and larger screens need easier settings, a full disk smaller 
   assert.ok(full.notes.length >= 2);
 });
 
+test('the bits over time and the whole pictures can be chosen, and wrong values are left out', () => {
+  assert.deepEqual([NORMAL.steady, NORMAL.whole], [false, 2]);
+  const own = cleanSettings({ steady: true, whole: 4 });
+  assert.deepEqual([own.steady, own.whole], [true, 4]);
+  assert.equal(cleanSettings({ whole: 99 }).whole, 2);
+});
+
 test('stored settings are made safe', () => {
   assert.equal(cleanSettings({ countdown: true }).countdown, 3); // from before the seconds could be chosen
   assert.equal(cleanSettings({ size: 999 }).size, NORMAL.size);

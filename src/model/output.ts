@@ -90,6 +90,8 @@ export const PRESETS: readonly Preset[] = [
   { id: 'facebook', name: 'Facebook', full: 'Facebook', ratios: ['4:5', '1:1', '16:9', '9:16'], set: WEB },
   { id: 'linkedin', name: 'LinkedIn', full: 'LinkedIn', ratios: ['16:9', '1:1', '4:5'], set: WEB },
   { id: 'youtube4k', name: 'YouTube 4K', full: 'YouTube 4K', ratios: ['16:9'], set: { ...WEB, short: 2160, quality: 'best' } },
+  // For screen lessons: a constant rate, else a still screen gets very few bits. 1440 lines, so YouTube keeps more of it.
+  { id: 'text', name: 'Text', full: 'Sharp screen text', ratios: ['16:9'], set: { ...WEB, short: 1440, quality: 'best', constant: true } },
   { id: 'custom', name: 'Custom', full: 'Custom', ratios: [], set: {} },
 ];
 

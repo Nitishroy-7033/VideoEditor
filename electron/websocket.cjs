@@ -71,22 +71,29 @@ class Client {
   }
 }
 
-/** `protocols`: what this server speaks. `onClient` gets each new one. Resolves when it listens, and fails when the port is taken. */
-async function listen({ port, hosts, protocols, onClient }) {
+const only = (_q, answer) => { answer.writeHead(426, { 'content-type': 'text/plain' }); answer.end('This is the remote control of OneClick. It speaks WebSocket.'); };
+
+/**
+ * `protocols`: what this server speaks. `onClient` gets each new one. Resolves when it listens, and fails when the port is taken.
+ * `welcome(socket)`: false closes a connection before anything is read from it. `allow(request)`: false refuses a WebSocket. `page`: answers normal requests.
+ */
+async function listen({ port, hosts, protocols = [], onClient, welcome = () => true, allow = () => true, page = only }) {
   const clients = new Set();
   const servers = [];
   for (const host of hosts) {
-    const server = http.createServer((_q, answer) => { answer.writeHead(426, { 'content-type': 'text/plain' }); answer.end('This is the remote control of OneClick. It speaks WebSocket.'); });
+    const server = http.createServer(page);
+    server.on('connection', (socket) => { if (!welcome(socket)) socket.destroy(); });
     server.on('upgrade', (q, socket) => {
       const key = q.headers['sec-websocket-key'];
       if (String(q.headers.upgrade).toLowerCase() !== 'websocket' || !key || q.headers['sec-websocket-version'] !== '13') { socket.end('HTTP/1.1 400 Bad Request\r\n\r\n'); return; }
+      if (!allow(q)) { socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
       const asked = String(q.headers['sec-websocket-protocol'] ?? '').split(',').map((s) => s.trim()).filter(Boolean);
       const protocol = asked.find((p) => protocols.includes(p));
       socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${crypto.createHash('sha1').update(key + MAGIC).digest('base64')}\r\n${protocol ? `Sec-WebSocket-Protocol: ${protocol}\r\n` : ''}\r\n`);
       const client = new Client(socket, protocol ?? null);
       clients.add(client);
       socket.once('close', () => clients.delete(client));
-      onClient(client);
+      onClient(client, q);
     });
     try {
       await new Promise((done, fail) => { server.once('error', fail); server.listen(port, host, () => { server.off('error', fail); done(); }); });
@@ -99,6 +106,6 @@ async function listen({ port, hosts, protocols, onClient }) {
       throw e;
     }
   }
-  return { port, clients, close() { for (const c of clients) c.close(1001, 'OneClick stops the remote control'); for (const s of servers) s.close(); } };
+  return { port, clients, close() { for (const c of clients) c.close(1001, 'OneClick stops this connection'); for (const s of servers) { s.close(); s.closeIdleConnections(); } } };
 }
 module.exports = { listen };

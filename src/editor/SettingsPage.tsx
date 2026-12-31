@@ -1,4 +1,5 @@
 // The settings page. Every change works at once, so the editor behind it shows the result.
+import { ModelList } from '../features/aimodels';
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Icon } from '../components/Icon';
 import { ACCENTS, FONTS, SAFE_AREAS } from '../data/catalog';
@@ -6,15 +7,19 @@ import {
   ACTIONS, CHOICES, cleanSettings, comboOf, DEFAULTS, keyOf, RANGES, setActionKey, type Settings, PREVIEW_SIZES,
 } from '../model/settings';
 import { fileSizes } from '../model/db';
+import { DeskChats, DeskConnect, DeskLayoutEditor, DeskPhones, DeskProblem, DeskSwitch } from '../features/desk';
 import { PluginSafe, PluginsOpen } from '../features/plugins';
 import { keepSettings, onSettings, readSettings } from '../features/record';
 import { RemoteNetwork, RemotePassword, RemotePort, RemoteState, RemoteSwitch } from '../features/remote';
+import { UpdateCheckButton, VersionText } from '../features/update';
 import type { Dock } from './Dock';
 import { QUALITIES, QUALITY_NAME, RATES, SIZES, SIZE_NAME } from './exportPanels';
-import { Note, Button, ColorField, IconButton, Range, Search, Segmented, Select, ShareBar, Switch } from './ui';
+import { EFFECTS, spaceForHour } from '../features/output';
+import { bitsText, CODEC_NAME, KINDS, outputOf, SOUND_BITS, storedOutput, videoBits, type Codec, type Output } from '../model/output';
+import { Note, Button, ColorField, IconButton, NumField, Range, Search, Segmented, Select, ShareBar, Switch } from './ui';
 import type { Editor } from './useEditor';
 
-const PAGES = [['wand', 'Appearance'], ['layout', 'Layout'], ['height', 'Timeline'], ['play', 'Preview'], ['plus', 'New clips'], ['export', 'Export'], ['keyboard', 'Shortcuts'], ['webcam', 'Recording'], ['live', 'Live'], ['plugin', 'Plugins'], ['remote', 'Remote control'], ['folder', 'Storage'], ['shapes', 'Design system']] as const;
+const PAGES = [['wand', 'Appearance'], ['layout', 'Layout'], ['height', 'Timeline'], ['play', 'Preview'], ['plus', 'New clips'], ['export', 'Export'], ['keyboard', 'Shortcuts'], ['webcam', 'Recording'], ['live', 'Live'], ['plugin', 'Plugins'], ['remote', 'Remote control'], ['phone', 'Phone desk'], ['folder', 'Storage'], ['update', 'About'], ['shapes', 'Design system']] as const;
 type Page = (typeof PAGES)[number][1];
 /** Pages that only a workspace fills. */
 const EXTRA = new Set<Page>(['Recording', 'Live']);
@@ -35,7 +40,7 @@ export interface MorePage { page: Page; body: ReactNode }
 
 export function SettingsPage({ ed, dock, more = [] }: { ed: Editor; dock?: Dock; more?: MorePage[] }) {
   const { settings: s, setSettings: set } = ed;
-  const [page, setPageState] = useState<Page>(PAGES.some(([, p]) => p === lastPage && (dock || p !== 'Layout') && (DesignParts || p !== 'Design system') && (!EXTRA.has(p) || more.some((m) => m.page === p))) ? lastPage : 'Appearance');
+  const [page, setPageState] = useState<Page>(PAGES.some(([, p]) => p === lastPage && (dock || p !== 'Layout') && (DesignParts || p !== 'Design system') && (window.desktop || p !== 'About') && (!EXTRA.has(p) || more.some((m) => m.page === p))) ? lastPage : 'Appearance');
   const [find, setFind] = useState('');
   const [sure, setSure] = useState(false); // the first of two clicks that reset everything
   const box = useRef<HTMLDialogElement>(null);
@@ -69,6 +74,11 @@ export function SettingsPage({ ed, dock, more = [] }: { ed: Editor; dock?: Dock;
     );
   };
   const seconds = (v: number) => `${Math.round(v * 10) / 10} s`;
+
+  // How an export is written. The export screen changes the same choices.
+  const out = outputOf(s);
+  const setOut = (patch: Partial<Output>) => set(storedOutput(s, patch));
+  const mbit = Math.round(videoBits(s.ratio, out) / 1e5) / 10;
 
   const list: Setting[] = [
     { page: 'Appearance', title: 'Main color', hint: 'For the playhead, the selection and highlights.', words: 'accent theme', keys: ['accent'], control: (
@@ -108,7 +118,7 @@ export function SettingsPage({ ed, dock, more = [] }: { ed: Editor; dock?: Dock;
     { page: 'Timeline', title: 'Chapter lane', hint: 'Named parts for YouTube, under the layers. Not shown in the video.', words: 'youtube timestamps markers', keys: ['chapterLane'], control: on('chapterLane', 'Chapter lane') },
 
     { page: 'Preview', title: 'Rulers and guide lines', hint: 'Pull a line out of a ruler. Clips snap to it. The lines are not in the video.', words: 'grid align place', keys: ['rulers'], control: on('rulers', 'Rulers and guide lines') },
-    { page: 'Preview', title: 'Preview quality', hint: 'Lower is faster. The exported video does not change.', words: 'resolution performance', keys: ['previewShort'], control: pick('previewShort', 'Preview quality', PREVIEW_SIZES) },
+    { page: 'Preview', title: 'Preview quality', hint: 'Higher: small text is sharp while you edit, but the computer works more. Lower: plays smoother on a slow computer. The exported video does not change.', words: 'resolution performance', keys: ['previewShort'], control: pick('previewShort', 'Preview quality', PREVIEW_SIZES) },
     { page: 'Preview', title: 'Automatic quality', hint: 'Makes the picture smaller while it plays, when this computer cannot keep up. It is sharp again when you pause.', words: 'performance smooth lag', keys: ['autoQuality'], control: on('autoQuality', 'Automatic quality') },
     { page: 'Preview', title: 'Frame meter', hint: 'Shows how smooth the preview plays.', words: 'fps performance dropped', keys: ['frameMeter'], control: on('frameMeter', 'Frame meter') },
     { page: 'Preview', title: 'Proxies for large videos', hint: 'Plays videos larger than Full HD, and HD videos that lie over each other, from a small copy. The export always uses the real file.', words: 'proxy 4k performance smooth', keys: ['proxies'], control: on('proxies', 'Proxies for large videos') },
@@ -130,9 +140,19 @@ export function SettingsPage({ ed, dock, more = [] }: { ed: Editor; dock?: Dock;
     { page: 'New clips', title: 'Text font', hint: 'Text styles with their own font keep it.', keys: ['font'], control: <Select label="Text font" value={s.font} fonts options={FONTS.map((f) => [f, f] as const)} onChange={(font) => set({ font })} /> },
     { page: 'New clips', title: 'Text color', keys: ['textColor'], control: <ColorField label="Text color" value={s.textColor.toUpperCase()} onChange={(textColor) => set({ textColor })} /> },
 
-    { page: 'Export', title: 'Size', words: 'resolution 4k', keys: ['exportShort'], control: <Segmented label="Size" options={SIZES} value={String(s.exportShort) as (typeof SIZES)[number]} onChange={(v) => set({ exportShort: Number(v) })} render={(v) => SIZE_NAME[v]} /> },
-    { page: 'Export', title: 'Frames a second', words: 'fps', keys: ['exportFps'], control: <Segmented label="Frames a second" options={RATES} value={String(s.exportFps) as (typeof RATES)[number]} onChange={(v) => set({ exportFps: Number(v) })} /> },
-    { page: 'Export', title: 'Quality', words: 'bitrate file', keys: ['exportQuality'], control: <Segmented label="Quality" options={QUALITIES} value={s.exportQuality} onChange={(v) => set({ exportQuality: v })} render={(v) => QUALITY_NAME[v]} /> },
+    { page: 'Export', title: 'Size', hint: EFFECTS.size, words: 'resolution 4k', keys: ['exportShort'], control: <Segmented label="Size" options={SIZES} value={String(s.exportShort) as (typeof SIZES)[number]} onChange={(v) => set({ exportShort: Number(v) })} render={(v) => SIZE_NAME[v]} /> },
+    { page: 'Export', title: 'Frames a second', hint: EFFECTS.fps, words: 'fps', keys: ['exportFps'], control: <Segmented label="Frames a second" options={RATES} value={String(s.exportFps) as (typeof RATES)[number]} onChange={(v) => set({ exportFps: Number(v) })} /> },
+    { page: 'Export', title: 'Quality', hint: EFFECTS.quality, words: 'bitrate file', keys: ['exportQuality'], control: <Segmented label="Quality" options={QUALITIES} value={s.exportQuality} onChange={(v) => setOut({ quality: v, bits: 0 })} render={(v) => QUALITY_NAME[v]} /> },
+    { page: 'Export', title: 'Bitrate', hint: `${out.bits ? 'Your own number' : `Automatic, from the size and quality: ${bitsText(videoBits(s.ratio, out))}`}. About ${spaceForHour(mbit)} for an hour at most. ${EFFECTS.bits}`, words: 'megabits bits sharp text', control: (
+      <>
+        <NumField label="Bitrate of an export" unit="Mbit/s" min={0.1} max={400} step={0.5} value={mbit} onChange={(bits) => setOut({ bits })} />
+        <Button disabled={!out.bits} onClick={() => setOut({ bits: 0 })}>Automatic</Button>
+      </>
+    ) },
+    { page: 'Export', title: 'Bits over time', hint: EFFECTS.steady, words: 'constant variable bitrate cbr vbr', control: <Segmented label="Bits over time" options={['variable', 'constant']} value={out.constant ? 'constant' : 'variable'} render={(v) => (v === 'constant' ? 'Always the same' : 'As needed')} onChange={(v) => setOut({ constant: v === 'constant' })} /> },
+    { page: 'Export', title: 'Codec', hint: EFFECTS.codec, words: 'h264 h265 hevc av1 vp9', control: <Select label="Codec" value={out.codec} options={KINDS[out.kind].codecs.map((c) => [c, CODEC_NAME[c]] as const)} onChange={(v) => setOut({ codec: v as Codec })} /> },
+    { page: 'Export', title: 'Whole picture every', hint: EFFECTS.whole, words: 'key frame keyframe gop', control: <NumField label="Whole picture every" unit="s" min={0.5} max={10} step={0.5} value={out.keySeconds} onChange={(keySeconds) => setOut({ keySeconds })} /> },
+    ...(SOUND_BITS[out.sound].length ? [{ page: 'Export', title: 'Sound quality', hint: EFFECTS.sound, words: 'audio bitrate', control: <Select label="Sound quality" value={String(out.soundBits)} options={SOUND_BITS[out.sound].map((b) => [String(b), `${b} kbit/s`] as const)} onChange={(v) => setOut({ soundBits: Number(v) })} /> } satisfies Setting] : []),
     { page: 'Export', title: 'File name', keys: ['exportName'], control: pick('exportName', 'File name', { project: 'Project', date: 'Project and date' }) },
     ...(window.desktop ? [{ page: 'Export', title: 'Save the chapters', hint: 'A text file with the chapters for YouTube, next to the video.', words: 'youtube timestamps', keys: ['chapterFile'], control: on('chapterFile', 'Save the chapters') } satisfies Setting] : []),
     ...(window.desktop ? [{ page: 'Export', title: 'Show the file when it is ready', hint: 'Opens the folder with the new video.', keys: ['exportShow'], control: on('exportShow', 'Show the file when it is ready') } satisfies Setting] : []),
@@ -156,11 +176,19 @@ export function SettingsPage({ ed, dock, more = [] }: { ed: Editor; dock?: Dock;
       { page: 'Remote control' as const, title: 'Port', hint: 'Normally 4455. OBS uses the same one, so only one of them can have it.', words: 'obs websocket', control: <RemotePort /> },
       { page: 'Remote control' as const, title: 'Other devices in your network', hint: 'Off: only tools on this computer. On: also a phone or a tablet in your network that knows the password. Leave it off in a network that you do not know.', words: 'lan wifi phone', control: <RemoteNetwork /> },
     ] : []),
+    ...(window.desktop?.deskState ? [
+      { page: 'Phone desk' as const, title: 'Phone desk', hint: 'Control scenes, sound, the recording and the stream from the browser of a phone in your Wi-Fi. The phone needs no app. It works while Record or Go live is open. Use it in your own Wi-Fi, not in a public one.', words: 'stream deck remote wifi', control: <DeskSwitch />, wide: <DeskProblem /> },
+      { page: 'Phone desk' as const, title: 'Connect a phone', hint: 'Put the phone in the same Wi-Fi as this computer. OneClick asks you before the phone can do anything.', words: 'qr code pair stream deck', control: null, wide: <DeskConnect /> },
+      { page: 'Phone desk' as const, title: 'Allowed phones', hint: 'A phone that you remove is cut off at once.', words: 'stream deck', control: null, wide: <DeskPhones /> },
+      { page: 'Phone desk' as const, title: 'Chat', hint: 'The chat that the Chat part of the phone shows. It is the same as in the Chat panel of Record and Go live.', words: 'twitch youtube chat link stream deck', control: null, wide: <DeskChats /> },
+      { page: 'Phone desk' as const, title: 'Layout', hint: 'One for a phone that stands upright, one for a phone on its side. All phones use them. You can also edit them on the phone.', words: 'stream deck buttons edit', control: null, wide: <DeskLayoutEditor /> },
+    ] : []),
     ...(window.desktop?.foldersList ? [
       { page: 'Storage' as const, title: 'Folder for recordings', hint: 'Every finished recording and kept live stream is saved here as a video file, by itself. Without a folder they are only in the project.', words: 'save output directory record live', control: <FolderButtons kind="recordings" />, wide: <FolderPath kind="recordings" /> },
       { page: 'Storage' as const, title: 'Folder for exports', hint: 'Exports are saved here at once, without asking where. Without a folder the app asks each time.', words: 'save output directory export render', control: <FolderButtons kind="exports" />, wide: <FolderPath kind="exports" /> },
     ] : []),
     { page: 'Storage', title: 'Used on this device', hint: `${ed.projects.length} project${ed.projects.length === 1 ? '' : 's'} with their files.`, words: 'space disk', control: <Used again={ed.toast} />, wide: <Shares again={ed.toast} /> },
+    { page: 'Storage', title: 'AI models', hint: 'Each one is downloaded once, the first time you use it, and then works without internet. Remove one to get its space back.', words: 'kokoro voice deepfilter noise modnet person download', control: null, wide: <ModelList /> },
     { page: 'Storage', title: 'Unused files', hint: 'Removes files that no project uses any more.', words: 'clean space', control: <Button icon="trash" disabled={ed.busy > 0} onClick={() => void ed.cleanStorage()}>Clean up</Button> },
     { page: 'Storage', title: 'Copy of the settings', hint: 'To use the same settings on another device.', words: 'backup import export file', control: (
       <>
@@ -171,6 +199,11 @@ export function SettingsPage({ ed, dock, more = [] }: { ed: Editor; dock?: Dock;
     { page: 'Storage', title: 'Reset all settings', hint: 'Your projects and panels stay as they are.', words: 'normal default', control: (
       <Button variant={sure ? 'danger' : 'soft'} onClick={() => { if (sure) { set(DEFAULTS); ed.say('All settings are normal again', true); } setSure(!sure); }}>{sure ? 'Click again to reset' : 'Reset'}</Button>
     ) },
+
+    ...(window.desktop ? [
+      { page: 'About' as const, title: 'OneClick', hint: 'The version that is open now.', words: 'version number about', control: <VersionText /> },
+      { page: 'About' as const, title: 'Updates', hint: 'The app also looks by itself at every start and every four hours. Nothing is downloaded before you agree.', words: 'update new version check', control: <UpdateCheckButton /> },
+    ] : []),
 
     ...(DesignParts ? [{ page: 'Design system', title: 'All colors and controls', hint: 'In your own look. Only in development, not in the finished app.', words: 'tokens gallery buttons', control: find.trim() ? <Button onClick={() => setPage('Design system')}>Show</Button> : null } satisfies Setting] : []),
   ];

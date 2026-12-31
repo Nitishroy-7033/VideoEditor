@@ -28,6 +28,11 @@ export interface Scene { views?: Record<string, Record<string, ViewOf>>; color: 
 
 /** One thing in the picture, for the worker. `from`: the pictures of a source, or a still. */
 export interface Layer { from: string; place: Place; crop?: Crop; /** `whole`: all of it is seen in its box. `own`: as large as it is. */ fit: 'fill' | 'whole' | 'own'; shape?: number; tone?: Tone; /** Worked through from the first to the last. */ effects?: Effect[] }
+/** The layers of a scene, from the lowest to the top one. `words`: the picture of a text. `slide`: which picture of a slide show is on. */
+export const layersFrom = (pictures: PictureOf[], overs: OverOf[], words: (id: string) => string, slide: (o: OverOf) => number): Layer[] => [
+  ...pictures.filter((p) => p.seen).map((p): Layer => ({ from: p.id, place: p.place, crop: p.crop, fit: 'fill', ...(p.tone && { tone: p.tone }), ...(p.effects && { effects: p.effects }) })),
+  ...overs.filter((o) => o.seen && o.kind !== 'sound').map((o): Layer => (o.kind === 'text' ? { from: words(o.id), place: o.place, fit: 'own' } : { from: o.kind === 'slides' ? `${o.id}/${slide(o)}` : o.id, place: o.place, fit: 'whole', shape: o.shape })),
+];
 /** One picture that is made of the scene, and encoded. */
 export interface OutputOf { id: string; width: number; height: number; bits: number }
 /** What is drawn now. */

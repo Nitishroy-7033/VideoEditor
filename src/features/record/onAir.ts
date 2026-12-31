@@ -142,6 +142,8 @@ export function useOnAir(ed: Editor, rec: Record_) {
   };
   const onAir = phase !== 'off';
   return {
+    /** What viewers see and hear. */
+    scene,
     format, showFormat: setShownFormat,
     mode, setMode: (side: Side) => { setMode(side); keepSide(side); }, live, start, end, onAir, pause, camera,
     /** Seconds left of "Starting soon", 0 when there is none. */

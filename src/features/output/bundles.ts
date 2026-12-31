@@ -4,7 +4,7 @@ export type BundleId = 'light' | 'balanced' | 'smooth' | 'studio';
 /** What a bundle sets of a recording. `size` 0: as large as the source. */
 export interface RecordPart { size: 0 | 720 | 1080 | 1440 | 2160; fps: 24 | 30 | 50 | 60; quality: 'standard' | 'high' | 'best' | 'custom' }
 /** What a bundle sets of a stream. Without `size` and `fps`: those of the quality. */
-export interface LivePart { quality: 'easy' | 'good' | 'smooth'; size?: 720 | 1080 | 1440 | 2160; fps?: 30 | 60; mbit?: number }
+export interface LivePart { quality: 'easy' | 'good' | 'smooth' | 'sharp'; size?: 720 | 1080 | 1440 | 2160; fps?: 30 | 60; mbit?: number }
 
 export interface Bundle { id: BundleId; name: string; hint: string; record: Pick<RecordPart, 'size' | 'fps' | 'quality'>; live: LivePart }
 export const BUNDLES: readonly Bundle[] = [

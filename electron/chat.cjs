@@ -2,8 +2,8 @@
 // so that rule is taken away, only for these chat pages and only when they are shown in a frame.
 const { app, session } = require('electron');
 
-const CHATS = ['https://www.twitch.tv/popout/*', 'https://www.twitch.tv/embed/*', 'https://www.youtube.com/live_chat*'];
-const isChat = (url) => /^https:\/\/www\.twitch\.tv\/(popout|embed)\/[^/]+\/chat/.test(url) || /^https:\/\/www\.youtube\.com\/live_chat\b/.test(url);
+const CHATS = ['https://www.twitch.tv/popout/*', 'https://www.twitch.tv/embed/*', 'https://www.youtube.com/live_chat*', 'https://kick.com/popout/*'];
+const isChat = (url) => /^https:\/\/www\.twitch\.tv\/(popout|embed)\/[^/]+\/chat/.test(url) || /^https:\/\/www\.youtube\.com\/live_chat\b/.test(url) || /^https:\/\/kick\.com\/popout\/[\w-]+\/chat\b/.test(url);
 
 function setUpChat() {
   void app.whenReady().then(() => {

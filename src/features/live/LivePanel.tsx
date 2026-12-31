@@ -7,6 +7,7 @@ import { Note, Button, IconButton, NumField, Row, Section, Segmented, Select, Sw
 import { usePlugins } from '../../editor/usePlugins';
 import { offered, type PluginPlatform } from '../../model/plugins';
 import type { LivePlatform } from '../../platform/desktop';
+import { EFFECTS } from '../output';
 import { COUNTDOWNS, DELAYS, LEAST_MBIT, LIVE_QUALITIES, LIVE_SIZES, liveLook, LOOKS, MOST_MBIT } from './advice';
 import { aboutOf, KIND_LIST, KINDS, limitOf, plugOf, takesOf, tallestOf, WHY, type Kind } from './platforms';
 import type { Live_ } from './useLive';
@@ -141,29 +142,32 @@ export function LiveSettings({ live, onCopy, onGive, bundle, scenes = [], keys }
       {live.formats ? <FormatsPart live={live} /> : <><QualityPart live={live} /><ShapePart live={live} /></>}
             <Section title="Amount">
               <Row label="Megabits"><NumField label="Megabits a second" unit="Mbit/s" min={LEAST_MBIT} max={MOST_MBIT} step={0.5} value={settings.mbit ?? live.mbit} onChange={(mbit) => setSettings({ mbit, chosen: true })} /></Row>
-              <p className="hint">More is sharper, but needs faster internet. {live.formats ? 'Each format has what its size needs, until you give a number for all. ' : ''}It is sent to each platform{live.chosen.some((p) => limitOf(takesOf(p)) < MOST_MBIT) ? `. Now at most ${live.mbit}, because of the platforms` : ''}.</p>
+              <p className="hint">{EFFECTS.liveBits} {live.formats ? 'Each format has what its size needs, until you give a number for all. ' : ''}It is sent to each platform{live.chosen.some((p) => limitOf(takesOf(p)) < MOST_MBIT) ? `. Now at most ${live.mbit}, because of the platforms` : ''}.</p>
               <div className="recview__acts"><Button onClick={onCopy}>Copy from recording</Button><Button onClick={onGive}>Copy to recording</Button></div>
             </Section>
       <Section title="Advanced" closed>
         {!live.formats && <><Row label="Resolution">
           <Select label="Resolution" value={String(settings.size ?? 0)} options={[['0', `As the quality (${sizeName(LOOKS[settings.quality].size)})`], ...LIVE_SIZES.map((v) => [String(v), sizeName(v)] as const)]} onChange={(v) => setSettings({ size: LIVE_SIZES.find((x) => String(x) === v), mbit: undefined, chosen: true })} />
         </Row>
+        <p className="hint">{EFFECTS.liveSize}</p>
         {strict && <p className="hint">{strict.name} takes at most {sizeName(LIVE_SIZES.filter((x) => x <= tallestOf(takesOf(strict))).at(-1) ?? 720)}, so {sizeName(sent.size)} is sent.</p>}
         <Row label="Frames">
           <Segmented label="Frames a second" options={['auto', '30', '60']} value={settings.fps ? String(settings.fps) : 'auto'} render={(v) => (v === 'auto' ? `As the quality` : v)} onChange={(v) => setSettings({ fps: v === '30' ? 30 : v === '60' ? 60 : undefined, mbit: undefined, chosen: true })} />
         </Row>
+        <p className="hint">{EFFECTS.liveFps}</p>
         </>}
         <Row label="Whole picture">
           <Segmented label="Seconds between whole pictures" options={['1', '2', '3', '4']} value={String(settings.whole)} render={(v) => `${v} s`} onChange={(v) => setSettings({ whole: Number(v) as 1 | 2 | 3 | 4 })} />
         </Row>
-        <p className="hint">Most platforms ask for 2 seconds. Less helps viewers who join, more makes the picture sharper.</p>
+        <p className="hint">{EFFECTS.liveWhole}</p>
         <Row label="Encoder">
           <Segmented label="Encoder" options={['auto', 'processor']} value={settings.encoder} render={(v) => (v === 'auto' ? 'Automatic' : 'Processor')} onChange={(encoder) => setSettings({ encoder })} />
         </Row>
+        <p className="hint">{EFFECTS.encoder}</p>
         <Row label="Aim for">
           <Segmented label="Aim for" options={['fast', 'quality']} value={settings.speed} render={(v) => (v === 'fast' ? 'Less delay' : 'Better picture')} onChange={(speed) => setSettings({ speed })} />
         </Row>
-        <p className="hint">{!live.formats && `Sent now: ${sizeName(sent.size)}, ${sent.fps} frames, ${live.mbit} Mbit/s. `}Better picture needs more of the computer.</p>
+        <p className="hint">{!live.formats && `Sent now: ${sizeName(sent.size)}, ${sent.fps} frames, ${live.mbit} Mbit/s. `}{EFFECTS.speed}</p>
       </Section>
     </>
   );

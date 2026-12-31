@@ -1,6 +1,6 @@
 // Connects CreatorCam on the phone: shows the code to scan, and what the phone is sending.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import qrcode from 'qrcode-generator';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useQrCode } from '../components/qrCode';
 import { Note, Button, IconButton, Segmented } from './ui';
 import type { Editor } from './useEditor';
 
@@ -23,20 +23,6 @@ export function PhoneButton({ ed }: { ed: Editor }) {
   );
 }
 
-/** One path for all dark squares, with the empty border that a scanner needs. */
-function useCode(text?: string) {
-  return useMemo(() => {
-    if (!text) return null;
-    const qr = qrcode(0, 'M');
-    qr.addData(text);
-    qr.make();
-    const n = qr.getModuleCount();
-    let d = '';
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) d += `M${x + 4} ${y + 4}h1v1h-1z`;
-    return { d, side: n + 8 };
-  }, [text]);
-}
-
 export function PhoneDialog({ ed, onClose, onOff, steps = SEND, children }: {
   ed: Editor; onClose(): void; onOff?(): void;
   /** What to do on the phone, one after the other, when it is not for sending a project. */
@@ -54,7 +40,7 @@ export function PhoneDialog({ ed, onClose, onOff, steps = SEND, children }: {
   // A linked phone needs no code. It comes back for a second phone or with a new code.
   const [more, setMore] = useState(false);
   const linked = !get && !!phone && !more;
-  const code = useCode(get ? GET_APP : link?.url);
+  const code = useQrCode(get ? GET_APP : link?.url);
   useEffect(() => {
     const el = box.current!;
     el.showModal();

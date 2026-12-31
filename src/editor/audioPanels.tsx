@@ -15,6 +15,7 @@ import { Note, PinGroup, Button, Keyable, PointCurve, IconButton, NumField, Pick
 import { PlugList } from './plugList';
 import { keyedOf, type Editor } from './useEditor';
 import { usePlugins } from './usePlugins';
+import { NOISE_NAMES, prepareNoiseAi, TextToVoice } from '../features/aimodels';
 
 const MODES = ['basic', 'advanced'] as const;
 /** The sound of one clip: a few things that work by themselves, or every control. Both change the same values. `children`: what the clip has besides its sound, like its time. */
@@ -55,12 +56,21 @@ function SoundCard({ icon, name, hint, on, disabled, onClick }: { icon: string; 
   );
 }
 
+/** Which way the noise is taken out: the filter of the app, or an AI model. "AI best" is downloaded once, on the first use. */
+function NoiseWay({ ed, item }: { ed: Editor; item: Item }) {
+  const pick = (way: keyof typeof NOISE_NAMES) => {
+    if (way === 'filter') return ed.edit({ denoiseBy: undefined });
+    void prepareNoiseAi(way).then(() => ed.edit({ denoiseBy: way, denoise: item.denoise || 60 }), (e: Error) => { if (e.message !== 'Not downloaded') ed.say(`The model cannot be used: ${e.message}`); });
+  };
+  return <Row label="Method"><Segmented label="Method" options={['filter', 'ai', 'best'] as const} value={item.denoiseBy ?? 'filter'} onChange={pick} render={(w) => NOISE_NAMES[w]} /></Row>;
+}
+
 function BasicSound({ ed, item, children }: { ed: Editor; item: Item; children?: ReactNode }) {
   const busy = !!ed.working;
   const { enhanced } = item;
   const track = ed.project.tracks.find((t) => t.id === item.track);
   const clean = !!(item.denoise || item.fx?.hum || item.fx?.wind);
-  const noNoise = () => ed.edit({ denoise: undefined, fx: { ...item.fx, hum: undefined, wind: undefined }, ...noAuto(item, 'denoise', 'fx.hum', 'fx.wind') });
+  const noNoise = () => ed.edit({ denoise: undefined, denoiseBy: undefined, fx: { ...item.fx, hum: undefined, wind: undefined }, ...noAuto(item, 'denoise', 'fx.hum', 'fx.wind') });
   return (
     <PinGroup name="sound-basic">
       <Section key="improve" title="Improve">
@@ -71,6 +81,7 @@ function BasicSound({ ed, item, children }: { ed: Editor; item: Item; children?:
           <SoundCard icon="magnet" name="Sync recordings" hint="Camera and mic" disabled={busy} onClick={() => syncWithOther(ed, item)} />
         </div>
         {enhanced && <Row label="Strength"><Segmented label="Strength" options={STRENGTHS} value={enhanced.how} onChange={(how) => { if (!busy) void enhanceVoice(ed, item.id, how); }} render={(s) => ({ light: 'Light', balanced: 'Balanced', strong: 'Strong' })[s]} /></Row>}
+{clean && <NoiseWay ed={ed} item={item} />}
         {clean && <SliderRow label="Noise" min={0} max={100} value={Math.round(item.denoise ?? 0)} onChange={(v) => ed.edit({ denoise: v || undefined }, 'denoise')} keyed={keyedOf(ed, item, 'denoise')} />}
       </Section>
       <VolumeSection key="volume" ed={ed} item={item} />
@@ -171,7 +182,8 @@ function AdvancedSound({ ed, item, children }: { ed: Editor; item: Item; childre
   return (
       <PinGroup name="sound">
       <VolumeSection ed={ed} item={item}><LoudnessRow ed={ed} ids={[item.id]} /></VolumeSection>
-      <Section title="Clean" onReset={() => ed.edit({ denoise: undefined, ...without('room', 'roomFor', 'hum', 'wind', 'hiss', 'hissHz'), ...noAuto(item, 'denoise', 'fx.room', 'fx.roomFor', 'fx.hum', 'fx.wind', 'fx.hiss', 'fx.hissHz') })}>
+      <Section title="Clean" onReset={() => ed.edit({ denoise: undefined, denoiseBy: undefined, ...without('room', 'roomFor', 'hum', 'wind', 'hiss', 'hissHz'), ...noAuto(item, 'denoise', 'fx.room', 'fx.roomFor', 'fx.hum', 'fx.wind', 'fx.hiss', 'fx.hissHz') })}>
+        <NoiseWay ed={ed} item={item} />
         <SliderRow label="Noise" min={0} max={100} value={Math.round(item.denoise ?? 0)} onChange={(v) => ed.edit({ denoise: v || undefined }, 'denoise')} keyed={keyedOf(ed, item, 'denoise')} />
         {amount('room', 'Room echo')}
         {uses('room') && detail('roomFor', 'Echo lasts s', 0.2, 2, 0.6, 0.1)}
@@ -392,6 +404,7 @@ export function WholeSoundPanel({ ed }: { ed: Editor }) {
         <LoudnessRow ed={ed} ids={null} />
         <p className="hint">Listens to everything and sets the volume, so your video is as loud as others.</p>
       </Section>
+      <Section title="Text to voice"><TextToVoice ed={ed} /></Section>
       <Section title="Save sound"><SaveSound ed={ed} ids={null} /></Section>
       <p className="hint">Select a clip on the timeline to change its sound.</p>
     </div>
@@ -514,6 +527,7 @@ export function VoiceDialog({ ed, onClose: close }: { ed: Editor; onClose(): voi
   const [hear, setHear] = useState(lastVoice.hear);
   const [level, setLevel] = useState(0);
   const [error, setError] = useState('');
+  const [from, setFrom] = useState<'mic' | 'text'>('mic');
 
   // Not modal: it floats over the editor, so the video stays in sight. Drag it by its head.
   const [place, setPlace] = useState<{ x: number; y: number } | null>(null);
@@ -590,6 +604,8 @@ export function VoiceDialog({ ed, onClose: close }: { ed: Editor; onClose(): voi
           <h2>Voice over</h2>
           <IconButton icon="x" label={ed.recording ? 'Stop and close' : 'Close'} size={16} onClick={shut} />
         </header>
+        <Segmented label="Voice from" options={['mic', 'text'] as const} value={from} onChange={(v) => { if (!ed.recording) setFrom(v); }} render={(v) => (v === 'mic' ? 'Microphone' : 'From text')} />
+        {from === 'text' ? <TextToVoice ed={ed} captions={false} /> : <>
         <Row label="Mic"><Select label="Microphone" value={device} options={mics} onChange={(v) => { if (!ed.recording) setDevice(v); }} /></Row>
         <div className="voice__level" role="meter" aria-label="Microphone level" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(level * 100)}>
           <Icon name="mic" size={14} />
@@ -599,6 +615,7 @@ export function VoiceDialog({ ed, onClose: close }: { ed: Editor; onClose(): voi
         {error && <Note bad>{error}</Note>}
         {ed.recording && <p className="dialog__facts" role="status">{ed.engine.playing ? 'Recording. Pause the video to pause.' : 'Paused. Play the video to go on.'}</p>}
         <Button variant={ed.recording ? 'danger' : 'primary'} icon="mic" disabled={!!error && !ed.recording} onClick={toggle}>{ed.recording ? 'Stop recording' : 'Start recording'}</Button>
+        </>}
       </div>
     </dialog>
   );

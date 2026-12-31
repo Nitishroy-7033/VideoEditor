@@ -6,13 +6,13 @@ import { heardPlugs } from '../model/plugs.ts';
 import { clamp, valuesOf, type Item } from '../model/project.ts';
 
 /** Those of a plugin have the name `plug:` and the entry of the clip. */
-export type StageKind = `plug:${string}` | 'pitch' | 'sides' | 'denoise' | 'wind' | 'hum' | 'gate' | 'eq' | 'bands' | 'hiss' | 'excite' | 'dirt' | 'dirtMoves' | 'chorus' | 'flanger' | 'phaser' | 'width' | 'press' | 'pressOwn' | 'limit' | 'echo' | 'echoSides' | 'reverb';
+export type StageKind = `plug:${string}` | 'pitch' | 'sides' | 'denoise' | 'noiseAi' | 'noiseBest' | 'wind' | 'hum' | 'gate' | 'eq' | 'bands' | 'hiss' | 'excite' | 'dirt' | 'dirtMoves' | 'chorus' | 'flanger' | 'phaser' | 'width' | 'press' | 'pressOwn' | 'limit' | 'echo' | 'echoSides' | 'reverb';
 /** Gives a value to a node: at once, softly, or at a later moment of an export. */
 export type Put = (param: AudioParam, value: number) => void;
 /** One effect that is switched on. `item` is the clip as it is at that moment. */
 export interface Stage { in: AudioNode; out: AudioNode; set(item: Item, put: Put): void; close(): void }
 /** A file of the app, or the address of a sound effect of a plugin. */
-type File = 'denoise.js' | 'effects.js' | `blob:${string}`;
+type File = 'denoise.js' | 'effects.js' | 'noise:ai' | 'noise:best' | `blob:${string}`;
 export interface StageMaker {
   kind: StageKind;
   /** At some time of the clip. */
@@ -26,6 +26,13 @@ export interface StageMaker {
 
 /* ---------- Loading ---------- */
 
+/** The AI noise models. They are given by features/aimodels at the start of the app, so that this file needs no browser parts of them. */
+export interface NoiseAiParts { load(ctx: BaseAudioContext, kind: 'ai' | 'best'): Promise<void>; node(ctx: BaseAudioContext, kind: 'ai' | 'best'): { node: AudioNode; stop(): void } }
+let noiseAi: NoiseAiParts | null = null;
+export const giveNoiseAi = (parts: NoiseAiParts) => { noiseAi = parts; };
+const loadNoiseAi = (ctx: BaseAudioContext, kind: 'ai' | 'best') => (noiseAi ? noiseAi.load(ctx, kind) : Promise.reject(new Error('No AI noise models here')));
+const noiseNode = (ctx: BaseAudioContext, kind: 'ai' | 'best') => { if (!noiseAi) throw new Error('No AI noise models here'); return noiseAi.node(ctx, kind); };
+
 const loading = new WeakMap<BaseAudioContext, Map<File, Promise<void>>>();
 const ready = new WeakMap<BaseAudioContext, Set<File>>();
 export const isReady = (ctx: BaseAudioContext, file: File) => !!ready.get(ctx)?.has(file);
@@ -37,7 +44,7 @@ export function loadFile(ctx: BaseAudioContext, file: File): Promise<void> {
   loading.set(ctx, all);
   let p = all.get(file);
   if (!p) {
-    p = ctx.audioWorklet.addModule(new URL(file, document.baseURI).href).then(() => { ready.set(ctx, (ready.get(ctx) ?? new Set()).add(file)); });
+    p = (file === 'noise:ai' || file === 'noise:best' ? loadNoiseAi(ctx, file === 'noise:ai' ? 'ai' : 'best') : ctx.audioWorklet.addModule(new URL(file, document.baseURI).href)).then(() => { ready.set(ctx, (ready.get(ctx) ?? new Set()).add(file)); });
     // A plugin with a mistake must not stop the sound of the whole video.
     if (file.startsWith('blob:')) p = p.catch((e) => { const own = [...plugged.sounds.values()].find((s) => s.url === file); if (own) trouble(own.id, String((e as Error).message || 'The file has a mistake')); });
     all.set(file, p);
@@ -154,7 +161,19 @@ export const STAGES: StageMaker[] = [
     return [ll * l, lr * l, rl * r, rr * r];
   }) },
   // Noise and room echo in one stage: each of them alone would make the sound 21 ms late.
-  { kind: 'denoise', on: (i) => isUsed(i, 'denoise') || isUsed(i, 'fx.room'), file: 'denoise.js', make: (ctx) => worklet(ctx, 'denoise', { amount: (i) => share(i.denoise), room: (i) => share(i.fx?.room), seconds: (i) => own(i, 'roomFor') }) },
+  { kind: 'denoise', on: (i) => (!i.denoiseBy && isUsed(i, 'denoise')) || isUsed(i, 'fx.room'), file: 'denoise.js', make: (ctx) => worklet(ctx, 'denoise', { amount: (i) => (i.denoiseBy ? 0 : share(i.denoise)), room: (i) => share(i.fx?.room), seconds: (i) => own(i, 'roomFor') }) },
+  // The AI models take the noise out. The amount mixes the cleaned sound with the sound as it was.
+  ...(['ai', 'best'] as const).map((by): StageMaker => ({
+    kind: by === 'ai' ? 'noiseAi' : 'noiseBest', on: (i) => i.denoiseBy === by && isUsed(i, 'denoise'), file: `noise:${by}`,
+    make: (ctx) => {
+      let made: ReturnType<typeof noiseNode> | null = null;
+      return beside(ctx, (from, wet) => {
+        // If the model cannot work here, the sound goes on as it is, so that playing does not stop.
+        try { made = noiseNode(ctx, by); from.connect(made.node).connect(wet); } catch { from.connect(wet); }
+        return [];
+      }, (i, put, dry, wet) => { const a = share(i.denoise); put(dry, 1 - a); put(wet, a); }, () => made?.stop());
+    },
+  })),
   { kind: 'wind', on: (i) => isUsed(i, 'fx.wind'), make: (ctx) => {
     // Two together fall by 24 dB for each octave.
     const cuts = [-5.33, 2.32].map((q) => filter(ctx, 'highpass', 40, q));

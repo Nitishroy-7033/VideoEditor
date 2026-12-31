@@ -8,7 +8,7 @@ const { Sender, readServer } = require('./rtmp.cjs');
 
 /** Where people find their key. Only these pages can be opened. */
 const PAGES = {
-  youtube: 'https://studio.youtube.com/', facebook: 'https://www.facebook.com/live/producer', twitch: 'https://dashboard.twitch.tv/settings/stream', instagram: 'https://www.instagram.com/',
+  youtube: 'https://studio.youtube.com/', facebook: 'https://www.facebook.com/live/producer', twitch: 'https://dashboard.twitch.tv/settings/stream', instagram: 'https://www.instagram.com/', kick: 'https://dashboard.kick.com/channel/stream',
 };
 const KINDS = new Set([...Object.keys(PAGES), 'other']);
 const ONCE = 'instagram'; // gives a new key for every stream, so it is not worth keeping

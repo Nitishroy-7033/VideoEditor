@@ -30,7 +30,7 @@ const LEAD = 400; // ms that the recorders have before the clock begins
 const TOGETHER = 0.5; // seconds. With many sources on a busy computer the last one opens this late
 const FRAME = 0.02; // seconds, less than one picture
 /** How a source is recorded. Without it the simple recorder of the browser does it. */
-interface How { way: Way | null; bits: number; fps: number; size?: [number, number]; /** A screen that the helper of the desktop app records. */ grab?: Grab | null }
+interface How { way: Way | null; bits: number; fps: number; whole?: number; steady?: boolean; size?: [number, number]; /** A screen that the helper of the desktop app records. */ grab?: Grab | null }
 interface Slot { track: string; device: string; picture: boolean; sound: boolean; how?: How; part?: { show: LivePart; stream: MediaStream; copy: MediaStream; rec: Recording; /** It leaves the pauses out by itself. Else a new part begins after each one. */ exact: boolean }; /** When the last part was tried. */ tried?: number; told?: boolean }
 interface Run { take: string; project: string; at: number; clock: Clock; slots: Slot[]; done: Recording[]; copies: MediaStream[]; presses: Switch[]; own: Map<string, OwnRecording>; lost: Set<string> }
 
@@ -224,10 +224,10 @@ export function useStudio({ engine, history, media, loaded, proxies, change, imp
           const fps = s.kind === 'screen' ? chosen.fps : Math.max(1, Math.min(chosen.fps, Math.round(frameRate)));
           const [w, h] = sizeFor(width, height, s.phone ? 0 : chosen.size);
           const bits = s.phone ? LIVE_BITS : bitsFor(chosen, w, h, fps);
-          hows.set(t.id, { way: await wayFor(w, h, fps, bits, chosen.encoder, chosen.codec), bits, fps, size: w < (width & ~1) ? [w, h] : undefined });
+          hows.set(t.id, { way: await wayFor(w, h, fps, bits, chosen.encoder, chosen.codec, chosen.steady), bits, fps, whole: chosen.whole, steady: chosen.steady, size: w < (width & ~1) ? [w, h] : undefined });
         }
         // The helper is faster than the browser. It runs before the clock does, and without it the browser records the screen.
-        if (chosen.encoder === 'auto' && chosen.codec === 'auto') await Promise.all(ready.filter((t) => find(t)!.kind === 'screen').map(async (t) => { const how = hows.get(t.id)!; how.grab = await openGrab(find(t)!.id, how.fps, how.bits, chosen.size, chosen.pointer); }));
+        if (chosen.encoder === 'auto' && chosen.codec === 'auto') await Promise.all(ready.filter((t) => find(t)!.kind === 'screen').map(async (t) => { const how = hows.get(t.id)!; how.grab = await openGrab(find(t)!.id, how.fps, how.bits, chosen.size, chosen.pointer, chosen.whole, chosen.steady); }));
       }
       const pictureBits = ready.filter((t) => t.source!.picture).reduce((sum, t) => sum + (hows.get(t.id)?.bits || LIVE_BITS), 0);
       const left = await askRoom(ready.filter((t) => t.source!.picture).length, ready.length, pictureBits);

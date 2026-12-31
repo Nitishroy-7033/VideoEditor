@@ -11,7 +11,7 @@ import { inFalseColors } from './chroma';
 import { drawScene, itemsAt, type Fast } from './draw';
 import { MixMeter } from './meter';
 import { Pace } from './pace';
-import { loadPeople, needsPeople } from './vision';
+import { loadPeople, needsPeople, onMasks } from './vision';
 import { Chain, loudness, panner } from './sound';
 
 interface Node {
@@ -98,6 +98,7 @@ export class Engine {
   private frame = 0;
 
   constructor() {
+    onMasks(() => this.redraw()); // a mask of the best way of finding people is ready
     // A hidden window gets no frames, so the sound would run on alone.
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.pause(); });
   }

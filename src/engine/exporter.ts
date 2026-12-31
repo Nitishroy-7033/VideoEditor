@@ -17,7 +17,7 @@ import { openPicture, openSound, type PictureReader, type SoundReader } from './
 import { loadEffects } from './effects';
 import { Chain, loudness, panner } from './sound';
 import { stretch } from './stretch';
-import { prepare } from './vision';
+import { masksPending, prepare, showFrame } from './vision';
 
 export const RATE = 48000;
 export const PIECE = 10; // seconds of sound made at once
@@ -197,7 +197,10 @@ export async function exportVideo(part: Part, media: Media[], wish: Output, file
         if (level && heard >= to) await hear(level.flush());
       }
       const shown = await pictures.at(time);
+      showFrame(time);
       paint(time, (item) => shown.get(item.id) ?? null);
+      // The best way of finding people needs a moment for each frame: the frame is drawn again with its own mask.
+      for (let again = 0; again < 3 && (await masksPending()); again++) paint(time, (item) => shown.get(item.id) ?? null);
       await video.add(i / o.fps, 1 / o.fps);
       run.onProgress(before + ((1 - before) * (i + 1)) / count, i + 1);
       // The editor is used at the same time, so it gets a turn many times a second.

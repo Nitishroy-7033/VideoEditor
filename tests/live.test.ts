@@ -205,3 +205,11 @@ test('with a delay the stream waits that long, and what waits still goes out at 
     await until(() => media() >= 3, 'the last picture');
   } finally { await s.close(); a.close(); }
 });
+
+test('sharp text gets twice the megabits, and never more than the platform takes', () => {
+  assert.equal(mbitFor({ quality: 'sharp' }, ['youtube']), 10);
+  assert.equal(mbitFor({ quality: 'sharp' }, ['youtube', 'twitch']), 6);
+  assert.deepEqual(toRecording('sharp'), { quality: 'best', fps: 30 });
+  assert.equal(fitting('sharp', { upload: 100, speed: 100 }, ['youtube']), 'sharp');
+  assert.equal(fitting('sharp', { upload: 10, speed: 100 }, ['youtube']), 'good');
+});

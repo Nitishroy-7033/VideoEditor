@@ -12,6 +12,8 @@ export const SIZES = [0, 2160, 1440, 1080, 720] as const;
 export const CAMERAS = [2160, 1080, 720] as const;
 export const SOUNDS = [96, 128, 192, 256, 320] as const;
 export const COUNTS = [0, 3, 5, 10] as const;
+/** Seconds between two whole pictures. */
+export const WHOLES = [1, 2, 4] as const;
 export const FRAMES = [24, 30, 50, 60] as const;
 /** How a picture is packed. "auto" is H.264: every program opens it. The others make smaller files on a computer that has them. */
 export const CODECS = [
@@ -44,6 +46,10 @@ export interface RecordSettings {
   sound: (typeof SOUNDS)[number];
   /** What is done to every microphone. All off: the sound as it is. */
   noise: boolean;
+  /** How the noise is taken out when `noise` is on: by the browser, or by an AI model (see features/aimodels). */
+  noiseBy: 'browser' | 'ai' | 'best';
+  /** How cameras find people for effects that need them: the fast model of the app or the AI model MODNet. */
+  peopleBy: 'fast' | 'best';
   echo: boolean;
   level: boolean;
   /** The mouse pointer is seen in a recording of the screen. */
@@ -54,11 +60,14 @@ export interface RecordSettings {
   hideApp: boolean;
   /** Sources that are moved stick to edges. */
   snap: boolean;
+  /** The same megabits all the time, also for a picture that stands still. */
+  steady: boolean;
+  whole: (typeof WHOLES)[number];
   codec: CodecId;
   naming: Naming;
 }
 /** The bundle "Balanced" (src/features/output/bundles.ts). */
-export const NORMAL: RecordSettings = { quality: 'high', mbit: 40, fps: 30, size: 1080, camera: 1080, encoder: 'auto', sound: 256, noise: false, echo: false, level: false, pointer: true, countdown: 0, hideApp: true, snap: true, codec: 'auto', naming: 'project' };
+export const NORMAL: RecordSettings = { quality: 'high', mbit: 40, fps: 30, size: 1080, camera: 1080, encoder: 'auto', sound: 256, noise: false, noiseBy: 'browser', peopleBy: 'fast', echo: false, level: false, pointer: true, countdown: 0, hideApp: true, snap: true, steady: false, whole: 2, codec: 'auto', naming: 'project' };
 
 const KEY = 'video-editor:record';
 const FHD = 1920 * 1080;
@@ -80,12 +89,16 @@ export function cleanSettings(raw: unknown): RecordSettings {
     encoder: r.encoder === 'processor' ? 'processor' : 'auto',
     sound: one(SOUNDS, r.sound, NORMAL.sound),
     noise: r.noise === true,
+    noiseBy: r.noiseBy === 'ai' || r.noiseBy === 'best' ? r.noiseBy : 'browser',
+    peopleBy: r.peopleBy === 'best' ? 'best' : 'fast',
     echo: r.echo === true,
     level: r.level === true,
     pointer: r.pointer !== false,
     countdown: r.countdown === true ? 3 : one(COUNTS, r.countdown, NORMAL.countdown), // it was only on or off before
     hideApp: r.hideApp !== false,
     snap: r.snap !== false,
+    steady: r.steady === true,
+    whole: one(WHOLES, r.whole, NORMAL.whole),
     codec: CODECS.find(([id]) => id === r.codec)?.[0] ?? 'auto',
     naming: NAMINGS.find(([id]) => id === r.naming)?.[0] ?? 'project',
   };

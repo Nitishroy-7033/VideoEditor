@@ -5,6 +5,7 @@ import type { Saved } from '../model/db';
 import { totalLength } from '../model/project';
 import { QuickBusy, RecentExports, ShortTile, StorageLine, useQuickStart } from '../features/quickstart';
 import { recordProject } from '../features/record';
+import { AiToolRow } from '../features/aitools';
 import { WindowButtons } from './DesktopEditor';
 import { PhoneButton } from './PhoneDialog';
 import { SettingsPage } from './SettingsPage';
@@ -109,6 +110,8 @@ export function HomePage({ ed, phone }: { ed: Editor; phone?: boolean }) {
               <ShortTile quick={quick} />
             </div>
           </div>
+
+          <AiToolRow ed={ed} />
 
           <section className="home__section" aria-labelledby="home-new">
             <h3 id="home-new" className="caption">New in a shape</h3>

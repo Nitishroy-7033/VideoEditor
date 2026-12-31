@@ -12,6 +12,8 @@ import { applyLook } from './editor/look';
 import { readBrand } from './editor/library';
 import { ColorChoices } from './editor/ui';
 import { onEachWindow } from './editor/windows';
+import { AskModel, connectAiModels } from './features/aimodels';
+import { DeskAsk } from './features/desk';
 import { PluginManager, usePluginStart } from './features/plugins';
 import { RecordView } from './features/record';
 import { UpdateCard } from './features/update';
@@ -42,6 +44,8 @@ const isTyping = (target: EventTarget | null) => {
 
 /** What the keys do in the record view. The others change things that are not seen there. */
 const IN_RECORD = new Set(['play', 'start', 'end', 'undo', 'redo', 'zoomIn', 'zoomOut', 'save']);
+
+connectAiModels();
 
 export default function App() {
   const ed = useEditor();
@@ -122,6 +126,8 @@ export default function App() {
       {ed.exporting && <ExportDialog ed={ed} />}
       {ed.finding && <Finder ed={ed} />}
       <PluginManager ed={ed} />
+      <DeskAsk />
+      <AskModel />
       {ed.working && <div className="worknote" role="status"><span>{ed.working.text}</span><progress value={ed.working.done} max={1} />{ed.working.stop && <button type="button" className="link" onClick={ed.working.stop}>Stop</button>}</div>}
       {!starting && !ed.recordView && <UpdateCard />}
       {ed.toast && !ed.adjusting && (

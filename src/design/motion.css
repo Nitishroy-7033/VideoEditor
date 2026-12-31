@@ -150,3 +150,8 @@ button > .ico { transition: scale .15s; }
 .job__bar i { transition: width var(--fast) linear; }
 @keyframes nudge { 50% { translate: 0 5px; } }
 .hero__hint .ico { animation: nudge 1.6s var(--ease) infinite; }
+
+/* A key that has to be held for one second (HOLD in ui.tsx). The line grows for as long. Without movement it is there at once. */
+.keytile { transition: background var(--fast), border-color var(--fast); }
+.keytile.is-held::after { transform: none; transition: transform 1s linear; }
+.deskgrid__tile.is-dragged { transition: none; }

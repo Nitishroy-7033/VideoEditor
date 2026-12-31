@@ -6,7 +6,7 @@ import { soften, UNITS } from './chroma';
 import { useCard, type Card, type Target, type Values } from './gpu';
 import { costOf, drawMove, drawPlugged } from './plugged';
 import { BENT, BRIGHT, BRIGHTNESS, FX } from './shaders';
-import { personMask } from './vision';
+import { camerasUseBest, personMask } from './vision';
 
 export const isOnCard = (kind: string) => kind in FX || (plugged.effects.has(kind) && !troubleOf(kind));
 
@@ -56,7 +56,7 @@ function withCard(source: HTMLCanvasElement, draw: (card: Card, w: number, h: nu
 /** The picture with this effect. */
 export const onCard = (source: HTMLCanvasElement, e: Omit<Effect, 'id'>, time: number) => withCard(source, (card, w, h) => {
   if (!isPlugged(e.kind)) return drawOn(card, e, time, w, h);
-  return drawPlugged(card, e, time, w, h, null, (unit) => { const found = personMask(source, 0.2); if (found) card.picture(unit, found); return !!found; }) && undefined;
+  return drawPlugged(card, e, time, w, h, null, (unit) => { const found = personMask(source, 0.2, camerasUseBest()); if (found) card.picture(unit, found); return !!found; }) && undefined;
 });
 /** From one picture to the next with a move of a plugin. `k` from 0 to 1. */
 export const movedOnCard = (from: HTMLCanvasElement, to: HTMLCanvasElement, id: string, k: number, time: number) => withCard(from, (card, w, h) => drawMove(card, id, k, time, w, h, null, (unit) => card.picture(unit, to)) && undefined);

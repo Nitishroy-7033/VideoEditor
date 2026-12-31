@@ -2,7 +2,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { Icon } from '../components/Icon';
 import { BLENDS } from '../data/catalog';
-import { loadPeople } from '../engine/vision';
+import { loadBestPeople, loadPeople } from '../engine/vision';
 import { allEffects, changeEffect, changeKind, dropEffect, effectGroups, effectName, effectOf, infoOf, moveEffect, newEffect, noEffects, numberOf, resetEffect, twinEffect, withEffect } from '../model/effects';
 import { LookTools } from './colorPanels';
 import { troubleOf } from '../model/plugins';
@@ -161,10 +161,14 @@ function PersonSection({ ed, item }: { ed: Editor; item: Item }) {
           <Segmented label="Background" options={['remove', 'blur'] as const} value={person.mode} render={(m) => (m === 'remove' ? 'Remove' : 'Blur')} onChange={(mode) => set({ mode })} keyed={keyedOf(ed, item, 'person.mode')} />
           {/* Also while it is removed at the playhead, when another keyframe blurs. */}
           {(person.mode === 'blur' || valuesOf<string>(item, 'person.mode').includes('blur')) && <SliderRow label="Blur" min={5} max={100} value={Math.round(person.amount)} onChange={(amount) => set({ amount }, 'person-amount')} keyed={keyedOf(ed, item, 'person.amount')} />}
+          <Row label="Way"><Segmented label="Way" options={['fast', 'best'] as const} value={person.by ?? 'fast'} render={(w) => (w === 'fast' ? 'Fast' : 'Best')} onChange={(w) => {
+            if (w === 'fast') return set({ by: undefined });
+            loadBestPeople().then(() => set({ by: 'best' }), (e: Error) => { if (e.message !== 'Not downloaded') ed.say(`The model cannot be used: ${e.message}`); });
+          }} /></Row>
           <SliderRow label="Soft edge" min={0} max={100} value={Math.round(person.soft)} onChange={(soft) => set({ soft }, 'person-soft')} keyed={keyedOf(ed, item, 'person.soft')} />
         </>
       )}
-      <p className="hint">Keeps the people and changes what is behind them. No green screen is needed.</p>
+      <p className="hint">Keeps the people and changes what is behind them. No green screen is needed. Best has finer edges, as hair, and is downloaded once (7 MB).</p>
     </Section>
   );
 }
