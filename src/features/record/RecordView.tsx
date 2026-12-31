@@ -1,5 +1,4 @@
 // The record view: sources at the left, the picture, one bar to record, and the timeline on which everything grows. Opened from the home page or the editor.
-import { usePhoneAir } from './PhoneControls';
 import { createContext, useContext, useRef } from 'react';
 import type { DockviewApi } from 'dockview-react';
 import { add, DockArea, LayoutMenu, PLUGIN, useDock, type DockSetup } from '../../editor/Dock';
@@ -11,6 +10,8 @@ import { Timeline } from '../../editor/Timeline';
 import { Button, IconButton, Segmented } from '../../editor/ui';
 import type { Editor } from '../../editor/useEditor';
 import { usePlugins } from '../../editor/usePlugins';
+import { usePhoneAir } from '../../editor/liveTools';
+import { phonesOn } from '../../editor/studioTools';
 import { offered } from '../../model/plugins';
 import { canGoLive, ChatPanel, LiveBar, LivePanel, LiveSettings, StreamPanel } from '../live';
 import { MARK_KEY, NEXT_KEY, PAUSE_KEY, RECORD_KEY, SCENE_KEYS, type RecordKey } from './keys';
@@ -20,6 +21,7 @@ import { PluginPanel, PluginsButton } from '../plugins';
 import { MiniControls } from './MiniControls';
 import { useOnAir } from './onAir';
 import { useOutside } from './outside';
+import { usePhonesIn } from './PhoneSource';
 import { RecordBar } from './RecordBar';
 import { RecordSettings } from './RecordSettings';
 import { SceneButtons, ScenesPanel } from './ScenesPanel';
@@ -129,7 +131,8 @@ export default function RecordView({ ed }: { ed: Editor }) {
   const { live, shown } = air;
   const isLive = air.mode === 'live';
   const busy = rec.busy || air.onAir;
-  usePhoneAir(ed, rec, busy);
+  usePhonesIn(ed, rec, busy);
+  usePhoneAir(ed.live, phonesOn(ed.project, ed.studio.sources), busy);
   // The keys that work in every program: marks and scenes always, and record and pause mean the stream while that is what is open.
   const endAsked = useRef(0);
   rec.keys.current = (what: RecordKey) => {

@@ -184,7 +184,7 @@ export function useRecord(ed: Editor) {
       if (stopCount.current) return;
     }
     remember();
-    await studio.start(true);
+    await studio.start();
   };
   const stop = async () => {
     const done = await studio.stop();

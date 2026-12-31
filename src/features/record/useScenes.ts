@@ -48,9 +48,12 @@ export function useScenes(ed: Editor, all: Track[], extras: Extra[], setExtras: 
 
   // On opening, the scene that was shown last comes back with its sources, once the devices are known.
   const restored = useRef(false);
+  /** The sources of the last time are back, so others can be added to them. */
+  const [ready, setReady] = useState(false);
   useEffect(() => {
     if (restored.current || !studio.looked) return;
     restored.current = true;
+    setReady(true);
     if (!all.length && !extras.length && (now.sources.length || now.extras.length)) show(now);
   });
 
@@ -121,6 +124,6 @@ export function useScenes(ed: Editor, all: Track[], extras: Extra[], setExtras: 
   const pick = (id: string) => (studioMode ? setNext(id === scenes.on ? null : id) : choose(id));
   const nextScene = scenes.list.find((s) => s.id === next) ?? null;
   const switchNow = () => { if (nextScene) { choose(nextScene.id); setNext(null); } };
-  return { list: scenes.list, on: scenes.on, now, move: scenes.move, moved, studioMode, setStudio, next: nextScene, pick, switchNow, choose, add, remove, rename, renameSource, shift, setMove, editExtra, elsewhere, showNow, takeStretches, emptied };
+  return { list: scenes.list, on: scenes.on, now, move: scenes.move, moved, studioMode, setStudio, next: nextScene, pick, switchNow, choose, add, remove, rename, renameSource, shift, setMove, editExtra, elsewhere, showNow, takeStretches, emptied, ready };
 }
 export type ScenesOf = ReturnType<typeof useScenes>;

@@ -52,6 +52,8 @@ interface Parts {
 
 /** The layers that are recorded, from the top one down. */
 export const linkedTracks = (p: Project): Track[] => p.tracks.filter((t) => t.source && !t.cut);
+/** The phones that layers are linked to, also those of other scenes, because they are recorded too. */
+export const phonesOn = (p: Project, sources: Source[]) => sources.flatMap((s) => (s.phone && linkedTracks(p).some((t) => t.source!.device === s.id) ? [s.phone] : []));
 /** Clips on the timeline whose original is still on a phone. */
 export const waitingFor = (p: Project, media: Media[]) => media.filter((m) => m.live?.waits && !m.removed && p.items.some((i) => i.media === m.id));
 

@@ -18,6 +18,8 @@ export interface LivePhone {
   onAir?: boolean;
   /** Somebody paused it on the phone while OneClick wanted it live. OneClick can resume it. */
   held?: boolean;
+  /** An older CreatorCam: it sends its picture only while it is locked. */
+  onlyLocked?: boolean;
   /** What the camera of the phone can do and does now. Older phones do not tell it. */
   camera?: PhoneCamera;
 }
@@ -45,6 +47,8 @@ export function useLive({ say }: { say(text: string, ok?: boolean): void }) {
   /** Phones the user was told about: seen, or that their picture does not get through. */
   const told = useRef(new Map<string, 'seen' | 'lost'>());
   const waits = useRef(new Map<string, (r: OwnRecording | null) => void>());
+  /** Phones that are recorded or streamed now. One that comes back in the middle of it is locked again. */
+  const aired = useRef(new Set<string>());
   /** Gets everything a phone says about its own recording. */
   const onRecording = useRef<((id: string, r: OwnRecording) => void) | null>(null);
   const patch = useCallback((id: string, p: Partial<LivePhone>) => setPhones((all) => all.map((x) => (x.id === id ? { ...x, ...p } : x))), []);
@@ -67,7 +71,8 @@ export function useLive({ say }: { say(text: string, ok?: boolean): void }) {
   const listen = useCallback((id: string, line: Line, said: Said) => {
     const { camera, power, records, onAir, held } = said.state ?? {};
     if (camera && typeof camera === 'object') patch(id, { camera, ...(camera.facing ? { front: camera.facing === 'front' } : {}) });
-    if (typeof onAir === 'boolean') patch(id, { onAir, held: held === true });
+    // CreatorCam tells of `held` since it can send a preview.
+    if (typeof onAir === 'boolean') patch(id, { onAir, held: held === true, onlyLocked: held === undefined });
     if (power && typeof power === 'object') patch(id, { power });
     if (records !== undefined) patch(id, { records: records === true });
     if (typeof said.clock === 'number' && typeof said.at === 'number') {
@@ -102,7 +107,7 @@ export function useLive({ say }: { say(text: string, ok?: boolean): void }) {
       const ask = () => { if (channel.readyState === 'open') channel.send(JSON.stringify({ clock: performance.now() })); };
       const begin = () => {
         // Only the picture: the phone stays free. It locks on its live screen when a recording or a stream starts (airLive).
-        channel.send(JSON.stringify({ preview: true, hello: true }));
+        channel.send(JSON.stringify({ preview: true, hello: true, ...(aired.current.has(id) && { onAir: true }) }));
         for (let i = 0; i < 5; i++) setTimeout(ask, i * 200);
         line.ping = window.setInterval(ask, PING);
       };
@@ -147,11 +152,14 @@ export function useLive({ say }: { say(text: string, ok?: boolean): void }) {
 
   const turnLive = useCallback((p: LivePhone) => { tell(p.id, { facing: p.front ? 'back' : 'front' }); }, [tell]);
   /** Locks the phone on its live screen while OneClick records or streams, and gives it back after. */
-  const airLive = useCallback((id: string, on: boolean) => { tell(id, { onAir: on }); }, [tell]);
+  const airLive = useCallback((id: string, on: boolean) => {
+    if (on) aired.current.add(id); else aired.current.delete(id);
+    tell(id, { onAir: on });
+  }, [tell]);
   /** Zoom, brightness, white balance, look and focus of the camera of the phone. */
   const steerLive = useCallback((id: string, command: PhoneSteer) => { tell(id, command); }, [tell]);
   /** Lets the phone go, so it can be used again. */
-  const endLive = useCallback((id: string) => { tell(id, { onAir: false, bye: true }); told.current.delete(id); setTimeout(() => drop(id), 200); }, [drop, tell]);
+  const endLive = useCallback((id: string) => { aired.current.delete(id); tell(id, { onAir: false, bye: true }); told.current.delete(id); setTimeout(() => drop(id), 200); }, [drop, tell]);
 
   /** Starts the recording on the phone itself. Null when it cannot or does not answer in time. */
   const startOn = useCallback((id: string, take: string, project: string) => new Promise<OwnRecording | null>((resolve) => {
@@ -163,4 +171,21 @@ export function useLive({ say }: { say(text: string, ok?: boolean): void }) {
   const stopOn = useCallback((id: string, take: string) => tell(id, { record: { on: false, take } }), [tell]);
 
   return { answerLive, live: { phones, turnLive, airLive, steerLive, endLive, startOn, stopOn, onRecording } };
+}
+
+/**
+ * Before the start, a phone only sends its picture and stays free. It locks on its live screen when the recording or the
+ * stream starts, so nothing on it changes the picture by accident. After the end it is free again.
+ */
+export function usePhoneAir(live: ReturnType<typeof useLive>['live'], phones: LivePhone[], busy: boolean) {
+  const { airLive } = live;
+  const locked = useRef<string[]>([]);
+  const ids = busy ? phones.map((p) => p.id).sort().join('\n') : '';
+  useEffect(() => {
+    const next = ids ? ids.split('\n') : [];
+    for (const id of locked.current) if (!next.includes(id)) airLive(id, false);
+    for (const id of next) if (!locked.current.includes(id)) airLive(id, true);
+    locked.current = next;
+  }, [airLive, ids]);
+  useEffect(() => () => { for (const id of locked.current) airLive(id, false); locked.current = []; }, [airLive]);
 }

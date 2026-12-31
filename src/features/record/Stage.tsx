@@ -188,8 +188,11 @@ function inside(t: Track): CSSProperties {
 function Live({ source, style, onSize }: { source?: Source; style?: CSSProperties; onSize?(size: [number, number]): void }) {
   const video = useRef<HTMLVideoElement>(null);
   const stream = source?.stream;
-  useEffect(() => { const el = video.current; if (!el || !stream) return; el.srcObject = stream; void el.play().catch(() => {}); return () => { el.srcObject = null; }; }, [stream]);
+  // An older CreatorCam sends nothing until it is locked, and a black picture would not say why.
+  const dark = !!source?.phone?.onlyLocked && !source.phone.onAir;
+  useEffect(() => { const el = video.current; if (!el || !stream) return; el.srcObject = stream; void el.play().catch(() => {}); return () => { el.srcObject = null; }; }, [stream, dark]);
   if (!stream) return <span className="recview__wait"><Icon name={SOURCE_ICON[source?.kind ?? 'camera']} size={24} />{source?.state === 'failed' ? 'Cannot be used' : 'Connecting'}</span>;
+  if (dark) return <span className="recview__wait"><Icon name="phone" size={24} />Update CreatorCam on the phone to see it here</span>;
   // Without sound: it would be heard twice, or come back into the microphones.
   return <video ref={video} muted playsInline style={style} onResize={(e) => { const { videoWidth: w, videoHeight: h } = e.currentTarget; if (w && h) onSize?.([w, h]); }} />;
 }

@@ -9,6 +9,31 @@ import type { Record_ } from './useRecord';
 
 
 const STEPS = ['Put the phone and this computer in the same Wi-Fi.', 'In CreatorCam, tap Scan and point the phone at this code.', 'In its settings, open Video and switch on "Live in OneClick". The phone is added here by itself.'];
+/** Phones that came into this recording once. One that was removed does not come back by itself. */
+let met = { project: '', ids: new Set<string>() };
+const metIn = (project: string) => (met.project === project ? met : (met = { project, ids: new Set() })).ids;
+const bring = (ed: Editor, rec: Record_, s: Source) => {
+  metIn(ed.project.id).add(s.id);
+  // Video and audio. What it is used for is chosen afterwards in Properties.
+  if (!rec.add(usedAs(s, 'both'))) return false;
+  ed.say(`${s.name} is added. Choose video, audio or both in Properties`, true);
+  return true;
+};
+
+/**
+ * A phone that is live comes into the scene by itself, so its picture is there to place the camera before anything starts.
+ * `busy`: a recording or a stream runs. Then nothing new gets into the picture that people see.
+ */
+export function usePhonesIn(ed: Editor, rec: Record_, busy: boolean) {
+  useEffect(() => {
+    if (busy || !rec.scenes.ready) return;
+    const ids = metIn(ed.project.id);
+    for (const s of ed.studio.sources) {
+      if (s.kind !== 'phone' || s.state !== 'on' || ids.has(s.id)) continue;
+      if (ed.project.tracks.some((t) => t.source?.device === s.id)) ids.add(s.id); else bring(ed, rec, s);
+    }
+  });
+}
 
 export function usePhoneSource(ed: Editor, rec: Record_) {
   const [asking, setAsking] = useState(false);
@@ -17,11 +42,9 @@ export function usePhoneSource(ed: Editor, rec: Record_) {
   const phones = ed.studio.sources.filter((s) => s.kind === 'phone');
   const isUsed = (s: Source) => rec.tracks.some((t) => t.source!.device === s.id);
   const add = (s: Source) => {
-    // Video and audio. What it is used for is chosen afterwards in Properties.
-    if (!rec.add(usedAs(s, 'both'))) return;
+    if (!bring(ed, rec, s)) return;
     before.current = null;
     setAsking(false);
-    ed.say(`${s.name} is added. Choose video, audio or both in Properties`, true);
   };
   const { link } = ed.phoneLink;
   useEffect(() => {

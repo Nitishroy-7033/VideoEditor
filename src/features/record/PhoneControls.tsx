@@ -1,36 +1,24 @@
-// A phone as a source: it locks on its live screen only while a recording or a stream runs, and OneClick steers its camera.
-import { useEffect } from 'react';
+// The camera of a phone, steered from OneClick. When the phone locks is in usePhoneAir of liveTools.ts.
 import type { LivePhone } from '../../editor/liveTools';
 import { Button, Note, Row, Section, Segmented, Select, SliderRow, SwitchRow } from '../../editor/ui';
 import type { Editor } from '../../editor/useEditor';
-import type { Record_ } from './useRecord';
-
-/** The phones on the layers of this recording. */
-const usedPhones = (ed: Editor, rec: Record_) => ed.studio.sources.filter((s) => s.phone && rec.tracks.some((t) => t.source?.device === s.id)).map((s) => s.phone!);
-
-/**
- * Before the start, the phone only sends its picture and stays free. When the recording or the stream starts, it locks on
- * its live screen, so nothing on it changes the picture by accident. After the end it is free again.
- */
-export function usePhoneAir(ed: Editor, rec: Record_, busy: boolean) {
-  const ids = usedPhones(ed, rec).filter((p) => p.on).map((p) => p.id).join(',');
-  useEffect(() => {
-    const list = ids ? ids.split(',') : [];
-    for (const id of list) ed.live.airLive(id, busy);
-    return () => { if (busy) for (const id of list) ed.live.airLive(id, false); };
-  }, [busy, ids]); // eslint-disable-line react-hooks/exhaustive-deps
-}
 
 /** The controls of the camera of one phone, in Properties. */
-export function PhoneControls({ ed, phone, busy }: { ed: Editor; phone: LivePhone; /** A recording or a stream runs. */ busy: boolean }) {
+export function PhoneControls({ ed, phone, busy }: { ed: Editor; phone: LivePhone; /** A recording runs. */ busy: boolean }) {
   const steer = (c: Parameters<Editor['live']['steerLive']>[1]) => ed.live.steerLive(phone.id, c);
   const cam = phone.camera;
   const off = !phone.on;
   return (
     <Section title="Phone camera">
-      {busy && phone.held && (
+      {phone.held && (
         <Note role="status">
           {phone.name} is paused on the phone. <Button icon="play" onClick={() => ed.live.airLive(phone.id, true)}>Resume</Button>
+        </Note>
+      )}
+      {phone.onlyLocked && (
+        <Note role="status">
+          This version of CreatorCam sends its picture only while the phone is locked. Update CreatorCam on the phone to get a preview without the lock.{' '}
+          <Button icon={phone.onAir ? 'unlock' : 'lock'} disabled={off || busy} onClick={() => ed.live.airLive(phone.id, !phone.onAir)}>{phone.onAir ? 'Unlock phone' : 'Lock and show'}</Button>
         </Note>
       )}
       <Row label="Camera">
