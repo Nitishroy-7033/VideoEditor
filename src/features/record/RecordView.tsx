@@ -1,4 +1,5 @@
 // The record view: sources at the left, the picture, one bar to record, and the timeline on which everything grows. Opened from the home page or the editor.
+import { usePhoneAir } from './PhoneControls';
 import { createContext, useContext, useRef } from 'react';
 import type { DockviewApi } from 'dockview-react';
 import { add, DockArea, LayoutMenu, PLUGIN, useDock, type DockSetup } from '../../editor/Dock';
@@ -128,6 +129,7 @@ export default function RecordView({ ed }: { ed: Editor }) {
   const { live, shown } = air;
   const isLive = air.mode === 'live';
   const busy = rec.busy || air.onAir;
+  usePhoneAir(ed, rec, busy);
   // The keys that work in every program: marks and scenes always, and record and pause mean the stream while that is what is open.
   const endAsked = useRef(0);
   rec.keys.current = (what: RecordKey) => {
