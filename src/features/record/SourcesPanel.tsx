@@ -1,4 +1,5 @@
 // What is recorded: one row for each source, and below the settings of the one that is chosen.
+import { PhoneControls } from './PhoneControls';
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../../components/Icon';
 import { Level } from '../../editor/LiveStudio';
@@ -220,10 +221,10 @@ function TrackSettings({ ed, rec, track, source, live }: { ed: Editor; rec: Reco
           onPlace={(p) => rec.editSource(track.id, { place: p ?? placeReset(ed.project, track) })} crop={s.crop} onCrop={(crop) => rec.editSource(track.id, { crop })}
           cropping={rec.cutting === track.id} busy={rec.busy} onCropping={() => (rec.cutting ? rec.setCutting(null) : (rec.setPlaying(false), rec.setCutting(track.id)))} />
       )}
+      {source?.phone && s.picture && <PhoneControls ed={ed} phone={source.phone} busy={rec.busy} />}
       <FilterSettings picture={s.picture} sound={s.sound} filters={s.filters} onChange={(filters) => rec.editSource(track.id, { filters })} />
       <div className="recview__foot">
         <p className="hint">For this scene only. {live ? 'Viewers and the recording get the same.' : 'The recording gets it, and you can change it later in the editor.'}</p>
-        {source?.phone && s.picture && <Button icon="flipX" onClick={() => ed.live.turnLive(source.phone!)}>Other camera</Button>}
         <Button icon="trash" disabled={rec.busy} onClick={() => rec.remove({ track: track.id })}>Remove</Button>
       </div>
     </div>

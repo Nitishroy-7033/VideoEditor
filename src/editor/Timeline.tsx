@@ -729,7 +729,8 @@ function Head({ ed, track, index, variant, onResize, onMenu }: { ed: Editor; tra
         <span className="tl__gain"><Range label={`Layer volume: ${track.name}`} title="Volume of the layer. Double-click for normal" max={2} step={0.01} value={track.volume ?? 1}
           onChange={(volume) => ed.change((p) => updateTrack(p, track.id, { volume }), `${track.id}:volume`)} onReset={() => set({ volume: undefined })} /></span>
       )}
-      {variant === 'desktop' && <span className="tl__name" title={track.name}>{track.name}</span>}
+      {/* A layer that records from a source shows the name of that source, so you see which camera is on which layer. */}
+      {variant === 'desktop' && <span className="tl__name" title={source ? `${source.name} on ${track.name}` : track.name}>{source ? source.name : track.name}</span>}
       <span className="tl__resize" title="Drag to change the height, double-click for the normal height" data-resize={track.name}
         onPointerDown={onResize} onDoubleClick={() => set({ height: undefined })} />
     </div>
