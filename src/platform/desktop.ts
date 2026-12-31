@@ -64,6 +64,9 @@ interface DesktopBridge {
   saveFree(id: number): Promise<number>;
   reveal(id: number): void;
   recentList(): Promise<{ name: string; at: number }[]>;
+  /** A TinyASR speech model in the app data folder, or null. */
+  asrModelGet?(name: string): Promise<Uint8Array | null>;
+  asrModelPut?(name: string, bytes: Uint8Array): Promise<boolean>;
   recentShow(at: number): void;
   zoom(factor: number): void;
   windowDo(what: 'minimize' | 'large' | 'close'): void;

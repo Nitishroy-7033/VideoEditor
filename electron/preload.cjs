@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('desktop', {
   reveal: (id) => ipcRenderer.send('save-reveal', id),
   recentList: () => ipcRenderer.invoke('recent-list'),
   recentShow: (at) => ipcRenderer.send('recent-show', at),
+  asrModelGet: (name) => ipcRenderer.invoke('asr-model-get', name),
+  asrModelPut: (name, bytes) => ipcRenderer.invoke('asr-model-put', name, bytes),
   zoom: (factor) => webFrame.setZoomFactor(factor),
   windowDo: (what) => ipcRenderer.send('window-do', what),
   linkOpen: (fresh) => ipcRenderer.invoke('link-open', fresh === true),
