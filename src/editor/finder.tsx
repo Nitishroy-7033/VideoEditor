@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { ACTIONS, findActions, keyOf, type ActionId, type Findable } from '../model/settings';
 import { keyText } from './SettingsPage';
 import { filmed } from '../model/speakers';
+import { silenceFinds } from '../features/silencecut';
 import { MAX_ZOOM, MIN_ZOOM } from './Timeline';
 import { Search } from './ui';
 import { WHOLE, type Editor } from './useEditor';
@@ -49,6 +50,7 @@ function moreOf(ed: Editor): (Findable & { run(): void })[] {
     ...(ed.selection.length > 1 && !ed.working ? [{ id: 'merge', group: 'Edit', name: 'Merge into one clip', words: 'join combine', run: () => void ed.merge() }] : []),
     ...(ed.total ? [{ id: 'picture', group: 'Project', name: 'Save this picture', words: 'snapshot screenshot image', run: () => void ed.snapshot() }] : []),
     ...(filmed(ed.project).length > 1 && !ed.working && !ed.studio.running ? [{ id: 'speakers', group: 'Cameras', name: 'Cut by who speaks', words: 'podcast multicam angle automatic voice switch', run: () => ed.studio.setAsking(true) }] : []),
+    ...silenceFinds(ed),
     { id: 'new', group: 'Project', name: 'New project', run: () => void ed.newProject() },
     { id: 'home', group: 'Project', name: 'All projects', words: 'home open', run: () => void ed.goHome() },
   ];

@@ -370,6 +370,8 @@ export interface Item {
   steady?: Steady;
   /** The clips before "Merge into one clip", so it can be taken apart. `at` counts from the start of the merged file. */
   merged?: Item[];
+  /** A silent part that "Cut by silence" kept in place. The timeline marks it in gold, so it can be deleted by hand. See features/silencecut. */
+  silent?: boolean;
 }
 
 export interface Project {

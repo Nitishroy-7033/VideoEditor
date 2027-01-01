@@ -15,6 +15,7 @@ import { SyncDialog, SyncDoubt, VoiceDialog } from './audioPanels';
 import { SourceMenu } from './LiveStudio';
 import { SpeakerDialog } from './speakerCut';
 import { passed, type Clock } from '../features/record';
+import { askSilenceCut, canFollow, SilenceCutHost } from '../features/silencecut';
 import type { LivePart } from './studioTools';
 
 // Pixels for each second. Far in, one frame is wider than the window; far out, hours fit in it.
@@ -623,6 +624,7 @@ export function Timeline({ ed, variant }: { ed: Editor; variant: 'desktop' | 'mo
       })()}
       {syncing && <SyncDialog ed={ed} onClose={() => setSyncing(false)} />}
       {ed.studio.asking && <SpeakerDialog ed={ed} onClose={() => ed.studio.setAsking(false)} />}
+      <SilenceCutHost ed={ed} />
       {ed.doubt && <SyncDoubt ed={ed} doubt={ed.doubt} />}
       {ed.voiceAsk && <VoiceDialog ed={ed} onClose={() => ed.setVoiceAsk(false)} />}
     </div>
@@ -653,6 +655,7 @@ function ClipMenu({ ed, time, onSync }: { ed: Editor; time: number; onSync(): vo
       )}
       {!one && <MenuItem icon="merge" disabled={!!ed.working} onClick={() => void ed.merge()}>Merge into one clip</MenuItem>}
       {one && item.merged && <MenuItem icon="unmerge" onClick={ed.takeApart}>Take apart</MenuItem>}
+      {one && canFollow(item) && <MenuItem icon="scissors" disabled={!!ed.working} onClick={() => askSilenceCut(item.id)}>Cut by silence…</MenuItem>}
       <hr />
       {one && (
         <>
@@ -756,7 +759,7 @@ const Clip = memo(function Clip({ item, at, zoom, view, moving, media, selected,
   const name = item.text?.content.split('\n')[0] || item.name;
   return (
     <div
-      className={`clip clip--${item.type === 'image' ? 'video' : item.type} ${selected ? 'is-selected' : ''} ${moving ? 'is-moving' : ''} ${linked ? 'is-linked' : ''} ${now ? 'is-now' : ''}`} onContextMenu={(e) => acts.menu(e, item)}
+      className={`clip clip--${item.type === 'image' ? 'video' : item.type} ${selected ? 'is-selected' : ''} ${moving ? 'is-moving' : ''} ${linked ? 'is-linked' : ''} ${now ? 'is-now' : ''} ${item.silent ? 'is-silent' : ''}`} onContextMenu={(e) => acts.menu(e, item)}
       style={{ left, width }} data-item={item.id} title={name} onPointerDown={(e) => acts.down(e, item, locked)} onClick={(e) => { e.stopPropagation(); if ((e.nativeEvent as PointerEvent).pointerType !== 'mouse') acts.tap(item); }}
     >
       {picture && to > from && <Film item={item} media={media} zoom={zoom} from={from} to={to} height={height} />}

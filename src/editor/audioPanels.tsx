@@ -16,6 +16,7 @@ import { PlugList } from './plugList';
 import { keyedOf, type Editor } from './useEditor';
 import { usePlugins } from './usePlugins';
 import { NOISE_NAMES, prepareNoiseAi, TextToVoice } from '../features/aimodels';
+import { askSilenceCut } from '../features/silencecut';
 
 const MODES = ['basic', 'advanced'] as const;
 /** The sound of one clip: a few things that work by themselves, or every control. Both change the same values. `children`: what the clip has besides its sound, like its time. */
@@ -449,6 +450,7 @@ function Silence({ ed, item }: { ed: Editor; item: Item }) {
       <p className="hint" role="status">{!media?.url ? 'The file of this clip is missing.' : heard === undefined ? 'Listening to the clip …' : heard === null ? 'This clip has no sound.' : whole ? 'All of it is quieter than this.'
         : cuts.length ? `${cuts.length} pause${cuts.length > 1 ? 's' : ''}: the clip gets ${minus(all)} s shorter.` : 'No pauses found.'}</p>
       <Button icon="scissors" disabled={!cuts.length || whole} onClick={() => cutPauses(ed, item, cuts)}>Cut out pauses</Button>
+      <Button icon="scissors" title="Cuts every layer where this clip is quiet, and can keep the silent parts" disabled={!!ed.working} onClick={() => askSilenceCut(item.id)}>Cut all layers by silence…</Button>
     </>
   );
 }

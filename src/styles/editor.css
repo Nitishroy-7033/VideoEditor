@@ -600,6 +600,8 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .clip.is-linked::after { border: 2px dashed var(--tint-3); }
 .clip.is-now::after { border: 2px solid var(--text); } /* the subtitle under the playhead */
 .clip.is-selected::after { border: 2px solid var(--accent); box-shadow: none; }
+/* Cut by silence: a silent part that was kept. A gold tint and a gold band on top, so it can be found and deleted by hand. */
+.clip.is-silent::before { content: ''; position: absolute; inset: 0; z-index: 1; border-top: var(--space-4) solid var(--accent); background: var(--accent-soft); pointer-events: none; }
 /* A clip that is being dragged, or the one that shows where a dragged file goes. */
 .clip.is-moving { z-index: 2; opacity: .9; }
 .clip.is-moving::after { border: 2px dashed var(--accent); box-shadow: var(--shadow-pop); }
