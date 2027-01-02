@@ -1,5 +1,6 @@
 // The settings page. Every change works at once, so the editor behind it shows the result.
 import { ModelList } from '../features/aimodels';
+import { BrainStorage } from '../features/shorts';
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Icon } from '../components/Icon';
 import { ACCENTS, FONTS, SAFE_AREAS } from '../data/catalog';
@@ -188,7 +189,7 @@ export function SettingsPage({ ed, dock, more = [] }: { ed: Editor; dock?: Dock;
       { page: 'Storage' as const, title: 'Folder for exports', hint: 'Exports are saved here at once, without asking where. Without a folder the app asks each time.', words: 'save output directory export render', control: <FolderButtons kind="exports" />, wide: <FolderPath kind="exports" /> },
     ] : []),
     { page: 'Storage', title: 'Used on this device', hint: `${ed.projects.length} project${ed.projects.length === 1 ? '' : 's'} with their files.`, words: 'space disk', control: <Used again={ed.toast} />, wide: <Shares again={ed.toast} /> },
-    { page: 'Storage', title: 'AI models', hint: 'Each one is downloaded once, the first time you use it, and then works without internet. Remove one to get its space back.', words: 'kokoro voice deepfilter noise modnet person download', control: null, wide: <ModelList /> },
+    { page: 'Storage', title: 'AI models', hint: 'Each one is downloaded once, the first time you use it, and then works without internet. Remove one to get its space back.', words: 'kokoro voice deepfilter noise modnet person gemma shorts download', control: null, wide: <><ModelList /><BrainStorage /></> },
     { page: 'Storage', title: 'Unused files', hint: 'Removes files that no project uses any more.', words: 'clean space', control: <Button icon="trash" disabled={ed.busy > 0} onClick={() => void ed.cleanStorage()}>Clean up</Button> },
     { page: 'Storage', title: 'Copy of the settings', hint: 'To use the same settings on another device.', words: 'backup import export file', control: (
       <>

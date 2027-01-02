@@ -1636,3 +1636,17 @@ div:has(> .dv-context-menu) { z-index: 1000 !important; }
 .aitile__icon { display: grid; place-items: center; width: var(--control); height: var(--control); border-radius: var(--radius); background: var(--inset); color: var(--text-2); }
 .aitool { width: min(480px, calc(100vw - 24px)); }
 .aitool__drop { display: flex; align-items: center; gap: var(--space-10); padding: var(--space-16); border: 1px dashed var(--line-strong); border-radius: var(--radius-l); background: var(--inset); }
+
+/* ---------- Make Shorts (src/features/shorts) ---------- */
+.shorts { width: min(560px, calc(100vw - 24px)); }
+.shorts .aitool__drop { justify-content: space-between; }
+.shorts .frow { grid-template-columns: 120px minmax(0, 1fr); align-items: center; }
+.shorts .frow__label { padding-top: 0; }
+.shorts__file { min-width: 0; overflow: hidden; color: var(--text-2); text-overflow: ellipsis; white-space: nowrap; }
+.shorts__ask { display: grid; gap: var(--space-8); margin: 0; padding: 0; border: 0; }
+.shorts__list { display: grid; gap: var(--space-6); max-height: 38vh; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.shorts__list li { display: flex; align-items: center; gap: var(--space-10); padding: var(--space-8) var(--space-10); border-radius: var(--radius); background: var(--inset); }
+.shorts__what { display: grid; flex: 1; gap: var(--space-2); min-width: 0; }
+.shorts__what small { color: var(--text-3); font-size: var(--type-small); }
+.shorts__num { flex-shrink: 0; color: var(--text-2); font-family: var(--font-mono); font-size: var(--type-small); }
+.shorts__play { width: 100%; max-height: 30vh; border-radius: var(--radius); background: var(--app); }

@@ -108,6 +108,16 @@ interface DesktopBridge {
   aiModelPut?(id: string, name: string, bytes: Uint8Array): Promise<boolean>;
   aiModelSize?(id: string): Promise<number>;
   aiModelDelete?(id: string): Promise<boolean>;
+  /** The AI that reads and sees, for "Make Shorts". See electron/brain.cjs. `left`: bytes still to download, `size`: bytes on this computer. */
+  brainState?(): Promise<{ can: boolean; ready: boolean; left: number; size: number }>;
+  brainGet?(): Promise<void>;
+  brainStart?(): Promise<void>;
+  /** `messages`: as in the chat of OpenAI. `schema`: what the answer has to look like. `most`: tokens of the answer. */
+  brainAsk?(what: { messages: object[]; schema: object; most: number }): Promise<string>;
+  brainStop?(): void;
+  brainDelete?(): Promise<void>;
+  /** How far the download is, 0 to 1. */
+  onBrain?(cb: (state: { done: number; checking: boolean }) => void): () => void;
   recentShow(at: number): void;
   zoom(factor: number): void;
   windowDo(what: 'minimize' | 'large' | 'close'): void;

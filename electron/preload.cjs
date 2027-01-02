@@ -20,6 +20,17 @@ contextBridge.exposeInMainWorld('desktop', {
   aiModelPut: (id, name, bytes) => ipcRenderer.invoke('ai-model-put', id, name, bytes),
   aiModelSize: (id) => ipcRenderer.invoke('ai-model-size', id),
   aiModelDelete: (id) => ipcRenderer.invoke('ai-model-delete', id),
+  brainState: () => ipcRenderer.invoke('brain-state'),
+  brainGet: () => ipcRenderer.invoke('brain-get'),
+  brainStart: () => ipcRenderer.invoke('brain-start'),
+  brainAsk: (what) => ipcRenderer.invoke('brain-ask', what),
+  brainStop: () => ipcRenderer.send('brain-stop'),
+  brainDelete: () => ipcRenderer.invoke('brain-delete'),
+  onBrain: (cb) => {
+    const on = (_e, state) => cb(state);
+    ipcRenderer.on('brain', on);
+    return () => ipcRenderer.off('brain', on);
+  },
   zoom: (factor) => webFrame.setZoomFactor(factor),
   windowDo: (what) => ipcRenderer.send('window-do', what),
   linkOpen: (fresh) => ipcRenderer.invoke('link-open', fresh === true),

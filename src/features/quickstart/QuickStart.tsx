@@ -51,9 +51,21 @@ export function useQuickStart(ed: Editor) {
 }
 export type QuickStart = ReturnType<typeof useQuickStart>;
 
-/** The tile of the side actions: a click opens a file, a drop on it works too. */
-export function ShortTile({ quick }: { quick: QuickStart }) {
+const GOOD_PARTS = 'The AI understands the video, finds its best parts and makes as many Shorts as you want';
+/** The tile of the side actions: a click opens a file, a drop on it works too. `onLong`: a way that finds the good parts, where the device can do that. */
+export function ShortTile({ quick, onLong }: { quick: QuickStart; onLong?: (file?: File) => void }) {
   const file = useRef<HTMLInputElement>(null);
+  if (onLong) {
+    return (
+      <button
+        type="button" className="newtile" aria-label="Make Shorts" title={GOOD_PARTS} onClick={() => onLong()}
+        onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); e.stopPropagation(); const f = videoOf(e.dataTransfer.files); if (f) onLong(f); }}
+      >
+        <span className="newtile__plus"><Icon name="scissors" size={20} /></span>
+        <span className="newtile__text"><b>Make Shorts</b><small>The best parts of a long video</small></span>
+      </button>
+    );
+  }
   return (
     <>
       <button

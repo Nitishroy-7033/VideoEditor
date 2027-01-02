@@ -35,6 +35,7 @@ const { addExport, setUpRecentExports } = require('./recentExports.cjs');
 setUpRecentExports();
 require('./tinyasr.cjs').setUpTinyAsr();
 require('./aimodels.cjs').setUpAiModels();
+require('./brain.cjs').setUpBrain();
 const live = setUpLive();
 setUpChat();
 const studio = setUpStudio(() => win);

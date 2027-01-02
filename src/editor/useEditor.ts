@@ -1262,7 +1262,7 @@ export function useEditor() {
     switchEffects: () => { const own = P.itemById(project, selected); if (own && !lockedNote(own.id)) edit({ effectsOff: own.effectsOff ? undefined : true }); },
     hasMasks: !!copied, copyMasks: () => { const own = P.itemById(project, selected); if (own?.masks) { setCopied(copyMasks(own)); say('Masks copied', true); } },
     pasteMasks: () => { const own = P.itemById(project, selected); if (!own || !copied || lockedNote(own.id)) return; const next = pasteMasks(own, copied); edit(next); setMaskId(next.masks?.[0]?.id ?? null); },
-    projects, openProject, newProject, ...backup, phoneLink, live, studio, ...sources, makeSmooth, duplicateProject, deleteProject, renameProject, home, setHome, goHome, recordView, setRecordView, openNew,
+    projects, listProjects, openProject, newProject, ...backup, phoneLink, live, studio, ...sources, makeSmooth, duplicateProject, deleteProject, renameProject, home, setHome, goHome, recordView, setRecordView, openNew,
     presets, importFiles, stored, fileOf: (id: string) => media.current.find((m) => m.id === id), addMedia, removeMedia, addBackground, addShape, shapeItem, addSticker, addSound, addOpenSound, addText, addEffect, addTransition, applyTemplate,
     textItem, effectItem, dropItem, dropTransition,
     color, split, splitOne, link, linked, remove, duplicate, copy, paste, detach, setSpeed, setRamp, toggleRamp, changeSpeed, toggleStop, marker, chapter, chapterNew, setChapterNew, record, recording, voiceAsk, setVoiceAsk, startVoice, stopVoice, hearVoice, voiceLive, voiceTakes, ...editTools,

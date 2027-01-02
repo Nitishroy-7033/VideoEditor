@@ -6,6 +6,7 @@ import { totalLength } from '../model/project';
 import { QuickBusy, RecentExports, ShortTile, StorageLine, useQuickStart } from '../features/quickstart';
 import { recordProject } from '../features/record';
 import { AiToolRow } from '../features/aitools';
+import { useShorts } from '../features/shorts';
 import { WindowButtons } from './DesktopEditor';
 import { PhoneButton } from './PhoneDialog';
 import { SettingsPage } from './SettingsPage';
@@ -60,6 +61,7 @@ export function HomePage({ ed, phone }: { ed: Editor; phone?: boolean }) {
   const [sort, setSortState] = useState(readSort);
   const [shape, setShape] = useState<string>('');
   const quick = useQuickStart(ed);
+  const shorts = useShorts(ed);
   const setSort = (v: string) => { localStorage.setItem(SORT, v); setSortState(v as Sort); };
   const start = async (ratio?: string) => { await ed.newProject(ratio); ed.setHome(false); };
   const startRecording = async () => { await ed.openNew(recordProject()); ed.setRecordView(true); ed.setHome(false); };
@@ -107,7 +109,7 @@ export function HomePage({ ed, phone }: { ed: Editor; phone?: boolean }) {
                 <span className="newtile__plus"><Icon name="plus" size={22} /></span>
                 <span className="newtile__text"><b>New project</b><small>{ed.settings.ratio}, as in the settings</small></span>
               </button>
-              <ShortTile quick={quick} />
+              <ShortTile quick={quick} onLong={shorts.open} />
             </div>
           </div>
 
@@ -167,6 +169,7 @@ export function HomePage({ ed, phone }: { ed: Editor; phone?: boolean }) {
       </main>
       <input ref={file} type="file" accept=".vproj" aria-label="Backup file" hidden onChange={(e) => { void openBackup(e.target.files?.[0]); e.target.value = ''; }} />
       <QuickBusy quick={quick} />
+      {shorts.dialog}
       {ed.adjusting && <SettingsPage ed={ed} />}
     </div>
   );

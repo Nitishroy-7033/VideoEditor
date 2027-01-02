@@ -60,7 +60,7 @@ const NEW_SCENE = 0.16; // so much of the picture is different after a cut
  * Finds what to look at: the faces, else what moves, else the middle. It looks at the finished scene, so all layers count.
  * Runs once for the project and is kept with it.
  */
-export async function findLooks(p: Project, media: Media[], from: number, to: number, signal: AbortSignal, onProgress: (done: number) => void): Promise<{ looks: Look[]; faces: boolean }> {
+export async function findLooks(p: Project, media: Media[], from: number, to: number, signal: AbortSignal, onProgress: (done: number) => void): Promise<{ looks: Look[]; faces: boolean; /** In how much of the time a face was seen, 0 to 1. */ faced: number }> {
   const { Pictures } = await import('./exporter');
   const files = new Map(media.filter((m) => m.url).map((m) => [m.id, m]));
   const mediaOf = (id?: string) => (id ? files.get(id) : undefined);
@@ -74,7 +74,7 @@ export async function findLooks(p: Project, media: Media[], from: number, to: nu
   const found: Look[] = [];
   const cuts: number[] = [];
   let was: Uint8ClampedArray | null = null;
-  let any = false;
+  let faced = 0;
   let last = { x: 0.5, y: 0.5 };
   try {
     const end = Math.min(to, totalLength(p));
@@ -95,7 +95,7 @@ export async function findLooks(p: Project, media: Media[], from: number, to: nu
       was = data;
       const boxes = faces?.detect(canvas).detections.flatMap(({ boundingBox: b }) => (b ? [b] : [])) ?? [];
       if (boxes.length) {
-        any = true;
+        faced++;
         // Large faces count more. With two people it looks between them.
         const weight = boxes.reduce((n, b) => n + b.width * b.height, 0);
         last = { x: boxes.reduce((n, b) => n + (b.originX + b.width / 2) * b.width * b.height, 0) / weight / W, y: boxes.reduce((n, b) => n + (b.originY + b.height / 2) * b.width * b.height, 0) / weight / H };
@@ -104,5 +104,5 @@ export async function findLooks(p: Project, media: Media[], from: number, to: nu
       onProgress(Math.min(1, (t - from) / Math.max(EACH, end - from)));
     }
   } finally { pictures.close(); }
-  return { looks: calm(found, cuts), faces: any };
+  return { looks: calm(found, cuts), faces: faced > 0, faced: faced / Math.max(1, found.length) };
 }
